@@ -17,6 +17,9 @@ menu:
   one to bring its terminal tab forward (see
   [Show in terminal](following-a-session.md#show-in-terminal)), or its item in the window when
   the tab can't be shown.
+- When sessions [ended together](following-a-session.md#sessions-that-ended-together), as when a
+  terminal quits, a line such as **3 sessions ended together at 3:42 PM · Resume…**. Click it to
+  open the window on the dialog that resumes them; the menu itself resumes nothing.
 - Up to five items from each list that need you, under the list's name, **Review requested**
   or **Yours** (a native section heading on macOS 14 and later), and **N more…** for the rest. Hover an item for its full title. Click it to bring the window forward with the
   item in view: its list opens at the tab that holds it, and its row scrolls into view,

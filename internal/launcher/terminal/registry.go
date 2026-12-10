@@ -36,13 +36,25 @@ const (
 
 	// TerminalApp opens launches in a new Terminal.app window.
 	TerminalApp ID = "terminal"
+
+	// Pane opens each launch as a tab of a pane of its own, through its command-line tool.
+	// It hosts launches (HostsLaunches), so it comes last in All and only the user chooses it.
+	Pane ID = "pane"
 )
 
 // All returns every terminal ID, in the order a choice prefers them: iTerm2, then Warp,
-// then Terminal.app, which every Mac has. Setup offers them in this order and picks the
-// first one installed.
+// then Terminal.app, which every Mac has, then Pane, which only the user chooses. Setup
+// offers them in this order and picks the first one installed, which is never Pane because
+// Terminal.app always is.
 func All() []ID {
-	return []ID{ITerm2, Warp, TerminalApp}
+	return []ID{ITerm2, Warp, TerminalApp, Pane}
+}
+
+// HostsLaunches reports whether the terminal hosts launches itself, in panes of its own
+// rather than as tabs of an app that only runs a script: Pane does. Followed runs never go
+// to a host, and a host is not a Driver's Open: it is a Host's OpenLaunch.
+func HostsLaunches(id ID) bool {
+	return id == Pane
 }
 
 // Valid reports whether id names one of the terminals, as All lists them.
@@ -60,6 +72,8 @@ func Name(id ID) string {
 		return appWarp
 	case TerminalApp:
 		return appTerminal
+	case Pane:
+		return appPane
 	default:
 		return ""
 	}

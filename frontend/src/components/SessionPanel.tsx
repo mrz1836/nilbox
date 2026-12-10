@@ -7,6 +7,8 @@ import {
   githubEventWords,
   isLive,
   setupWords,
+  showable,
+  showWords,
   sinceWhen,
   stateLabel,
   terminalName,
@@ -31,6 +33,7 @@ import {
 } from '../platform'
 import { useTakeOverTerminal, useWatch } from './autopilot/AutopilotChip'
 import { dangerIconButtonClass, ErrorText, quietButtonClass } from './controls'
+import { EndedTogetherLine } from './EndedTogether'
 import { AlertIcon, CheckIcon, CopyIcon, EyeIcon, FolderIcon, PlayIcon, StopIcon, TerminalIcon, XIcon } from './icons'
 import { LaunchHoldDialog, TakeOverDialog } from './launchDialogs'
 import { RelativeTime } from './RelativeTime'
@@ -129,7 +132,7 @@ function SessionEntry({ session, carrier, agents }: SessionEntryProps) {
   // terminal, or, for a run taken over, the session that carries its conversation on,
   // while that one's tab can be shown.
   const carried = session.carriedBy !== ''
-  const shows = session.canFocus ? session : background && carrier?.canFocus === true ? carrier : undefined
+  const shows = showable(session) ? session : background && showable(carrier) ? carrier : undefined
   const terminal = shows === undefined ? '' : terminalName(shows)
   const [takingOver, setTakingOver] = useState(false)
   const setup = setupWords(session)
@@ -268,11 +271,11 @@ function SessionEntry({ session, carrier, agents }: SessionEntryProps) {
             onClick={() => {
               showTerminal(session.id)
             }}
-            title={`Bring forward the ${terminal === '' ? 'terminal' : terminal} tab it runs in`}
+            title={`Bring forward the ${terminal === '' ? 'terminal' : terminal} tab it ${live ? 'runs' : 'ran'} in`}
             className={quietButtonClass}
           >
             <TerminalIcon className="size-3.5" />
-            Show in terminal
+            {showWords(session)}
           </button>
         )}
         {background && watch !== undefined && (
@@ -437,6 +440,7 @@ export function SessionPanel({ sessions, agents }: SessionPanelProps) {
   return (
     <div className="flex flex-col gap-2.5">
       <h3 className="text-sm font-semibold text-text">Agent sessions</h3>
+      <EndedTogetherLine />
       <ul className="flex flex-col">
         {sessions.map((s) => (
           <SessionEntry key={s.id} session={s} carrier={carrierOf(s, sessions)} agents={agents} />

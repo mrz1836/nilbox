@@ -106,27 +106,52 @@ func TestTerminalFocuserSaysWhyItCannot(t *testing.T) {
 	var asked terminal.Tab
 
 	require.NoError(t, terminalFocuser{registry: terminal.NewRegistry(focusDriver{asked: &asked})}.
-		Focus(t.Context(), "iterm2", "/dev/ttys004", 4100))
+		Focus(t.Context(), "iterm2", "/dev/ttys004", 4100, ""))
 	assert.Equal(t, terminal.Tab{TTY: "/dev/ttys004", PID: 4100}, asked, "the driver gets the session's tty and process")
 
 	err := terminalFocuser{registry: terminal.NewRegistry(focusDriver{err: terminal.ErrNoSuchTab})}.
-		Focus(t.Context(), "iterm2", "/dev/ttys004", 4100)
+		Focus(t.Context(), "iterm2", "/dev/ttys004", 4100, "")
 	require.ErrorIs(t, err, terminal.ErrNoSuchTab)
 	assert.Contains(t, uierr.Message(err), "Couldn't find the session's tab")
 
-	err = terminalFocuser{registry: terminal.NewRegistry(focusDriver{})}.Focus(t.Context(), "terminal", "/dev/ttys004", 4100)
+	err = terminalFocuser{registry: terminal.NewRegistry(focusDriver{})}.Focus(t.Context(), "terminal", "/dev/ttys004", 4100, "")
 	require.ErrorIs(t, err, terminal.ErrUnknownTerminal)
 	assert.Contains(t, uierr.Message(err), "can't show a session's tab")
 
 	err = terminalFocuser{registry: terminal.NewRegistry(focusDriver{err: terminal.ErrAutomationDenied})}.
-		Focus(t.Context(), "iterm2", "/dev/ttys004", 4100)
+		Focus(t.Context(), "iterm2", "/dev/ttys004", 4100, "")
 	require.ErrorIs(t, err, terminal.ErrAutomationDenied, "the Automation refusal keeps its own words")
 
 	err = terminalFocuser{registry: terminal.NewRegistry(focusDriver{id: terminal.Warp, err: terminal.ErrNoFocusLink})}.
-		Focus(t.Context(), "warp", "/dev/ttys004", 4100)
+		Focus(t.Context(), "warp", "/dev/ttys004", 4100, "")
 	require.ErrorIs(t, err, terminal.ErrNoFocusLink)
 	assert.Equal(t, "Couldn't tell which Warp tab runs this session. Warp v0.2026.05.27 or newer can; "+
 		"update Warp, and sessions launched afterwards can be shown.", uierr.Message(err))
+
+	err = terminalFocuser{registry: terminal.NewRegistry(focusDriver{id: terminal.Pane, err: terminal.ErrNotInPane})}.
+		Focus(t.Context(), "pane", "", 0, "")
+	require.ErrorIs(t, err, terminal.ErrNotInPane)
+	assert.Equal(t, "Couldn't tell which Pane tab runs this session.", uierr.Message(err))
+}
+
+func TestTerminalFocuserShowsAPaneSessionByItsRefWithoutReadingAProcess(t *testing.T) {
+	t.Parallel()
+
+	const ref = "6d74cb82-0fcc-4963-ad1a-8a7442564ed5/2da09cb1-5ae2-4e5e-8c26-d1baaa94c5c2"
+
+	var asked terminal.Tab
+
+	env := &procEnv{vars: map[int]map[string]string{}}
+	f := terminalFocuser{registry: terminal.NewRegistry(focusDriver{id: terminal.Pane, asked: &asked}), env: env.read}
+
+	require.NoError(t, f.Focus(t.Context(), "pane", "", 0, ref), "just launched, or ended: no process to read")
+	assert.Equal(t, terminal.Tab{Ref: ref}, asked, "Pane's driver gets the ref its launch recorded")
+	assert.Empty(t, env.asked, "no process, so nothing is read")
+
+	const tty = "/dev/ttys007"
+
+	require.NoError(t, f.Focus(t.Context(), "pane", tty, 4100, ref))
+	assert.Equal(t, terminal.Tab{TTY: tty, PID: 4100, Ref: ref}, asked, "a running one's process, and its ref")
 }
 
 // procEnv is the agents' processes' environments as terminalFocuser's env reads them: each
@@ -143,8 +168,8 @@ func (e *procEnv) read(pid int, name string) (string, bool) {
 	return value, ok
 }
 
-// focusedIn is a terminal registry of the three terminals' drivers, each recording in
-// focused which terminal was asked to bring a tab forward.
+// focusedIn is a terminal registry of the terminals' drivers, each recording in focused
+// which terminal was asked to bring a tab forward.
 func focusedIn(focused *[]terminal.ID) terminal.Registry {
 	drivers := make([]terminal.Driver, 0, len(terminal.All()))
 	for _, id := range terminal.All() {
@@ -183,6 +208,14 @@ func TestTerminalFocuserShowsTheTerminalTheSessionRunsInNow(t *testing.T) {
 		return vars
 	}
 
+	// inPane adds a Pane tab's ID to vars, as Pane sets it in its tabs.
+	inPane := func(vars map[string]string) map[string]string {
+		vars = maps.Clone(vars)
+		vars["PANE_PANEL_ID"] = "2da09cb1-5ae2-4e5e-8c26-d1baaa94c5c2"
+
+		return vars
+	}
+
 	for name, c := range map[string]struct {
 		recorded string
 		vars     map[string]string
@@ -194,6 +227,13 @@ func TestTerminalFocuserShowsTheTerminalTheSessionRunsInNow(t *testing.T) {
 		"launched in Warp, resumed in Terminal.app":   {recorded: "warp", vars: with("Apple_Terminal"), want: terminal.TerminalApp},
 		"still in the terminal it was launched in":    {recorded: "iterm2", vars: with("iTerm.app"), want: terminal.ITerm2},
 		"recorded in none, as a background run's was": {recorded: "", vars: with("WarpTerminal"), want: terminal.Warp},
+		"launched in Pane, resumed in iTerm2":         {recorded: "pane", vars: with("iTerm.app"), want: terminal.ITerm2},
+
+		// Pane, by its tab's ID, whatever TERM_PROGRAM says: a Pane started from iTerm2 hands
+		// iTerm2's on.
+		"in Pane started from iTerm2":       {recorded: "iterm2", vars: inPane(with("iTerm.app")), want: terminal.Pane},
+		"launched in Pane, still there":     {recorded: "pane", vars: inPane(link), want: terminal.Pane},
+		"launched in Warp, resumed in Pane": {recorded: "warp", vars: inPane(with("WarpTerminal")), want: terminal.Pane},
 
 		// The recorded terminal, when the variable names none of them or can't be read.
 		"in tmux, which sets its own":        {recorded: "warp", vars: with("tmux"), want: terminal.Warp},
@@ -203,6 +243,8 @@ func TestTerminalFocuserShowsTheTerminalTheSessionRunsInNow(t *testing.T) {
 		"an environment that can't be read":  {recorded: "warp", want: terminal.Warp},
 		"a value that only looks like one":   {recorded: "iterm2", vars: with("WarpTerminal\n"), want: terminal.ITerm2},
 		"a settings ID rather than its name": {recorded: "terminal", vars: with("warp"), want: terminal.TerminalApp},
+		"an empty Pane tab ID":               {recorded: "iterm2", vars: map[string]string{"PANE_PANEL_ID": ""}, want: terminal.ITerm2},
+		"launched in Pane, unread":           {recorded: "pane", want: terminal.Pane},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -215,10 +257,16 @@ func TestTerminalFocuserShowsTheTerminalTheSessionRunsInNow(t *testing.T) {
 			}
 
 			f := terminalFocuser{registry: focusedIn(&focused), env: env.read}
-			require.NoError(t, f.Focus(t.Context(), c.recorded, "/dev/ttys004", pid))
+			require.NoError(t, f.Focus(t.Context(), c.recorded, "/dev/ttys004", pid, ""))
 			assert.Equal(t, []terminal.ID{c.want}, focused)
-			assert.Equal(t, []string{"4100 TERM_PROGRAM"}, env.asked,
-				"it reads that one variable of the session's process, once a click, and never Warp's link itself")
+
+			read := []string{"4100 PANE_PANEL_ID", "4100 TERM_PROGRAM"}
+			if c.want == terminal.Pane && c.vars != nil {
+				read = read[:1]
+			}
+
+			assert.Equal(t, read, env.asked,
+				"it reads those variables of the session's process alone, once a click, and never Warp's link itself")
 		})
 	}
 }
@@ -228,7 +276,7 @@ func TestTerminalFocuserWithoutAnEnvironmentReaderUsesTheRecordedTerminal(t *tes
 
 	var focused []terminal.ID
 
-	require.NoError(t, terminalFocuser{registry: focusedIn(&focused)}.Focus(t.Context(), "warp", "/dev/ttys004", 4100))
+	require.NoError(t, terminalFocuser{registry: focusedIn(&focused)}.Focus(t.Context(), "warp", "/dev/ttys004", 4100, ""))
 	assert.Equal(t, []terminal.ID{terminal.Warp}, focused)
 }
 
@@ -242,7 +290,7 @@ func TestTerminalFocuserWordsTheDetectedTerminalsFailure(t *testing.T) {
 		env: env.read,
 	}
 
-	err := f.Focus(t.Context(), "warp", "/dev/ttys004", 4100)
+	err := f.Focus(t.Context(), "warp", "/dev/ttys004", 4100, "")
 	require.ErrorIs(t, err, terminal.ErrNoSuchTab, "a session launched in Warp and resumed in iTerm2 is iTerm2's")
 	assert.Contains(t, uierr.Message(err), "Couldn't find the session's tab")
 	assert.NotContains(t, uierr.Message(err), "update Warp", "it never tells the user to update a terminal it doesn't run in")

@@ -358,6 +358,41 @@ func TestWatcherFollowsASessionResumedOutsideTheApp(t *testing.T) {
 	})
 }
 
+func TestARevivedSessionInheritsNoTerminalRefOrScriptDeadline(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		w := newWatched(t, mintsResumed)
+		w.run(t)
+
+		r := record("s1", 12)
+		r.Terminal, r.TerminalRef, r.LaunchedAt = "pane", "pane-1/tab-1", time.Now()
+		r.StartBy = r.LaunchedAt.Add(time.Hour)
+		require.NoError(t, w.ledger.Start(t.Context(), r))
+
+		w.claude.set("s1", sessions.StateEnded)
+		synctest.Wait()
+		time.Sleep(sessions.DefaultTick)
+		synctest.Wait()
+		require.Equal(t, sessions.StateEnded, w.state(t, "s1"))
+
+		w.claude.set("s1", sessions.StateWorking)
+		w.claude.list()
+		time.Sleep(sessions.ReviveTick)
+		synctest.Wait()
+
+		got, err := w.store.Get(t.Context(), "resumed")
+		require.NoError(t, err)
+		assert.Equal(t, "pane", got.Terminal, "its terminal is the launch's, the likeliest")
+		assert.Empty(t, got.TerminalRef, "but the tab is not its own")
+		assert.True(t, got.StartBy.IsZero(), "its agent already runs: no script is left to wait for")
+
+		ref, err := w.store.NewestTerminalRef(t.Context(), r.Dir, "pane")
+		require.NoError(t, err)
+		assert.Equal(t, "pane-1/tab-1", ref, "the folder's ref is still the launch's tab")
+	})
+}
+
 func TestWatcherReconcilesWhatRanBeforeItStarted(t *testing.T) {
 	t.Parallel()
 

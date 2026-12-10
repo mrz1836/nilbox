@@ -845,6 +845,24 @@ func TestObserveSessionsEndAndStart(t *testing.T) {
 	assert.Equal(t, sessions.StateEnded, got["s3"].State, "no process in its folder past the grace")
 }
 
+func TestObserveWaitsForAHostsScriptPastTheGraceUntilItsDeadline(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+
+	// Both were launched long enough ago that the grace alone would end them, in a host that
+	// types the script only once its tab is open.
+	canStart := rec("s1", "/srv/wt/example-repo/pr-40")
+	canStart.LaunchedAt, canStart.StartBy = h.now.Add(-codex.Grace-time.Minute), h.now
+
+	tooLate := rec("s2", "/srv/wt/example-repo/pr-41")
+	tooLate.LaunchedAt, tooLate.StartBy = h.now.Add(-codex.Grace-time.Minute), h.now.Add(-sessions.StartMargin)
+
+	got := h.observe(t, canStart, tooLate)
+	assert.Equal(t, sessions.StateStarting, got["s1"].State, "its script can still start its agent")
+	assert.Equal(t, sessions.StateEnded, got["s2"].State, "its script's deadline and the margin have passed")
+}
+
 func TestObserveEndsASessionWhoseProcessIDWentToAnotherProgram(t *testing.T) {
 	t.Parallel()
 

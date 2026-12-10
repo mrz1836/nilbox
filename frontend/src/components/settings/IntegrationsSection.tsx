@@ -2,10 +2,11 @@ import { useId, useState } from 'react'
 
 import { brand } from '../../generated/brand'
 import { toolOf, usable } from '../../lib/scriptsTab'
-import { terminalNames } from '../../lib/terminals'
+import { terminalLabel } from '../../lib/terminals'
 import { useIntegrations } from '../../lib/useIntegrations'
+import { useQuery } from '../../lib/useQuery'
 import { useSettingsSave } from '../../lib/useSettingsSave'
-import { setOfferAfterMerge, setRunsIn, type RunsIn, type Settings } from '../../platform'
+import { runsTerminal, setOfferAfterMerge, setRunsIn, type RunsIn, type Settings } from '../../platform'
 import { buttonClass, ErrorText, quietButtonClass, Switch } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
 import { RefreshIcon } from '../icons'
@@ -15,10 +16,12 @@ import { Group, joinIds, rowDescribedBy, SettingRow } from './rows'
 import { ScriptsCard } from './ScriptsCard'
 import type { SectionProps } from './types'
 
-// RunsGroup holds where the runs go: in the app, or in the terminal chosen in Settings →
-// Launching, named as it is set there; and whether a merge in the review sheet offers to
-// release its repository, which needs mage-x usable. Each is saved as soon as it is
-// chosen.
+// RunsGroup holds where the runs go: in the app, or in the terminal Settings → Launching
+// picks for them, named as the backend resolves it (the launch terminal, unless that one
+// hosts launches itself, as Pane does, then the runs terminal), asked again whenever the
+// terminal settings change, and until it answers, the launch terminal when that isn't Pane,
+// which is where runs go then; and whether a merge in the review sheet offers to release its
+// repository, which needs mage-x usable. Each is saved as soon as it is chosen.
 function RunsGroup({ settings: stored, onSaved, releases }: SectionProps & { releases: boolean }) {
   const id = useId()
   const { settings, save, error: saveError } = useSettingsSave(stored, onSaved)
@@ -27,9 +30,13 @@ function RunsGroup({ settings: stored, onSaved, releases }: SectionProps & { rel
   const error = changed === 'runsIn' ? saveError : ''
   const offerError = changed === 'offer' ? saveError : ''
   const [marks] = useSetting('Runs in')
+  const runsTerminalNow = useQuery(() => runsTerminal(), [settings.terminal, settings.runsTerminal], {
+    log: 'could not tell which terminal runs open in',
+  })
+  const runsTerminalName = runsTerminalNow.data ?? (settings.terminal === 'pane' ? null : settings.terminal)
   const choices: readonly { value: RunsIn; label: string }[] = [
     { value: 'app', label: brand.name },
-    { value: 'terminal', label: `Terminal: ${terminalNames[settings.terminal]}, as set in Launching` },
+    { value: 'terminal', label: `Terminal: ${terminalLabel(runsTerminalName, 'your terminal')}, as set in Launching` },
   ]
 
   const choose = (runsIn: RunsIn) => {

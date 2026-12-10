@@ -35,7 +35,10 @@ are Nilbox's own, and they win wherever the two differ.
    nothing of the user's, and spends no API budget. The one exception is Describe it
    (`internal/describeit`), when the user uses it: Claude Code reads their words, their
    Autopilot setup, and their inbox's names, never an item's text or code, and sends them only
-   to Anthropic.
+   to Anthropic. With Pane chosen as the terminal (`internal/pane`), Pane, a local app, is told
+   the repository names, item numbers, prompt names, folders, the launch script's path, and pane
+   and tab titles of the launches it hosts, and with **Show the item beside the agent** the
+   item's URL; never an item's text, a prompt, or a token.
 5. **Optimize for local-first operation.** Nilbox should minimize network requests and rely on local caches and state wherever possible, ensuring responsiveness and reducing dependency on external services. Try and use the least amount of GitHub requests necessary for any operation.
 6. **No shell or Python scripts.** A build, check, or release step is a `magex` target written in
    Go (`magefiles/`, see Layout), never a `.sh`, `.py`, or other script, and a workflow runs the
@@ -64,20 +67,19 @@ version `SQLC_VERSION` pins in `.github/env/90-project.env`, through `go run`, s
 enters `go.mod`.
 
 On macOS, a change to the desktop shell, the bound services, or the frontend must also pass
-`magex app:check` (bindings drift check, desktop lint, desktop tests, and the app bundle
-build). No CI check runs on macOS (only `desktop-release.yml`'s jobs do, and they build
-releases), so this check is local.
+`magex app:check` (bindings drift, desktop lint and tests, and the app bundle build). No CI
+check runs on macOS (only `desktop-release.yml`'s release builds do), so this check is local.
 
 **Look before guessing.** A build from source (Nilbox Dev, `magex app:dev`) carries an
 inspector: when the owner reports something wrong in the window, `magex inspect:trail` shows
 what they clicked, and `inspect:shot`, `inspect:cards`, `inspect:dom`, `inspect:js`,
 `inspect:console`, `inspect:logs`, and `inspect:sql` show the window, the page, the log, and the
-live database as they are now ([the inspector](docs/development/inspector.md)). The owner can
-also point at an element (⌥⌘P) and leave a note: `magex inspect:notes` has the open ones (the
-words, the element and where, its styles, components, and source file, and a boxed picture).
-While working on the window with them, keep `inspect:notes follow=true` running in the
-background so each new note reaches you, and mark one fixed with `inspect:notes done=<n>`. Run
-them outside the sandbox, which refuses the socket.
+live database now ([the inspector](docs/development/inspector.md)). The owner can also point at
+an element (⌥⌘P) and leave a note: `magex inspect:notes` has the open ones (the words, the
+element and where, its styles, components, source file, and a boxed picture). While working on
+the window with them, keep `inspect:notes follow=true` running in the background so each new
+note reaches you, and mark one fixed with `inspect:notes done=<n>`. Run them outside the
+sandbox, which refuses the socket.
 
 <br>
 
@@ -90,9 +92,8 @@ exception is a test that changes process-wide state: one that uses `t.Setenv` or
 (Go refuses both in a parallel test), swaps `os.Stdout`, or reads what its own subtests left
 behind. `paralleltest` already skips a test that calls `t.Setenv` itself; any other serial
 test carries a `//nolint:paralleltest // <reason>` comment that names the process-wide state.
-This deliberately overrides the synced
-[`testing-standards.md`](.github/tech-conventions/testing-standards.md), which says to avoid
-`t.Parallel()` outside concurrency tests; for this project, this file wins.
+This overrides the synced [`testing-standards.md`](.github/tech-conventions/testing-standards.md),
+which says to avoid `t.Parallel()` outside concurrency tests.
 
 A test that runs real git isolates it through the runner, not the process: hand the service
 under test `execpath.Exec{Env: testutil.GitEnv(home)}` (or `testutil.Git(t)` for a fresh home),
@@ -120,8 +121,8 @@ with `uierr.Message`, attaching a worded sentence with `uierr.New` where the err
 would not help the user. A bound method's error reaches the window through
 `desktop.MarshalError` only because `cmd/nilbox` binds every service with `boundOptions`: the
 runtime encodes a method's error with its own service's marshaler alone, never the
-application's `MarshalError` option, so a service bound any other way sends the window neither
-the words nor the detail. A repoguard test fails on one, and a desktop-tagged test (`magex
+application's `MarshalError` option, so a service bound otherwise sends the window neither
+words nor detail. A repoguard test fails on one, and a desktop-tagged test (`magex
 app:test`, part of `app:check`) calls a bound method through the runtime itself.
 
 <br>
@@ -129,17 +130,17 @@ app:test`, part of `app:check`) calls a bound method through the runtime itself.
 ## Synced files
 
 Shared tooling is synced from [go-broadcast](https://github.com/mrz1836/go-broadcast), and every
-sync overwrites these files with the shared version. Anything Nilbox-specific written into them is
-lost, so keep project rules in this file and project CI and tooling settings in
-`.github/env/90-project.env`. The sync covers at least:
+sync overwrites these files. Anything Nilbox-specific written into them is lost, so keep project
+rules in this file and project CI and tooling settings in `.github/env/90-project.env`. The sync
+covers at least:
 
 - `.github/AGENTS.md`, `.github/SECURITY.md`, `.goreleaser.yml`, `.mage.yaml`, and `codecov.yml`
 - everything under `.github/workflows/`, `.github/actions/`, `.github/scripts/`,
   `.github/tech-conventions/`, `.github/ISSUE_TEMPLATE/`, `.github/docs/`, and `.vscode/`
 - `.github/env/`, except `20-guardian.env`, `90-project.env`, and `99-local.env`
 
-Files the shared source doesn't have, such as `.github/workflows/frontend.yml`,
-`.github/workflows/sqlc.yml`, and `.github/workflows/desktop-release.yml`, are left alone.
+Files the shared source doesn't have, such as `.github/workflows/`'s `frontend.yml`, `sqlc.yml`,
+and `desktop-release.yml`, are left alone.
 
 A sync that changes the synced `bug_report.yml`, `config.yml`, or `10-mage-x.env` can fail the
 tests that read them ([`internal/appinfo`](docs/architecture/appinfo.md) says how).
@@ -148,8 +149,7 @@ tests that read them ([`internal/appinfo`](docs/architecture/appinfo.md) says ho
 
 ## Rules every change keeps
 
-These hold across packages, and most have a guard test in `internal/repoguard` that fails the
-build when broken.
+These hold across packages, and most have a guard test in `internal/repoguard`.
 
 - **GitHub requests.** Every GitHub request goes through `(*github.Client).do`, apart from three
   tokenless reads that aren't the API (`FetchAvatar`/`FetchLoginAvatar`, `DownloadAsset`,
@@ -175,8 +175,8 @@ build when broken.
 - **Stable UUIDs.** Prompts, the user's scripts, and routines carry a `uuid` that never changes;
   a reference resolves it first (`draft.PromptIndex`, `draft.FindScript`), its name the fallback.
 - **Untrusted files.** A file a repository or an agent controls is read only through
-  `paths.OpenRegular` (`ReadHead`, `ReadTail`), so a named pipe swapped in is refused rather
-  than hanging the read.
+  `paths.OpenRegular` (`ReadHead`, `ReadTail`), so a named pipe swapped in is refused, never
+  waited on.
 - **Agents.** `internal/agent` is the one registry of the coding agents, one spec each; an
   agent's flags and program name are spelled only there and in its parsers and observers
   (`TestOnlyTheAgentsHomesSpellTheirFlags`). Every agent start's environment comes from
@@ -193,13 +193,13 @@ build when broken.
   plain Go, built and tested on Linux without CGO; only the desktop bootstrap imports Wails.
 - **Events.** Services emit `internal/event` types into the one `event.Sink` they are given. A
   window event is registered in `main_desktop.go` with `application.RegisterEvent`, which
-  generates its TypeScript type and name in `frontend/bindings`; a repository test checks that
-  every window event is registered.
+  generates its TypeScript type and name in `frontend/bindings`; a repository test fails on one
+  that isn't.
 - **The bound API's shapes.** A closed set of string values is a named Go string type with
   constants (`item.Kind`, `settings.Theme`, `sensitive.Scope`, ...), which `magex
   app:bindings` writes as a TypeScript union of its values plus a const object of the same
-  name, so a plain `'pr'` still type-checks. Declare all of such a type's constants in one
-  file: the generator orders constants from several files differently from run to run, so
+  name, so a plain `'pr'` still type-checks. Declare all of a type's constants in one
+  file: the generator orders constants from several files differently each run, so
   `magex app:bindings` refuses them (`checkEnumFiles` in `magefiles/bindings.go`). A bound
   result never holds a nil slice or map, so the window gets `[]`, never `null`
   (`internal/core/bound_test.go` checks every bound method). Each settings setter writes and
@@ -209,9 +209,9 @@ build when broken.
   `frontend/bindings/`, funneled through `frontend/src/platform/`, and its tests stand in for Go
   only with the shared fake in `frontend/src/test/platform.tsx`. The React Compiler memoizes
   the build, so components hold no hand-written `useMemo` or `useCallback`. Colors, text sizes,
-  and shadows come from the theme's tokens (`--color-*`, `index.css`'s `@theme`), which a
-  repoguard test enforces; checkboxes and radio buttons take the `checkbox` and `radio` classes;
-  text is sized in rem, never px (a repoguard test fails on px text).
+  and shadows come from the theme's tokens (`--color-*`, `index.css`'s `@theme`), and text is
+  sized in rem, never px, each enforced by a repoguard test; checkboxes and radio buttons take
+  the `checkbox` and `radio` classes.
 - **magefiles.** `magefiles/` holds the custom `magex` targets: `brand:*`, `frontend:*`,
   `app:*`, `db:*`, `measure:*`, `inspect:*`, and `autopilot:*`. Its tests build with the `mage` tag and run in parallel.
   A target checks the OS and reads its arguments, then hands the work to methods of a `runner`
@@ -240,8 +240,7 @@ that before changing the package, and put new design detail there, never here
   service the window binds.
 - [`internal/event`, `internal/desktop`](docs/architecture/event-and-desktop.md):
   the app's events; the shell's logic (menu bar, window close, quit guard, workers, shutdown).
-- [`internal/appinfo`](docs/architecture/appinfo.md): app info, Report a bug, and Send
-  feedback.
+- [`internal/appinfo`](docs/architecture/appinfo.md): app info, Report a bug, and Send feedback.
 - [`internal/devtools`](docs/architecture/devtools.md): the inspector a build from
   source carries (the `devtools` tag, never a release's), which `magex inspect:*` talks to.
 - [`internal/store`](docs/architecture/store.md): opens the database, self-heals,
@@ -269,8 +268,7 @@ that before changing the package, and put new design detail there, never here
   the one GitHub client, its request and write rules, and the API budget.
 - [`internal/inbox`](docs/architecture/inbox/README.md): the searches, Review requested and
   Yours, triage, the checks and merge followers, and the routines' watched searches.
-- [`internal/reporules`](docs/architecture/reporules.md): pinned and muted repositories
-  and orgs.
+- [`internal/reporules`](docs/architecture/reporules.md): pinned and muted repositories and orgs.
 - [`internal/heldruns`](docs/architecture/heldruns.md): which held workflow runs count
   toward where a pull request stands, and the Ignored workflows setting.
 - [`internal/threadrules`](docs/architecture/threadrules.md): the rules for clearing
@@ -291,32 +289,29 @@ that before changing the package, and put new design detail there, never here
   merges, line comments, and the diff cache.
 - [`internal/issues`](docs/architecture/issues.md): the issue sheet's service: comment,
   close, labels and assignees, and the issue cache.
-- [`internal/timeline`](docs/architecture/timeline.md): the conversation both sheets
-  show.
+- [`internal/timeline`](docs/architecture/timeline.md): the conversation both sheets show.
 - [`internal/avatars`](docs/architecture/avatars.md): the profile pictures the sheets
   and the inbox's cards show, people's and bots'.
 - [`internal/people`](docs/architecture/people.md): the local directory of who works on
-  each repository and who can be assigned there, which the pickers suggest from, and contacts.
+  each repository and who can be assigned there, and contacts.
 - [`internal/assignees`](docs/architecture/assignees.md): whom both sheets' assignee
   pickers offer, and when a read of GitHub is due.
-- [`internal/bump`](docs/architecture/bump.md): reads a dependency update from a bot's
-  pull request.
+- [`internal/bump`](docs/architecture/bump.md): reads a dependency update from a bot's pull request.
 
 **Agents and launches**
 
-- [`internal/launcher`](docs/architecture/launcher.md): resolves, plans, and opens a
-  launch in the user's terminal; holds, trust, and `workspacetrust`.
-- [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions
-  launches start.
-- [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist
-  (`internal/fixlist`), and tells the author when asked.
+- [`internal/launcher`](docs/architecture/launcher.md): resolves, plans, and opens a launch; holds, trust, and `workspacetrust`.
+- [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions launches start.
+- [`internal/endedtogether`](docs/architecture/endedtogether.md): resumes sessions that ended together.
+- [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist (`internal/fixlist`), and tells the author.
+- [`internal/pane`](docs/architecture/pane.md): drives the Pane app through its CLI.
 
 **Clones and worktrees**
 
 - [`internal/localrepos`](docs/architecture/localrepos.md): finds the user's clones in
-  the clone root and the other repository locations.
+  the repository locations.
 - [`internal/pushwatch`](docs/architecture/pushwatch.md): notices a push made on this
-  Mac to an inbox pull request, from its branch's ref in the clones, and has it read again.
+  Mac to an inbox pull request, by its branch's ref, and has it read again.
 - [`internal/worktrees`](docs/architecture/worktrees.md): makes the app's worktrees (one
   per item per clone), records them in `worklog`, and removes them and their branches safely.
 - [`internal/gitread`](docs/architecture/gitread.md): the allowlisted read-only git, and
@@ -406,8 +401,8 @@ package imports the driver, and nothing imports an ORM (`internal/repoguard` enf
 - **Adding a query.** Write it in the owner's query file under a `-- name: <Name> :one`
   (`:many`, `:exec`, `:execrows`) comment, run `magex db:generate`, and commit the generated code
   with it. A new owner also adds an entry to `sqlc.yaml`. Never edit a `queries` package by hand.
-  `magex db:check` fails when the generated code is stale or a query does not prepare against
-  the schema. sqlc on SQLite has sharp edges:
+  `magex db:check` fails on stale generated code or a query that doesn't prepare against the
+  schema. sqlc on SQLite has sharp edges:
   - Put scalar parameters before a `sqlc.slice(...)`: one after it is numbered into the
     expanded list. Return early on an empty slice in Go.
   - Never mix `sqlc.arg` / `sqlc.narg` with `?` in one query; use all named or all `?`.
@@ -449,7 +444,7 @@ package imports the driver, and nothing imports an ORM (`internal/repoguard` enf
   database.** They keep copies beside it (`prompts.json`, `launch-defaults.json`,
   `autopilot.json`) or come back from a database set aside, and their file formats
   ([`docs/prompt-files.md`](docs/prompt-files.md), [`docs/backup-files.md`](docs/backup-files.md))
-  stay in step; see [`internal/store`](docs/architecture/store.md).
+  stay in step.
 - **Tests** open a fresh, migrated database with `testutil.DB(t)`, a given file with
   `testutil.DBAt(t, path)`, and a closed one with `testutil.ClosedDB(t)`. To make a write fail,
   add a trigger that calls `RAISE(ABORT, ...)`, or drop the table.

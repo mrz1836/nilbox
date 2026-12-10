@@ -257,6 +257,29 @@ func TestALaunchOfFixRecordsItsPass(t *testing.T) {
 	assert.False(t, outsidePasses.passes[0].Tell, "and tells no one the user didn't tick the box for")
 }
 
+// TestAFixLaunchHeldBackAsItStartsRecordsNoPass launches a fix pass that a session starting in
+// its worktree since its plan holds back as it starts: nothing opens, so no pass is recorded.
+func TestAFixLaunchHeldBackAsItStartsRecordsNoPass(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	passes := &fakePasses{}
+	h.cfg.Passes = passes
+	h.cfg.Worktrees = runningSoonMaker{
+		fakeMaker: h.maker, discarded: &[]Worktree{},
+		appear: func() { h.ledger.setRunning(h.runningIn("s1", "pr-7")) },
+	}
+
+	res, err := h.service().Launch(t.Context(), LaunchRequest{
+		ItemID: h.trustedPR, PromptID: h.promptID(t, "Review & fix"), Worktree: new(true),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res.Hold)
+	assert.Equal(t, HoldRunning, res.Hold.Reason)
+	assert.Empty(t, passes.passes, "nothing started, so no pass is recorded")
+	assert.Empty(t, h.iterm.opened)
+}
+
 // TestAFixLaunchTellsTheAuthorAsAsked checks a fix pass's launch asks to tell the author as
 // the user chose at launch, else as the settings say on a teammate's pull request, never on
 // an outside contributor's the user didn't tick the box for, and never for a routine.

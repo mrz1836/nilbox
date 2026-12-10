@@ -125,6 +125,7 @@ import type {
   Restored,
   SetupSignals,
   TerminalChoice,
+  PaneStatus,
   InstallResult,
   IntegrationsConfig,
   IntegrationTool,
@@ -267,12 +268,37 @@ export function githubSignIn(overrides: Partial<GitHubSignIn> = {}): GitHubSignI
 
 // terminalChoices are the terminals launches can open in, in the order setup prefers them,
 // each installed unless overrides says otherwise.
-export function terminalChoices(overrides: { iterm?: boolean; warp?: boolean } = {}): TerminalChoice[] {
+export function terminalChoices(overrides: { iterm?: boolean; warp?: boolean; pane?: boolean } = {}): TerminalChoice[] {
   return [
     { id: 'iterm2', name: 'iTerm2', installed: overrides.iterm ?? true },
     { id: 'warp', name: 'Warp', installed: overrides.warp ?? true },
     { id: 'terminal', name: 'Terminal', installed: true },
+    { id: 'pane', name: 'Pane', installed: overrides.pane ?? true },
   ]
+}
+
+// paneStatus is a Pane new enough that is installed and quit, whose config has been read
+// with Pane's defaults, and whose login shell is zsh.
+export function paneStatus(overrides: Partial<PaneStatus> = {}): PaneStatus {
+  return {
+    installed: true,
+    tooOld: false,
+    version: '2.4.269',
+    running: false,
+    notAnswering: false,
+    known: true,
+    configError: '',
+    analytics: true,
+    attribution: true,
+    footer: true,
+    notify: true,
+    repoAgentsMd: false,
+    autoPause: true,
+    autoPauseHours: 48,
+    shell: '/bin/zsh',
+    shellSupported: true,
+    ...overrides,
+  }
 }
 
 // setupSignals counts the clones that hold each sign the Tools step looks for: none.
@@ -1358,7 +1384,10 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     worktreeAutoCleanup: true,
     worktreeReviewCleanup: true,
     terminal: 'iterm2',
+    runsTerminal: null,
     followSessions: true,
+    paneAddsClones: true,
+    paneShowsItem: false,
     codexEffort: false,
     codexFast: false,
     claudeApiKey: false,

@@ -1,0 +1,16 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "archive",
+  "--pane",
+  "00000000-0000-0000-0000-000000000000",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"ERR_RUNPANE_PANE_NOT_FOUND\",\n    \"message\": \"No Pane found with id 00000000-0000-0000-0000-000000000000. Nothing was changed.\",\n    \"next\": \"See Pane ids with `runpane panes list`.\"\n  }\n}\n",
+ "stderr": "No Pane found with id 00000000-0000-0000-0000-000000000000. Nothing was changed.\nNext: See Pane ids with `runpane panes list`.\n",
+ "exit": 1
+}

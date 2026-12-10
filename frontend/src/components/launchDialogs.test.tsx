@@ -3,7 +3,17 @@ import { Suspense, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { noChoices } from '../lib/launchChoices'
-import { agents, item, itemResolution, launchHold, launchPreview, profile, prompts, resolution } from '../test/fixtures'
+import {
+  agentSession,
+  agents,
+  item,
+  itemResolution,
+  launchHold,
+  launchPreview,
+  profile,
+  prompts,
+  resolution,
+} from '../test/fixtures'
 import type { LaunchControlsProps } from './LaunchControls'
 
 vi.mock('../platform', () => import('../test/platform').then((fake) => fake.platform))
@@ -56,7 +66,7 @@ function waiting(children: ReactNode) {
 // options with their menu, the menu on its own, and the hold and take-over dialogs.
 async function parts() {
   const loaded = await fresh()
-  const { LaunchDialog, LaunchMenu, LaunchHoldDialog, TakeOverDialog } = loaded
+  const { LaunchDialog, LaunchMenu, LaunchHoldDialog, TakeOverDialog, SessionPanel } = loaded
 
   const menu = (
     <LaunchMenu
@@ -100,6 +110,7 @@ async function parts() {
         onCancel={vi.fn()}
       />
     ),
+    sessionPanel: <SessionPanel sessions={[agentSession()]} agents={agents()} />,
   }
 }
 
@@ -118,8 +129,8 @@ describe('launchDialogs', () => {
   })
 
   it('draws each preloaded dialog at once, never its boundary’s fallback', async () => {
-    const { preloadDialogs, launchDialog, menu, holdDialog, takeOverDialog } = await parts()
-    preloadDialogs()
+    const { preloadDialogs, launchDialog, menu, holdDialog, takeOverDialog, sessionPanel } = await parts()
+    await preloadDialogs()
     await settle()
 
     // Each render below is one act: what it shows as it returns is what it first drew.
@@ -139,6 +150,18 @@ describe('launchDialogs', () => {
     rerender(waiting(takeOverDialog))
     expect(screen.getByRole('dialog', { name: 'Take over this run?' })).toHaveAttribute('open')
     expect(screen.queryByText('Waiting')).not.toBeInTheDocument()
+
+    rerender(waiting(sessionPanel))
+    expect(screen.getByRole('heading', { name: 'Agent sessions' })).toBeInTheDocument()
+    expect(screen.queryByText('Waiting')).not.toBeInTheDocument()
+  })
+
+  it('waits for the sessions panel’s code under its caller’s boundary while it isn’t in yet', async () => {
+    const { sessionPanel } = await parts()
+
+    render(waiting(sessionPanel))
+    expect(screen.getByText('Waiting')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Agent sessions' })).toBeInTheDocument()
   })
 
   it('keeps the launch options open, and focus in them, as the settings they wait for come', async () => {
@@ -202,7 +225,7 @@ describe('launchDialogs', () => {
     })
 
     const { preloadDialogs, LaunchHoldDialog } = await import('./launchDialogs')
-    preloadDialogs()
+    await preloadDialogs()
     await settle()
     vi.doUnmock('./LaunchHoldDialog')
 

@@ -1,0 +1,11 @@
+{
+ "argv": [
+  "runpane",
+  "repos",
+  "list",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"ENOENT\",\n    \"message\": \"No Pane daemon socket at /tmp/pane-daemon-501-0123456789abcdef/daemon.sock (ENOENT). Pane is not running for /home/example/.pane, or its socket was deleted while it ran; a running Pane re-creates it within 5 s. Nothing was changed.\",\n    \"next\": \"Open Pane on this machine. If it is already open, wait 5 s and try again; if it still fails, quit and reopen Pane. Then check the connection with `runpane doctor`.\"\n  }\n}\n",
+ "stderr": "No Pane daemon socket at /tmp/pane-daemon-501-0123456789abcdef/daemon.sock (ENOENT). Pane is not running for /home/example/.pane, or its socket was deleted while it ran; a running Pane re-creates it within 5 s. Nothing was changed.\nNext: Open Pane on this machine. If it is already open, wait 5 s and try again; if it still fails, quit and reopen Pane. Then check the connection with `runpane doctor`.\n",
+ "exit": 1
+}

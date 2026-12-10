@@ -800,6 +800,32 @@ export const ResumeAccess = {
 } as const;
 
 /**
+ * ResumeOutcome is how one session of a ResumeMany came out. Every field is a plain value.
+ */
+export interface ResumeOutcome {
+    /**
+     * SessionID is the app's ID of the session asked for.
+     */
+    "sessionId": string;
+
+    /**
+     * State is how it came out.
+     */
+    "state": ResumeState;
+
+    /**
+     * Message says why it needs the user, runs already, or failed, in words, or, resumed,
+     * what its launch worked around (LaunchResult.Notice), or "".
+     */
+    "message": string;
+
+    /**
+     * NewSessionID is the resumed session's own ID, or "" when it wasn't resumed.
+     */
+    "newSessionId": string;
+}
+
+/**
  * ResumeRequest asks to resume an ended session. Every field is a plain value.
  */
 export interface ResumeRequest {
@@ -820,6 +846,42 @@ export interface ResumeRequest {
     "alongside": string;
     "confirmed": string;
 }
+
+/**
+ * ResumeState is how one session of a ResumeMany came out.
+ */
+export type ResumeState = "resumed" | "needsYou" | "running" | "failed";
+
+/**
+ * The values of ResumeState, by the names of their Go constants.
+ */
+export const ResumeState = {
+    /**
+     * How a session of a ResumeMany came out.
+     *
+     * ResumeResumed is a session its terminal opened again, as Resume opens one.
+     */
+    ResumeResumed: "resumed",
+
+    /**
+     * ResumeNeedsYou is a session Resume held back for the user to confirm (a session
+     * running in its folder, or the pull request's files), which ResumeMany never confirms:
+     * the user resumes it from its card.
+     */
+    ResumeNeedsYou: "needsYou",
+
+    /**
+     * ResumeRunning is a session whose conversation already runs again, or is opening, in
+     * another session, so it isn't resumed twice.
+     */
+    ResumeRunning: "running",
+
+    /**
+     * ResumeFailed is a session Resume refused or couldn't open, or one never tried because
+     * the call was stopped first or its terminal couldn't take a launch.
+     */
+    ResumeFailed: "failed",
+} as const;
 
 /**
  * RunningSession is a session that has not ended, as a launch held back for it shows it.

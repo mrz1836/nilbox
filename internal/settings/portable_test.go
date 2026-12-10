@@ -74,6 +74,7 @@ func customize(t *testing.T, svc *Service, db *sql.DB, home string) string {
 		func() (Settings, error) { return svc.SetDefaultAgent(ctx, agent.Codex) },
 		func() (Settings, error) { return svc.SetDefaultProfile(ctx, agent.Claude, workProfile) },
 		func() (Settings, error) { return svc.SetTerminal(ctx, TerminalApp) },
+		func() (Settings, error) { return svc.SetRunsTerminal(ctx, new(TerminalITerm2)) },
 		func() (Settings, error) { return svc.SetWorktreeDefault(ctx, false) },
 		func() (Settings, error) { return svc.SetFollowSessions(ctx, false) },
 		func() (Settings, error) { return svc.SetCodexFast(ctx, true) },
@@ -223,6 +224,60 @@ func TestPortableSettingsRoundTrip(t *testing.T) {
 	again, err := part.PlanPortable(t.Context(), read)
 	require.NoError(t, err)
 	assert.Empty(t, changed(again.Plan), "importing the same settings again changes nothing")
+}
+
+func TestPlanPortableLeavesOutAnUnknownRunsTerminalWithANote(t *testing.T) {
+	t.Parallel()
+
+	svc, db, _ := newTestService(t)
+	require.NoError(t, testutil.ErrOf(svc.SetRunsTerminal(t.Context(), new(TerminalITerm2))))
+
+	text := TextSizeLarger
+	part := NewBackupPart(svc)
+
+	plan, err := part.PlanPortable(t.Context(), Portable{RunsTerminal: new("no-such-terminal"), TextSize: &text})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		`Runs open in was left as it is. Unknown terminal "no-such-terminal": choose one of "iterm2", "warp", "terminal", ` +
+			`or none for automatic.`,
+	}, plan.Notes)
+	assert.Equal(t, []string{"Text size"}, changed(plan.Plan), "the rest imports")
+
+	applyPlan(t, part, db, plan)
+
+	got, err := svc.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, new(TerminalITerm2), got.RunsTerminal, "left as it was")
+	assert.Equal(t, TextSizeLarger, got.TextSize)
+}
+
+func TestABackupWritesAnAutomaticRunsTerminalAsEmptyAndReadsItBack(t *testing.T) {
+	t.Parallel()
+
+	svc, db, _ := newTestService(t)
+	part := NewBackupPart(svc)
+
+	set, err := svc.Get(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, set.RunsTerminal)
+	assert.Equal(t, new(""), portableOf(set).RunsTerminal, "automatic is written as \"\", as every backup has written it")
+
+	require.NoError(t, testutil.ErrOf(svc.SetRunsTerminal(t.Context(), new(TerminalWarp))))
+
+	var written Portable
+
+	require.NoError(t, json.Unmarshal([]byte(`{"runsTerminal": ""}`), &written))
+
+	plan, err := part.PlanPortable(t.Context(), written)
+	require.NoError(t, err)
+	assert.Empty(t, plan.Notes)
+	assert.Equal(t, []string{"Runs open in"}, changed(plan.Plan))
+
+	applyPlan(t, part, db, plan)
+
+	got, err := svc.Get(t.Context())
+	require.NoError(t, err)
+	assert.Nil(t, got.RunsTerminal, "a backup's empty runs terminal imports as automatic")
 }
 
 func TestPlanPortableLeavesOutWhatItRefusesWithANote(t *testing.T) {

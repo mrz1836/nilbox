@@ -17,7 +17,11 @@ terminal tab while you work. It opens in
 [the terminal](../launching-a-session.md#the-terminal) your launches use: before you leave a
 routine to run, allow iTerm2's
 [Automation permission](../launching-a-session.md#macoss-automation-permission), or finish
-[Warp's welcome](../launching-a-session.md#warps-welcome-comes-first).
+[Warp's welcome](../launching-a-session.md#warps-welcome-comes-first). In
+[Pane](../pane.md#a-launch-in-pane) it opens as a new tab in the item's pane without asking Pane to
+come forward (a Pane it has to start may still show its window as it opens), and This Mac checks
+what would stop a launch there. Agents stop when Pane quits or pauses their pane, as they do when a
+terminal window closes.
 
 Right before each start, in this order: an [outside contributor](../outside-contributors.md)'s
 item takes an agent only where its org or repository allows it, planning only; this Mac must be

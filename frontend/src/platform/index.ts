@@ -43,6 +43,7 @@ import * as manifests from '../../bindings/github.com/mrz1836/nilbox/internal/ma
 import * as milestones from '../../bindings/github.com/mrz1836/nilbox/internal/milestones'
 import * as notify from '../../bindings/github.com/mrz1836/nilbox/internal/notify'
 import type * as notifyprefs from '../../bindings/github.com/mrz1836/nilbox/internal/notifyprefs'
+import type * as pane from '../../bindings/github.com/mrz1836/nilbox/internal/pane'
 import * as people from '../../bindings/github.com/mrz1836/nilbox/internal/people'
 import * as profiles from '../../bindings/github.com/mrz1836/nilbox/internal/profiles'
 import type * as bump from '../../bindings/github.com/mrz1836/nilbox/internal/bump'
@@ -399,6 +400,9 @@ export type ItemResolution = NonNullLists<launcher.ItemResolution>
 export type LaunchRequest = NonNullLists<launcher.LaunchRequest>
 export type LaunchResult = NonNullLists<launcher.LaunchResult>
 export type ResumeRequest = launcher.ResumeRequest
+// ResumeOutcome is how one session of several resumed at once came out (platform/endedTogether).
+export type ResumeOutcome = launcher.ResumeOutcome
+export type ResumeState = launcher.ResumeState
 export type LaunchPreview = NonNullLists<launcher.Preview>
 export type Resolution = NonNullLists<launcher.Resolution>
 // A repository's launch, as the Deps page's Upgrade starts one: no item, so its
@@ -427,6 +431,7 @@ export type SituationChoice = NonNullLists<launcher.SituationChoice>
 export type WorktreeAction = launcher.WorktreeAction
 export type WorktreePlan = NonNullLists<launcher.WorktreePlan>
 export type TerminalID = terminal.ID
+export type PaneStatus = NonNullLists<pane.Status>
 
 // The user's repository locations: the clone root and the other locations, each a folder
 // looked into one level deep or a single clone; how each reads now; and what adding a
@@ -1078,6 +1083,9 @@ export const {
   LinkClone: linkClone,
   Resume: resumeSession,
   TakeOver: takeOverRun,
+  // RunsTerminal says the terminal followed runs open in now: the launch terminal, unless
+  // that one hosts launches itself (Pane), then the runs terminal it resolves to.
+  RunsTerminal: runsTerminal,
 } = narrow(launcher.Service)
 
 // A repository's launch, as the Deps page's Upgrade starts one: its settings and what the
@@ -1240,6 +1248,7 @@ export const {
 export const {
   Get: getSettings,
   SetTerminal: setTerminal,
+  SetRunsTerminal: setRunsTerminal,
   SetCloneRoot: setCloneRoot,
   AddCloneLocations: addCloneLocations,
   RemoveCloneLocation: removeCloneLocation,
@@ -1253,6 +1262,8 @@ export const {
   SetWorktreeAutoCleanup: setWorktreeAutoCleanup,
   SetWorktreeReviewCleanup: setWorktreeReviewCleanup,
   SetFollowSessions: setFollowSessions,
+  SetPaneAddsClones: setPaneAddsClones,
+  SetPaneShowsItem: setPaneShowsItem,
   SetCodexEffort: setCodexEffort,
   SetCodexFast: setCodexFast,
   SetClaudeAPIKey: setClaudeAPIKey,

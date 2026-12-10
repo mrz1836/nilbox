@@ -1241,7 +1241,7 @@ describe('Drawer footer', () => {
     ['no session', undefined],
     ['a session whose tab can’t be shown yet', agentSession({ state: 'starting', canFocus: false })],
     ['an agent’s run in the background', agentSession({ state: 'working', canFocus: false, runId: 4 })],
-    ['a session that ended', agentSession({ state: 'ended', endedAt: isoAgo({ s: minute }) })],
+    ['a session that ended', agentSession({ state: 'ended', endedAt: isoAgo({ s: minute }), canFocus: false })],
   ])('offers no Show terminal for %s', (_label, session) => {
     const { drawer } = renderDrawer(running, { session })
 

@@ -1,0 +1,18 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "focus",
+  "--pane",
+  "6d74cb82-0fcc-4963-ad1a-8a7442564ed5",
+  "--panel",
+  "2da09cb1-5ae2-4e5e-8c26-d1baaa94c5c2",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"paneId\": \"6d74cb82-0fcc-4963-ad1a-8a7442564ed5\",\n  \"panelId\": \"2da09cb1-5ae2-4e5e-8c26-d1baaa94c5c2\",\n  \"focused\": true\n}\n",
+ "stderr": "",
+ "exit": 0
+}

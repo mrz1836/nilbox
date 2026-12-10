@@ -4,7 +4,7 @@
 /**
  * ID names a terminal app, as the terminal setting stores it.
  */
-export type ID = "iterm2" | "warp" | "terminal";
+export type ID = "iterm2" | "warp" | "terminal" | "pane";
 
 /**
  * The values of ID, by the names of their Go constants.
@@ -26,4 +26,10 @@ export const ID = {
      * TerminalApp opens launches in a new Terminal.app window.
      */
     TerminalApp: "terminal",
+
+    /**
+     * Pane opens each launch as a tab of a pane of its own, through its command-line tool.
+     * It hosts launches (HostsLaunches), so it comes last in All and only the user chooses it.
+     */
+    Pane: "pane",
 } as const;

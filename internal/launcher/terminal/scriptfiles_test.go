@@ -140,6 +140,8 @@ func TestPruningTouchesOnlyItsOwnFiles(t *testing.T) {
 		touch(t, dir, "run-0-20250101T000000Z-89abcdef.command"),
 		touch(t, dir, "repo-20260306-20260306T150925Z-0a0b0c0d.command"),
 		touch(t, dir, "repo-20260306-20260306T150925Z-0a0b0c0d.prompt.md"),
+		touch(t, dir, "pr-3-20260306T150925Z-0a0b0c0d.ran"),
+		touch(t, dir, "issue-9-20251201T000000Z-ffffffff.ran"),
 	}
 
 	kept := []string{
@@ -147,6 +149,8 @@ func TestPruningTouchesOnlyItsOwnFiles(t *testing.T) {
 		touch(t, dir, "pr-4-20260307T150926Z-01234567.command"),
 		touch(t, dir, "run-5-20260310T120000Z-89abcdef.command"),
 		touch(t, dir, "repo-20260314-20260314T120000Z-89abcdef.prompt.md"),
+		touch(t, dir, "pr-4-20260307T150926Z-01234567.ran"),
+		touch(t, dir, "pr-8-20260314T120000Z-89abcdef.ran"),
 		// Other prefixes, however old they look.
 		touch(t, dir, "release-1-20250101T000000Z-00000000.command"),
 		touch(t, dir, "runs-1-20250101T000000Z-00000000.command"),
@@ -163,6 +167,8 @@ func TestPruningTouchesOnlyItsOwnFiles(t *testing.T) {
 		touch(t, dir, "run-1-20250101T000000Z-00000000.pid"),
 		touch(t, dir, "run-1-20250101T000000Z-00000000.exit"),
 		touch(t, dir, "run-1-20250101T000000Z-00000000.sh"),
+		touch(t, dir, "pr-1-20250101T000000Z-00000000.ran.bak"),
+		touch(t, dir, "pr-1-20250101T000000Z-00000000.RAN"),
 		touch(t, dir, "run-1-20250101T000000Z-00000000.command.bak"),
 		touch(t, dir, "run-1-20250101T000000Z-00000000"),
 		touch(t, dir, "run-1-20250101T000000Z-ABCDEF01.command"),

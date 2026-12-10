@@ -39,6 +39,9 @@ const (
 	// NameSessionsUpdated is SessionsUpdated's name.
 	NameSessionsUpdated = "sessions:updated"
 
+	// NameEndedTogetherRequested is EndedTogetherRequested's name.
+	NameEndedTogetherRequested = "sessions:endedTogether"
+
 	// NameReviewProgress is ReviewProgress's name.
 	NameReviewProgress = "review:progress"
 
@@ -208,6 +211,7 @@ func WindowEvents() []WindowEvent {
 		NotificationsUpdated{},
 		BudgetUpdated{},
 		SessionsUpdated{},
+		EndedTogetherRequested{},
 		ReviewProgress{},
 		IssueProgress{},
 		ToolsUpdated{},
@@ -381,6 +385,16 @@ type SessionsUpdated struct{}
 func (SessionsUpdated) Name() string { return NameSessionsUpdated }
 
 func (SessionsUpdated) window() {}
+
+// EndedTogetherRequested asks the window to open the dialog that resumes the agent sessions
+// that ended together, for a click on the menu bar's line of them. Nothing is resumed until
+// the user clicks in the dialog.
+type EndedTogetherRequested struct{}
+
+// Name returns NameEndedTogetherRequested.
+func (EndedTogetherRequested) Name() string { return NameEndedTogetherRequested }
+
+func (EndedTogetherRequested) window() {}
 
 // ReviewProgress says what the review sheet's action on a pull request is doing now, as
 // in "Approving" or "Checking that GitHub can merge it", so the sheet can show each step

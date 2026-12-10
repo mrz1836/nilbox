@@ -220,6 +220,7 @@ describe('IntegrationsSection’s runs', () => {
     renderSection()
 
     expect(screen.getByRole('heading', { name: 'Runs' })).toBeInTheDocument()
+    await runsIn().findByRole('radio', { name: terminalChoice })
     expect(
       runsIn()
         .getAllByRole('radio')
@@ -235,16 +236,43 @@ describe('IntegrationsSection’s runs', () => {
   })
 
   it('names the terminal Launching chooses', async () => {
+    platform.runsTerminal.mockResolvedValue('terminal')
     renderSection(settings({ terminal: 'terminal', integrations: integrationsConfig({ runsIn: 'terminal' }) }))
 
-    expect(runsIn().getByRole('radio', { name: 'Terminal: Terminal, as set in Launching' })).toBeChecked()
+    expect(await runsIn().findByRole('radio', { name: 'Terminal: Terminal, as set in Launching' })).toBeChecked()
+    await screen.findByRole('region', { name: 'mage-x' })
+  })
+
+  it('names the launch terminal at once while it hosts no launches, before the backend answers', async () => {
+    platform.runsTerminal.mockReturnValue(new Promise(() => {}))
+    renderSection(settings({ terminal: 'warp', integrations: integrationsConfig({ runsIn: 'terminal' }) }))
+
+    expect(runsIn().getByRole('radio', { name: 'Terminal: Warp, as set in Launching' })).toBeChecked()
+    await screen.findByRole('region', { name: 'mage-x' })
+  })
+
+  it('names no terminal while the backend works out where runs go beside Pane', async () => {
+    platform.runsTerminal.mockReturnValue(new Promise(() => {}))
+    renderSection(settings({ terminal: 'pane', integrations: integrationsConfig({ runsIn: 'terminal' }) }))
+
+    expect(runsIn().getByRole('radio', { name: 'Terminal: your terminal, as set in Launching' })).toBeChecked()
+    await screen.findByRole('region', { name: 'mage-x' })
+  })
+
+  it('names the terminal runs open in, never Pane, which hosts the launches', async () => {
+    platform.runsTerminal.mockResolvedValue('warp')
+    renderSection(settings({ terminal: 'pane', integrations: integrationsConfig({ runsIn: 'terminal' }) }))
+
+    expect(await runsIn().findByRole('radio', { name: 'Terminal: Warp, as set in Launching' })).toBeChecked()
+    expect(runsIn().queryByRole('radio', { name: /Pane/ })).not.toBeInTheDocument()
+    expect(platform.runsTerminal).toHaveBeenCalledOnce()
     await screen.findByRole('region', { name: 'mage-x' })
   })
 
   it('saves where runs go as soon as it is chosen', async () => {
     const { onSaved } = renderSection()
 
-    await userEvent.click(runsIn().getByRole('radio', { name: terminalChoice }))
+    await userEvent.click(await runsIn().findByRole('radio', { name: terminalChoice }))
 
     expect(platform.setRunsIn).toHaveBeenCalledExactlyOnceWith('terminal')
     await waitFor(() => {
@@ -256,7 +284,7 @@ describe('IntegrationsSection’s runs', () => {
     platform.setRunsIn.mockRejectedValue(new Error('unknown place for runs'))
     renderSection()
 
-    await userEvent.click(runsIn().getByRole('radio', { name: terminalChoice }))
+    await userEvent.click(await runsIn().findByRole('radio', { name: terminalChoice }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('unknown place for runs')
     // The change shows at once and goes back as its save ends, which can be a render

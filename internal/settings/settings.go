@@ -72,8 +72,19 @@ const (
 	// KeyTerminal is the terminal app launches open in.
 	KeyTerminal = "launch.terminal"
 
+	// KeyRunsTerminal is the terminal followed runs open in when the launch terminal hosts
+	// launches itself: its ID, or "" for automatic, the first other terminal installed.
+	KeyRunsTerminal = "launch.runsTerminal"
+
 	// KeyFollowSessions is whether the app follows the agent sessions it launches.
 	KeyFollowSessions = "launch.followSessions"
+
+	// KeyPaneAddsClones is whether a launch in Pane saves a clone Pane doesn't have yet.
+	KeyPaneAddsClones = "launch.paneAddsClones"
+
+	// KeyPaneShowsItem is whether a launch in Pane also opens the item's github.com page as
+	// a browser tab in the item's pane.
+	KeyPaneShowsItem = "launch.paneShowsItem"
 
 	// KeyCodexEffort is whether a Codex launch passes the effort level it resolves to,
 	// which Codex takes only as a config override.
@@ -110,6 +121,9 @@ const (
 
 	// TerminalApp opens launches in a new Terminal.app window.
 	TerminalApp = terminal.TerminalApp
+
+	// TerminalPane opens each launch as a tab of a pane in Pane.
+	TerminalPane = terminal.Pane
 )
 
 // Defaults for a fresh database.
@@ -122,6 +136,8 @@ const (
 	DefaultTerminal        = TerminalITerm2
 	DefaultCloneRoot       = "~/projects"
 	DefaultFollowSessions  = true
+	DefaultPaneAddsClones  = true
+	DefaultPaneShowsItem   = false
 )
 
 var (
@@ -160,12 +176,25 @@ type Settings struct {
 	// cleans it up on its own then.
 	WorktreeReviewCleanup bool `json:"worktreeReviewCleanup"`
 
-	// Terminal is TerminalITerm2, TerminalWarp, or TerminalApp.
+	// Terminal is TerminalITerm2, TerminalWarp, TerminalApp, or TerminalPane.
 	Terminal terminal.ID `json:"terminal"`
+
+	// RunsTerminal is the terminal followed runs open in when the launch terminal hosts
+	// launches itself, or nil for automatic: the first other terminal installed. It is never
+	// one that hosts launches.
+	RunsTerminal *terminal.ID `json:"runsTerminal"`
 
 	// FollowSessions follows each agent session a launch starts from its item: what it
 	// is doing, and what it last said. Sessions are recorded either way.
 	FollowSessions bool `json:"followSessions"`
+
+	// PaneAddsClones lets a launch in Pane save a clone Pane doesn't have yet. Off, a launch
+	// on such a clone fails, saying to add it in Pane.
+	PaneAddsClones bool `json:"paneAddsClones"`
+
+	// PaneShowsItem opens a pull request's or issue's github.com page as a browser tab in
+	// its pane in Pane, once, when the pane is made.
+	PaneShowsItem bool `json:"paneShowsItem"`
 
 	// CodexEffort passes Codex the effort level a launch resolves to, and CodexFast
 	// presets each Codex launch's Fast mode. Codex takes both only as config overrides,
@@ -465,8 +494,8 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	return out, nil
 }
 
-// SetTerminal stores the terminal launches open in, TerminalITerm2, TerminalWarp, or
-// TerminalApp, and returns the settings with it.
+// SetTerminal stores the terminal launches open in, TerminalITerm2, TerminalWarp,
+// TerminalApp, or TerminalPane, and returns the settings with it.
 func (s *Service) SetTerminal(ctx context.Context, id terminal.ID) (Settings, error) {
 	values, err := checkTerminal(id)
 	if err != nil {
@@ -483,6 +512,33 @@ func checkTerminal(id terminal.ID) (map[string]string, error) {
 	}
 
 	return map[string]string{KeyTerminal: string(id)}, nil
+}
+
+// SetRunsTerminal stores the terminal followed runs open in when the launch terminal hosts
+// launches itself, a terminal that doesn't host launches or nil for automatic, and returns
+// the settings with it.
+func (s *Service) SetRunsTerminal(ctx context.Context, id *terminal.ID) (Settings, error) {
+	values, err := checkRunsTerminal(id)
+	if err != nil {
+		return Settings{}, err
+	}
+
+	return s.save(ctx, setMany(values, ""))
+}
+
+// checkRunsTerminal refuses a runs terminal that is neither nil (automatic) nor one of the
+// choices that hosts no launches, and returns its write: the ID, or "" for automatic.
+func checkRunsTerminal(id *terminal.ID) (map[string]string, error) {
+	if id == nil {
+		return map[string]string{KeyRunsTerminal: ""}, nil
+	}
+
+	if !terminal.Valid(*id) || terminal.HostsLaunches(*id) {
+		return nil, fmt.Errorf("%w %q: choose one of %s, or none for automatic", ErrInvalidTerminal, *id,
+			quotedRunsTerminals())
+	}
+
+	return map[string]string{KeyRunsTerminal: string(*id)}, nil
 }
 
 // FollowSessions returns whether the app follows the agent sessions it launches: the
@@ -595,6 +651,18 @@ func (s *Service) SetWorktreeAutoCleanup(ctx context.Context, on bool) (Settings
 // reviewed is cleaned up on its own, and returns the settings with it.
 func (s *Service) SetWorktreeReviewCleanup(ctx context.Context, on bool) (Settings, error) {
 	return s.save(ctx, setting(KeyWorktreeReviewCleanup, prefval.EncodeBool(on)))
+}
+
+// SetPaneAddsClones stores whether a launch in Pane saves a clone Pane doesn't have, and
+// returns the settings with it.
+func (s *Service) SetPaneAddsClones(ctx context.Context, on bool) (Settings, error) {
+	return s.save(ctx, setting(KeyPaneAddsClones, prefval.EncodeBool(on)))
+}
+
+// SetPaneShowsItem stores whether a launch in Pane also opens the item's page beside the
+// agent, and returns the settings with it.
+func (s *Service) SetPaneShowsItem(ctx context.Context, on bool) (Settings, error) {
+	return s.save(ctx, setting(KeyPaneShowsItem, prefval.EncodeBool(on)))
 }
 
 // SetBranchRules stores the rules for deleting local branches, and returns the settings
@@ -848,6 +916,8 @@ func fromStored(stored map[string]string) Settings {
 		WorktreeReviewCleanup: prefval.Bool(stored[KeyWorktreeReviewCleanup], DefaultReviewCleanup),
 		Terminal:              DefaultTerminal,
 		FollowSessions:        prefval.Bool(stored[KeyFollowSessions], DefaultFollowSessions),
+		PaneAddsClones:        prefval.Bool(stored[KeyPaneAddsClones], DefaultPaneAddsClones),
+		PaneShowsItem:         prefval.Bool(stored[KeyPaneShowsItem], DefaultPaneShowsItem),
 		CodexEffort:           prefval.Bool(stored[KeyCodexEffort], false),
 		CodexFast:             prefval.Bool(stored[KeyCodexFast], false),
 		ClaudeAPIKey:          prefval.Bool(stored[KeyClaudeAPIKey], false),
@@ -924,6 +994,8 @@ func fromStored(stored map[string]string) Settings {
 		out.Terminal = v
 	}
 
+	out.RunsTerminal = storedRunsTerminal(stored[KeyRunsTerminal])
+
 	if v, ok := decodeWindowSize(stored[KeyWindowSize]); ok {
 		out.WindowSize = v
 	}
@@ -932,13 +1004,37 @@ func fromStored(stored map[string]string) Settings {
 }
 
 // quotedTerminals lists the terminal choices, each quoted, for an error: "iterm2", "warp",
-// "terminal".
+// "terminal", "pane".
 func quotedTerminals() string {
 	ids := terminal.All()
 	quoted := make([]string, len(ids))
 
 	for i, id := range ids {
 		quoted[i] = strconv.Quote(string(id))
+	}
+
+	return strings.Join(quoted, ", ")
+}
+
+// storedRunsTerminal reads the stored runs terminal: nil, automatic, when it is unset,
+// unknown, or a terminal that hosts launches.
+func storedRunsTerminal(raw string) *terminal.ID {
+	if v := terminal.ID(raw); terminal.Valid(v) && !terminal.HostsLaunches(v) {
+		return &v
+	}
+
+	return nil
+}
+
+// quotedRunsTerminals lists the terminals that can be the runs terminal, each quoted, for
+// an error.
+func quotedRunsTerminals() string {
+	var quoted []string
+
+	for _, id := range terminal.All() {
+		if !terminal.HostsLaunches(id) {
+			quoted = append(quoted, strconv.Quote(string(id)))
+		}
 	}
 
 	return strings.Join(quoted, ", ")
@@ -1026,7 +1122,7 @@ func settingKeys() []string {
 	}
 
 	return append(append(keys,
-		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyTerminal, KeyFollowSessions, KeyCodexEffort, KeyCodexFast,
+		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyTerminal, KeyRunsTerminal, KeyFollowSessions, KeyPaneAddsClones, KeyPaneShowsItem, KeyCodexEffort, KeyCodexFast,
 		KeyClaudeAPIKey, KeyCodexAPIKey, KeyCloneRoot, KeyCloneLocations, KeyTrustedBots,
 		KeySnoozeDays, KeyWindowSize,
 		snooze.PrefWakeCommits, snooze.PrefWakeReviews, snooze.PrefWakeComments, snooze.PrefWakeReady,

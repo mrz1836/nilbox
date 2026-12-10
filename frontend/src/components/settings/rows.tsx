@@ -170,6 +170,8 @@ export function SwitchRow({
 interface ChoiceRowProps {
   label: string
   description: ReactNode
+  // descriptionId is the help's id, for a control that points aria-describedby at it.
+  descriptionId?: string
   // error is why the last choice was refused, and errorId its id, which the control
   // points aria-describedby at.
   error?: string
@@ -180,14 +182,16 @@ interface ChoiceRowProps {
 // ChoiceRow lays out one setting chosen with a segmented control: its name and help on
 // the left, the choices on the right. The control carries its own accessible name.
 // "Find a setting" finds it by its label, and tints it while it matches.
-export function ChoiceRow({ label, description, error = '', errorId, children }: ChoiceRowProps) {
+export function ChoiceRow({ label, description, descriptionId, error = '', errorId, children }: ChoiceRowProps) {
   const [marks] = useSetting(label)
 
   return (
     <div {...marks} className={`flex items-center justify-between gap-8 px-4 py-3.5 ${rowMatchClass}`}>
       <div className="min-w-0">
         <p className="text-sm font-medium">{label}</p>
-        <p className="mt-0.5 text-xs text-muted">{description}</p>
+        <p id={descriptionId} className="mt-0.5 text-xs text-muted">
+          {description}
+        </p>
         <ErrorText id={errorId} error={error} className="mt-1" />
       </div>
       {children}

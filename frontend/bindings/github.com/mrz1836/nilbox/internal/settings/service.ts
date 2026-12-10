@@ -653,6 +653,22 @@ export function SetOfferAfterMerge(on: boolean): $CancellablePromise<$models.Set
 }
 
 /**
+ * SetPaneAddsClones stores whether a launch in Pane saves a clone Pane doesn't have, and
+ * returns the settings with it.
+ */
+export function SetPaneAddsClones(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2266043785, on);
+}
+
+/**
+ * SetPaneShowsItem stores whether a launch in Pane also opens the item's page beside the
+ * agent, and returns the settings with it.
+ */
+export function SetPaneShowsItem(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2553042612, on);
+}
+
+/**
  * SetPinnedCollapsed stores whether the inbox's Pinned group is collapsed, so the inbox
  * opens the same way at the next launch, and returns the settings with it.
  */
@@ -724,12 +740,21 @@ export function SetReviewTab(tab: $models.ReviewTab): $CancellablePromise<$model
 }
 
 /**
- * SetRunsIn stores where the runs go, in the app or in the terminal chosen for launches,
+ * SetRunsIn stores where the runs go, in the app or in the runs terminal,
  * and returns the settings with it. Nothing else hears of it: what starts a run (a
  * release, a hooks action, checks, or a script) reads the setting as it starts one.
  */
 export function SetRunsIn(place: integrationprefs$0.RunsIn): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2418863044, place);
+}
+
+/**
+ * SetRunsTerminal stores the terminal followed runs open in when the launch terminal hosts
+ * launches itself, a terminal that doesn't host launches or nil for automatic, and returns
+ * the settings with it.
+ */
+export function SetRunsTerminal(id: terminal$0.ID | null): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3360200947, id);
 }
 
 /**
@@ -890,8 +915,8 @@ export function SetStatusProvider(id: statusprefs$0.ProviderID, on: boolean): $C
 }
 
 /**
- * SetTerminal stores the terminal launches open in, TerminalITerm2, TerminalWarp, or
- * TerminalApp, and returns the settings with it.
+ * SetTerminal stores the terminal launches open in, TerminalITerm2, TerminalWarp,
+ * TerminalApp, or TerminalPane, and returns the settings with it.
  */
 export function SetTerminal(id: terminal$0.ID): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2731649341, id);

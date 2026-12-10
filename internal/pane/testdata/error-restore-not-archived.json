@@ -1,0 +1,14 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "restore",
+  "--pane",
+  "6d74cb82-0fcc-4963-ad1a-8a7442564ed5",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"message\": \"Session not found or already active\"\n  }\n}\n",
+ "stderr": "",
+ "exit": 1
+}

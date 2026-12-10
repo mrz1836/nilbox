@@ -15,7 +15,7 @@ import (
 func folderOpener(t *testing.T, ex *fakeExecutor, id ID) (FolderOpener, bool) {
 	t.Helper()
 
-	d, err := DefaultRegistry(ex).Get(id)
+	d, err := DefaultRegistry(ex, nil).Get(id)
 	require.NoError(t, err)
 
 	f, ok := d.(FolderOpener)

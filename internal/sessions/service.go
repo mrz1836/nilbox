@@ -38,11 +38,14 @@ var (
 type Focuser interface {
 	// Focus selects the tab that the session whose process is pid runs in on tty, such as
 	// /dev/ttys004, and brings its window forward: in the terminal the process's own
-	// environment names (TERM_PROGRAM), since a session the user resumed themselves may
-	// run in another terminal than its record's, or else in terminal, the settings ID its
-	// record names. iTerm2 and Terminal.app find the tab by its tty, Warp by the focus link
-	// in the process's environment.
-	Focus(ctx context.Context, terminal, tty string, pid int) error
+	// environment names (a Pane tab's ID, or TERM_PROGRAM), since a session the user
+	// resumed themselves may run in another terminal than its record's, or else in
+	// terminal, the settings ID its record names. iTerm2 and Terminal.app find the tab by
+	// its tty, Warp by the focus link in the process's environment, and Pane by the tab's
+	// IDs there, or else by ref, where the session's record says its launch's tab is in a
+	// terminal that hosts launches. A session shown by its ref alone, with no process to
+	// read, has no tty and pid 0.
+	Focus(ctx context.Context, terminal, tty string, pid int, ref string) error
 }
 
 // Revealer shows a file or a folder in Finder. Core adapts open -R, on macOS only.
@@ -172,31 +175,33 @@ func shown(records []Record, home string) []Session {
 	return out
 }
 
-// Focus brings forward the terminal tab a running session is in. It reads the tty of the
-// session's process first, which proves the session runs in a terminal, whichever way
-// the terminal then finds the tab, and hands the Focuser the terminal the session's record
-// names, which the Focuser checks against the one the process runs in.
+// Focus brings forward the terminal tab a session is in. For a running session whose
+// process is known, it reads the tty of that process first, which proves the session runs
+// in a terminal, whichever way the terminal then finds the tab, and hands the Focuser the
+// terminal the session's record names, which the Focuser checks against the one the
+// process runs in. A session whose tab a terminal that hosts launches keeps (keptTab) is
+// shown by its ref when its process can't tell: just launched, before its process is
+// known, when its tty can't be read, and once it has ended, with no tty or PID checked.
 func (s *Service) Focus(ctx context.Context, id string) error {
 	r, err := s.store.Get(ctx, id)
 	if err != nil {
 		return err
 	}
 
+	if err = s.focusable(r); err != nil {
+		return err
+	}
+
+	tty, err := s.ttyOf(ctx, r)
+
 	switch {
-	case !r.State.Live():
-		return uierr.New("This session has ended.", ErrEnded)
-	case r.PID <= 0:
-		return uierr.New("The session's terminal isn't known yet. Try again once it has started.", ErrNoTerminal)
-	case s.focuser == nil || s.ps == nil:
-		return uierr.New("Showing a session's terminal isn't supported here.", ErrNoTerminal)
+	case err == nil:
+		return s.focuser.Focus(ctx, r.Terminal, tty, r.PID, r.TerminalRef)
+	case r.keptTab():
+		return s.focuser.Focus(ctx, r.Terminal, "", 0, r.TerminalRef)
+	default:
+		return err
 	}
-
-	tty, err := TTY(ctx, s.ps, r.PID)
-	if err != nil {
-		return uierr.New("Couldn't find the session's terminal. It may have just ended.", err)
-	}
-
-	return s.focuser.Focus(ctx, r.Terminal, tty, r.PID)
 }
 
 // ShowFolder shows the folder a session runs in, its worktree or the clone, in Finder,
@@ -238,6 +243,43 @@ func (s *Service) Forget(ctx context.Context, id string) error {
 	default:
 		return err
 	}
+}
+
+// focusable says, in words, why the tab of the session r can't be shown, or nil when it
+// can: by its process, or by its ref (keptTab).
+func (s *Service) focusable(r Record) error {
+	kept := r.keptTab()
+
+	switch {
+	case !r.State.Live() && !kept:
+		return uierr.New("This session has ended.", ErrEnded)
+	case r.PID <= 0 && !kept:
+		return uierr.New("The session's terminal isn't known yet. Try again once it has started.", ErrNoTerminal)
+	case s.focuser == nil || (s.ps == nil && !kept):
+		return uierr.New("Showing a session's terminal isn't supported here.", ErrNoTerminal)
+	}
+
+	return nil
+}
+
+// errNoProcess is ttyOf's for a session with no process to read: Focus shows its tab by
+// its ref.
+var errNoProcess = errors.New("the session has no process to read")
+
+// ttyOf reads the tty of the session r's process, failing in words when it can't be read,
+// and with errNoProcess for a session that has ended, whose process isn't known yet, or
+// when there is no ps to ask.
+func (s *Service) ttyOf(ctx context.Context, r Record) (string, error) {
+	if !r.State.Live() || r.PID <= 0 || s.ps == nil {
+		return "", errNoProcess
+	}
+
+	tty, err := TTY(ctx, s.ps, r.PID)
+	if err != nil {
+		return "", uierr.New("Couldn't find the session's terminal. It may have just ended.", err)
+	}
+
+	return tty, nil
 }
 
 // TTY returns the terminal device the process pid runs on, such as /dev/ttys004, asking
@@ -330,6 +372,19 @@ func (l *Ledger) Start(ctx context.Context, r Record) error {
 	}
 
 	return nil
+}
+
+// NewestTerminalRef returns the newest terminal ref recorded for a session launched in the
+// terminal in the folder dir, or "" when none was.
+func (l *Ledger) NewestTerminalRef(ctx context.Context, dir, terminal string) (string, error) {
+	return l.store.NewestTerminalRef(ctx, dir, terminal)
+}
+
+// NewestIn returns the newest session launched in the folder dir, in any terminal, or
+// ErrNotFound: Open in terminal names a pane it makes of the folder as that launch named its
+// own.
+func (l *Ledger) NewestIn(ctx context.Context, dir string) (Record, error) {
+	return l.store.NewestIn(ctx, dir)
 }
 
 // Get returns one recorded session, or ErrNotFound.

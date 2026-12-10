@@ -73,6 +73,7 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 | Page                                                 | What's in it                                                                                  |
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [Launching a session](guide/launching-a-session.md)  | What a launch does: the terminal, Warp, locations, worktrees, a clone's own config, trust     |
+| [Pane](guide/pane.md)                                | Pane as your terminal: a pane per item, restarts and the run-once guard, runs, its settings in Settings → Launching, what Pane is told |
 | [Coding agents and profiles](guide/agents-and-profiles.md) | How the app finds Claude Code, Codex, and their profiles, and picks one                 |
 | [Launch defaults](guide/launch-defaults.md)          | What launches use for an org or a repository, a base branch, and the order they resolve in    |
 | [Prompts](guide/prompts.md)                          | The prompt library: starters, writing and checking a prompt, review replies, keeping them     |
@@ -225,6 +226,8 @@ before changing it.
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [`internal/launcher`](architecture/launcher.md)      | Resolves, plans, and opens a launch; the terminal drivers, holds, trust, and `workspacetrust` |
 | [`internal/sessions`](architecture/sessions.md)      | Follows the agent sessions launches start                                                     |
+| [`internal/endedtogether`](architecture/endedtogether.md) | The window's service for the sessions that ended together: which, dismissing, and resuming many |
+| [`internal/pane`](architecture/pane.md)              | Drives the Pane app through its CLI: finding it, the client, its errors, and the service behind its settings |
 | [`internal/fixes`](architecture/fixes.md)            | Follows the fix passes: each one's checklist, whether its fixes are pushed, and the checklist's markers (`internal/fixlist`) |
 | [`internal/prompts`](architecture/prompts.md)        | The prompt library and review replies: starters, templates and their checks, defaults, and the copy beside the database |
 | [`internal/launchdefaults`](architecture/launchdefaults.md) | The org and repository launch defaults, how they resolve, and the copy beside the database |

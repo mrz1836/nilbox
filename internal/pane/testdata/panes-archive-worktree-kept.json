@@ -1,0 +1,16 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "archive",
+  "--pane",
+  "a2ba4914-dab4-4353-b379-b67392bbccdb",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"generation\": 30,\n  \"paneId\": \"a2ba4914-dab4-4353-b379-b67392bbccdb\",\n  \"archived\": true,\n  \"forced\": false,\n  \"worktreeCleanup\": \"not-applicable\",\n  \"worktreePath\": \"/tmp/example/.nilbox/worktrees/example-repo/pr-2\",\n  \"safetyCheck\": {\n    \"performed\": false,\n    \"reason\": \"external-worktree\",\n    \"worktreeWillRemain\": true\n  }\n}\n",
+ "stderr": "",
+ "exit": 0
+}

@@ -30,6 +30,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/clonelock"
 	"github.com/mrz1836/nilbox/internal/describeit"
+	"github.com/mrz1836/nilbox/internal/endedtogether"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/fixes"
@@ -49,6 +50,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/manifests"
 	"github.com/mrz1836/nilbox/internal/milestones"
 	"github.com/mrz1836/nilbox/internal/notify"
+	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/people"
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
@@ -124,6 +126,11 @@ type Options struct {
 	// and the well-known directories under Home; tests hand in a fake, so a launch never
 	// depends on the agents installed on the developer's machine.
 	AgentFinder execpath.Finder
+
+	// AppDirs are the folders apps are installed in, where the terminals and Pane are looked
+	// for. Nil is terminal.AppDirs(Home), /Applications and ~/Applications; tests hand in
+	// their own, so what the developer's machine has installed never answers.
+	AppDirs []string
 
 	// Logger receives every service's log records. Without it they are not logged.
 	Logger *slog.Logger
@@ -218,6 +225,14 @@ type Core struct {
 	// its agent last showed, for the cards' counts and the review sheet's checklist.
 	Fixes *fixes.Service
 
+	// Pane is Settings → Pane: what the window shows of Pane, the terminal that hosts
+	// launches, and the two switches of Pane's own config it turns off while Pane is quit.
+	Pane *pane.Service
+
+	// EndedTogether is the sessions that ended together, as a terminal quitting ends every
+	// session in it: which they are, setting them aside, and resuming those the user ticks.
+	EndedTogether *endedtogether.Service
+
 	// FixFollower follows the fix passes' sessions and lists, and whether their fixes are
 	// pushed; the desktop shell runs it as deferred work. It is not bound.
 	FixFollower *fixes.Follower
@@ -255,6 +270,12 @@ type Core struct {
 	// context is canceled; the desktop shell runs both while the app is open.
 	Scheduler *inbox.Scheduler
 	Sweeper   worktrees.Sweeper
+
+	// PaneTidy archives in Pane the pane of each worktree the app removes, a batch at a time,
+	// once Run is called; the desktop shell runs it with the other work, and its quit cancels
+	// it and waits for it. The worktree service only queues each removal for it. It is not
+	// bound.
+	PaneTidy *PaneTidy
 
 	// WatchPasses stores what the routines' searches watch, which each refresh reads after
 	// the inbox's own lists, once the refresh has stored the inbox; the desktop shell runs
@@ -462,7 +483,7 @@ func (c *Core) Services() []any {
 		c.Settings, c.Profiles, c.Prompts, c.LaunchDefaults, c.Inbox, c.Launcher, c.Worktrees, c.Notifications,
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
-		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes,
+		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes, c.Pane, c.EndedTogether,
 	}
 }
 
@@ -670,11 +691,24 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 
 	// The terminal drivers run open and osascript without any agent session's variables,
 	// so a terminal app they start never hands them to its tabs (terminalRunner).
-	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()))
+	// A launch in Pane goes through runpane, with the agent sessions' own variables dropped
+	// from its environment as the terminals' are, and Settings → Pane reads that same Pane.
+	// The terminals, Pane among them, are looked for in the folders apps are installed in.
+	apps := opts.AppDirs
+	if apps == nil {
+		apps = terminal.AppDirs(opts.Home)
+	}
+
+	panes, paneSettings := newPane(opts, prefs, os.Environ(), apps, logger)
+	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
 	followed.watcher = follow.watcher
 	sessionNotes.ledger = follow.ledger
+	// Open in terminal finds a folder's clone in the repository locations, names a pane it
+	// makes from the worktree's record, and finds the folder's pane again by the ref its
+	// newest launch recorded, as a launch does.
+	panes.folders = paneFolders{reader: locations, records: workLog, ledger: follow.ledger}
 
 	// clones is the app's one set of clone locks: every job that changes a clone takes
 	// its clone's, so a worktree is never made or removed while a run is using it.
@@ -705,6 +739,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A worktree's Open in terminal goes through the terminal the runs open in, which is
 	// built once the launcher is, below.
 	worktreeTerm := &worktreeTerminal{}
+	// A worktree the app removes has its pane archived in Pane, by a worker of its own, so no
+	// removal waits on Pane.
+	tidy := newPaneTidy(panes, logger)
 
 	// The worktrees find git with gitread's own finder, so the git a guarded command runs
 	// (its Setup's) is the one every other worktree command runs: one clone, one git build.
@@ -730,6 +767,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Runs:     background,
 		Events:   opts.Events,
 		Clones:   clones,
+		Removed:  tidy,
 		Logger:   logger,
 	})
 
@@ -758,12 +796,14 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		GH:         runner,
 		Finder:     agentFinder(opts, search),
 		Registry:   registry,
+		AppDirs:    apps,
 		Paths:      opts.Paths,
 		Home:       opts.Home,
 		Clock:      opts.Clock,
 		Worktrees:  worktreeMaker{maker: worktrees.NewMaker(sweeps)},
 		Sessions:   workLog,
 		Ledger:     sessionLedger{ledger: follow.ledger, runs: background},
+		Refs:       sessionLedger{ledger: follow.ledger, runs: background},
 		Trust:      trusters(opts.Home, logger),
 		Files:      launchChecks,
 		Reader:     locations,
@@ -793,10 +833,11 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	fixFollower := fixes.NewFollower(fixPasses)
 	fixesWake.follower, passRecorder.fixes = fixFollower, fixPasses
 	// One terminal opens the runs in the user's terminal, and the terminal in a run's folder
-	// or a clone, for the runs and for Release alike.
+	// or a clone, for the runs and for Release alike: Open in terminal in Pane when that is
+	// the launch terminal and can take it, else in the runs terminal.
+	opener := launcher.NewCommandOpener(launch)
 	terminals := terminalRuns{
-		launch: opts.Paths.Launch, opener: launcher.NewCommandOpener(launch), clock: opts.Clock, logger: logger,
-		shell: shellEnv.Shell,
+		launch: opts.Paths.Launch, opener: opener, clock: opts.Clock, logger: logger, shell: shellEnv.Shell, host: panes,
 	}
 	worktreeTerm.opener = terminals
 	runs := newRuns(pool, opts, clones, terminals, runner, dispatcher, logger)
@@ -845,15 +886,15 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Clones:  releaseClones{settings: prefs, home: opts.Home, git: runner, reader: locations},
 		Checker: release.GitChecker{Git: shellGit},
 		Git:     shellGit, Origins: releaseOrigins{git: runner}, Tools: releaseTool{tools: tools}, Locks: clones,
-		Env: shellEnv.Env, Ready: shellEnv.Ready, Runner: toolRunners, Runs: runs, Places: releaseSettings{settings: prefs},
+		Env: shellEnv.Env, Ready: shellEnv.Ready, Runner: toolRunners, Runs: runs, Places: releasePlaces{settings: prefs, runs: opener, logger: logger},
 		History: scriptRuns, Notifier: releaseNotices{dispatcher: dispatcher},
 		// A release on GitHub is followed until its workflow publishes it: each poll is one
 		// query through the shared client, and goes into the release's record.
 		Workflows: releaseGitHub{tokens: tokens, client: client}, Records: runs,
 		// A merge's offer reads the setting, magex, the clones, and the default branch the
 		// inbox stored: nothing of GitHub's.
-		AfterMerge: releaseSettings{settings: prefs}, Branches: inboxStore,
-		// A check's Open in terminal opens the terminal chosen for launches in the clone.
+		AfterMerge: releaseAfterMerge{settings: prefs}, Branches: inboxStore,
+		// A check's Open in terminal opens the runs terminal in the clone.
 		Terminal: terminals,
 		// The last list is kept in the prefs, so the next start shows it at once.
 		Keeper: prefsstore.New(pool, opts.Clock), Home: opts.Home, Clock: opts.Clock, Events: opts.Events, Logger: logger,
@@ -946,6 +987,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		launch: launch, prompts: promptStore, profiles: profileStore, settings: prefs, defaults: defaultsStore,
 		inbox: inboxStore, status: serviceStatus, shell: shellEnv, search: search, registry: registry,
 		banners: opts.Banners, home: opts.Home, logger: logger, runners: agentRunners, environ: shellEnv.Env,
+		panes: panes, apps: apps,
 	}
 	readiness := newReadyChecks(agents)
 	background.requests = func(ctx context.Context, run autopilot.RunRequest) (launcher.LaunchRequest, error) {
@@ -1067,7 +1109,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Avatars:               pictures,
 		Contacts:              people.NewContacts(people.ContactsConfig{Pool: pool, Clock: opts.Clock}),
 		Watcher:               follow.watcher,
-		ShellSessions:         ShellSessions{ledger: follow.ledger, service: follow.service},
+		ShellSessions:         ShellSessions{ledger: follow.ledger, service: follow.service, together: follow.together},
+		EndedTogether:         endedtogether.NewService(follow.together, resumeMany{launcher: launch}),
 		ProfileStore:          profileStore,
 		Scheduler:             scheduler,
 		WatchPasses:           inbox.NewWatchPasses(inboxSvc, logger),
@@ -1079,6 +1122,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Rereads:               rereads,
 		PushWatcher:           pushes.watcher,
 		Sweeper:               sweeper,
+		PaneTidy:              tidy,
 		Timing:                recorder,
 		ShellEnv:              shellEnv,
 		Deferred:              &Deferred{steps: []func(context.Context){func(ctx context.Context) { _ = shellEnv.Read(ctx) }}},
@@ -1115,6 +1159,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		SecuritySweeper:       securitySweeper,
 		Fixes:                 fixPasses,
 		FixFollower:           fixFollower,
+		Pane:                  paneSettings,
 	}
 
 	// Turning the Security tab on adds the starter prompts for security alerts, which wait
@@ -1127,7 +1172,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The setup saves a backup before a reset, so it is built once the backup is.
 	c.Setup = newSetup(pool, opts, setupDeps{
 		tokens: tokens, client: client, info: c.AppInfo, registry: registry, settings: prefs, locations: locations,
-		runs: runs, backup: c.Backup,
+		runs: runs, backup: c.Backup, apps: apps,
 	}, logger)
 	// Check again asks GitHub how the sign-in stands as the setup's own check does.
 	readiness.deps.github = c.Setup.GitHub
@@ -1285,9 +1330,10 @@ func newManifests(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps
 // following is what follows the agent sessions: the ledger launches record them in, the
 // watcher that follows them, and the service the window binds.
 type following struct {
-	ledger  *sessions.Ledger
-	watcher *sessions.Watcher
-	service *sessions.Service
+	ledger   *sessions.Ledger
+	watcher  *sessions.Watcher
+	service  *sessions.Service
+	together *sessions.Together
 }
 
 // followSessions builds what follows the agent sessions over the database: an observer
@@ -1340,5 +1386,8 @@ func followSessions(
 		RunTokens: tokens,
 	}
 
-	return following{ledger: sessions.NewLedger(cfg), watcher: watcher, service: sessions.NewService(cfg)}
+	return following{
+		ledger: sessions.NewLedger(cfg), watcher: watcher, service: sessions.NewService(cfg),
+		together: sessions.NewTogether(cfg),
+	}
 }

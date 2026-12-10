@@ -16,6 +16,8 @@ import { brand } from '../generated/brand'
 import { withRepoRule } from '../lib/repoRules'
 import { goesPastRules } from '../lib/routineBuilder'
 import type * as real from '../platform'
+import type * as realEndedTogether from '../platform/endedTogether'
+import type * as realPane from '../platform/pane'
 import { clockAt, FIXED_NOW, withClock } from './clock'
 import {
   afterMerge,
@@ -117,6 +119,7 @@ import {
   inboxOrder,
   setupSignals,
   terminalChoices,
+  paneStatus,
   snapshot,
   snoozeTemplate,
   statusWatch,
@@ -409,6 +412,7 @@ function answers(
     resetApp: () => Promise.resolve({ savedTo: '~/data/backups/example before reset 20261115T120000Z.json' }),
 
     launch: () => Promise.resolve(launchResult()),
+    runsTerminal: () => Promise.resolve(settings().terminal),
     resolveLaunch: () => Promise.resolve(resolution()),
     resolveLaunches: (ids) => Promise.resolve((ids ?? []).map((itemId) => itemResolution({ itemId }))),
     previewLaunch: () => Promise.resolve(launchPreview()),
@@ -570,6 +574,7 @@ function answers(
 
     getSettings: () => stored(),
     setTerminal: (terminal) => stored({ terminal }),
+    setRunsTerminal: (runsTerminal) => stored({ runsTerminal }),
     setCloneRoot: (cloneRoot) => stored({ cloneRoot }),
     addCloneLocations: (paths) =>
       stored({ cloneLocations: (paths ?? []).map((path) => ({ path, kind: 'folder' as const })) }),
@@ -584,6 +589,8 @@ function answers(
     setWorktreeAutoCleanup: (worktreeAutoCleanup) => stored({ worktreeAutoCleanup }),
     setWorktreeReviewCleanup: (worktreeReviewCleanup) => stored({ worktreeReviewCleanup }),
     setFollowSessions: (followSessions) => stored({ followSessions }),
+    setPaneAddsClones: (paneAddsClones) => stored({ paneAddsClones }),
+    setPaneShowsItem: (paneShowsItem) => stored({ paneShowsItem }),
     setCodexEffort: (codexEffort) => stored({ codexEffort }),
     setCodexFast: (codexFast) => stored({ codexFast }),
     setClaudeAPIKey: (claudeApiKey) => stored({ claudeApiKey }),
@@ -872,6 +879,70 @@ function createPlatform() {
 
 // The test file's fake, the one its vi.mock line installs.
 export const { platform, emit, send, listening } = createPlatform()
+
+type PanePlatform = typeof realPane
+
+// FakePanePlatform is platform/pane with every function a mock of its Loose form, as
+// FakePlatform is the platform's.
+export type FakePanePlatform = { [K in keyof PanePlatform]: Mock<Loose<PanePlatform[K]>> }
+
+// turnedOff answers a turn-off as Pane would: the status paneStatus answers now (read without
+// counting a call) with change made, which paneStatus answers from then on, so a test's later
+// reads and turn-offs agree with the ones before.
+async function turnedOff(fake: FakePanePlatform, change: Partial<real.PaneStatus>): Promise<real.PaneStatus> {
+  const now = (await fake.paneStatus.getMockImplementation()?.()) ?? paneStatus()
+  const next = { ...now, ...change }
+
+  fake.paneStatus.mockResolvedValue(next)
+
+  return next
+}
+
+// createPanePlatform returns a fresh fake of platform/pane: an installed Pane, quit, with
+// Pane's defaults, whose turn-offs succeed.
+function createPanePlatform(): FakePanePlatform {
+  const fake: FakePanePlatform = {
+    paneStatus: vi.fn(() => Promise.resolve(paneStatus())),
+    turnOffPaneAnalytics: vi.fn(() => turnedOff(fake, { analytics: false })),
+    turnOffPaneAttribution: vi.fn(() => turnedOff(fake, { attribution: false, footer: false })),
+  }
+
+  return fake
+}
+
+// The test file's fake of platform/pane, which src/test/setup.ts installs for every test file.
+export const panePlatform = createPanePlatform()
+
+type EndedTogetherPlatform = typeof realEndedTogether
+
+// FakeEndedTogetherPlatform is platform/endedTogether with every function a mock of its Loose
+// form, as FakePlatform is the platform's.
+export type FakeEndedTogetherPlatform = {
+  [K in keyof EndedTogetherPlatform]: Mock<Loose<EndedTogetherPlatform[K]>>
+}
+
+// createEndedTogetherPlatform returns a fresh fake of platform/endedTogether: no sessions
+// ended together, a dismissal that goes through, and a resume of each session asked for.
+function createEndedTogetherPlatform(): FakeEndedTogetherPlatform {
+  return {
+    endedTogether: vi.fn(() => Promise.resolve([])),
+    dismissEndedTogether: vi.fn(() => Promise.resolve()),
+    resumeMany: vi.fn((ids: string[]) =>
+      Promise.resolve(
+        ids.map((id, i) => ({
+          sessionId: id,
+          state: 'resumed' as const,
+          message: '',
+          newSessionId: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+        })),
+      ),
+    ),
+  }
+}
+
+// The test file's fake of platform/endedTogether, which src/test/setup.ts installs for every
+// test file.
+export const endedTogetherPlatform = createEndedTogetherPlatform()
 
 // mocks lists the fake's functions by name, for a test that reads every call made, leaving
 // out the values the platform hands out as they are.

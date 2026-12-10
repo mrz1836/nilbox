@@ -175,9 +175,9 @@ func (s launchSettings) Get(ctx context.Context) (LaunchSettings, error) {
 
 	return LaunchSettings{
 		DefaultAgent: all.DefaultAgent, DefaultProfiles: all.DefaultProfiles, WorktreeDefault: all.WorktreeDefault,
-		Terminal: all.Terminal, CloneRoot: all.CloneRoot, CloneLocations: all.CloneLocations, TrustedBots: all.TrustedBots,
+		Terminal: all.Terminal, RunsTerminal: all.RunsTerminal, CloneRoot: all.CloneRoot, CloneLocations: all.CloneLocations, TrustedBots: all.TrustedBots,
 		EffortOverrides: all.CodexEffort, FastMode: all.CodexFast, APIKeys: all.APIKeys(),
-		FixTellAuthor: all.FixTellAuthor,
+		FixTellAuthor: all.FixTellAuthor, PaneShowsItem: all.PaneShowsItem,
 	}, nil
 }
 
@@ -315,12 +315,17 @@ type fakeSessions struct {
 	err      error
 }
 
-func (f *fakeSessions) Touch(_ context.Context, clonePath, worktree string, id agent.ID, at time.Time) error {
+func (f *fakeSessions) Touch(ctx context.Context, clonePath, worktree string, id agent.ID, at time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.err != nil {
 		return f.err
+	}
+
+	// A store refuses a context that has ended, as the real one's database does.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	f.sessions = append(f.sessions, session{clone: clonePath, worktree: worktree, agent: id, at: at})
@@ -366,12 +371,17 @@ func (f *fakeLedger) Running(_ context.Context, dir string) ([]RunningSession, e
 	return out, f.runErr
 }
 
-func (f *fakeLedger) Started(_ context.Context, s StartedSession) error {
+func (f *fakeLedger) Started(ctx context.Context, s StartedSession) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.err != nil {
 		return f.err
+	}
+
+	// A store refuses a context that has ended, as the real one's database does.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	f.started = append(f.started, s)

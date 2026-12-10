@@ -1,0 +1,31 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "adopt",
+  "--repo",
+  "2",
+  "--path",
+  "/tmp/example/.nilbox/worktrees/example-repo/pr-2",
+  "--name",
+  "example-repo #2",
+  "--tool-command",
+  "cd ~ && true",
+  "--agent",
+  "claude",
+  "--title",
+  "Claude \u00b7 Again",
+  "--folder",
+  "Nilbox",
+  "--no-pinned",
+  "--launch",
+  "--no-focus",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"repo\": {\n    \"id\": 2,\n    \"name\": \"example-repo\",\n    \"path\": \"/tmp/example/example-repo\",\n    \"active\": false,\n    \"environment\": \"macos\",\n    \"sessionCount\": 3\n  },\n  \"items\": [\n    {\n      \"ok\": false,\n      \"index\": 0,\n      \"name\": \"example-repo #2\",\n      \"worktreePath\": \"/tmp/example/.nilbox/worktrees/example-repo/pr-2\",\n      \"error\": {\n        \"message\": \"Could not create Pane \\\"example-repo #2\\\": Worktree path is already registered by pane \\\"example-repo #2\\\" (a2ba4914-dab4-4353-b379-b67392bbccdb). No Pane was created.\",\n        \"code\": \"ERR_RUNPANE_PANE_CREATE_FAILED\"\n      }\n    }\n  ],\n  \"generation\": 32\n}\n",
+ "stderr": "",
+ "exit": 1
+}

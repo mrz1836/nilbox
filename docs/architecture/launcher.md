@@ -1,6 +1,6 @@
 # internal/launcher
 
-[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/launcher`](../../internal/launcher) · Guide: [Launching a session](../guide/launching-a-session.md), [Coding agents and profiles](../guide/agents-and-profiles.md), [Launch defaults](../guide/launch-defaults.md), [Prompts](../guide/prompts.md), [Outside contributors](../guide/outside-contributors.md), [Sensitive files](../guide/sensitive-files.md)
+[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/launcher`](../../internal/launcher) · Guide: [Launching a session](../guide/launching-a-session.md), [Coding agents and profiles](../guide/agents-and-profiles.md), [Launch defaults](../guide/launch-defaults.md), [Prompts](../guide/prompts.md), [Outside contributors](../guide/outside-contributors.md), [Sensitive files](../guide/sensitive-files.md), [Pane](../guide/pane.md)
 
 `internal/launcher/` resolves a launch (the agent first, then that agent's profile, model, and
 flags), plans it, and writes its files. `resolvePermission` alone chooses a launch's access, a
@@ -19,8 +19,8 @@ alike (named `pr-`, `issue-`, or `run-<number>`, or a repository's
 launch's `repo-<YYYYMMDD>`, pruned after seven days by those prefixes alone); a followed run's
 script runs its command under `script(1)`, recording its output, its shell's PID, and its exit
 status in the run's files. `launcher.CommandOpener`, which core hands the runs and never binds
-(so the window can open neither a file nor a folder), opens such a script in the terminal chosen
-in Settings, and opens that terminal in a folder where its driver can do so itself (below).
+(so the window can open neither a file nor a folder), opens such a script in the runs terminal
+and opens that terminal in a folder where its driver can do so itself (below).
 
 The macOS drivers: iTerm2's types the quoted script path into a new tab with AppleScript
 (`osascript`, which needs macOS's Automation permission); Terminal.app's runs
@@ -36,21 +36,75 @@ v0.2026.05.13 opens the script in its editor, which nothing can tell either. War
 `warp.go` (the pure arguments and the focus link's check), `exec_darwin.go` (`Open` and `Focus`),
 and `folder_darwin.go` (`OpenFolder`); no other OS registers a driver yet (`drivers_other.go`),
 so Warp, like the others, is macOS's alone. `terminal.All` lists the terminals in the order a
-choice prefers them, iTerm2, Warp, Terminal, and `terminal.Valid` reports one of them;
+choice prefers them, iTerm2, Warp, Terminal, Pane, and `terminal.Valid` reports one of them;
 `Registry.Installed` (a bundle in `/Applications` or `~/Applications`, Terminal.app always)
 lists them in that order, so the setup moves a terminal that isn't installed to the first one
-that is, Autopilot's readiness reads the same, and `settings` accepts exactly `terminal.Valid`'s
-IDs.
+that is (never Pane, which comes last), Autopilot's readiness reads the same, and `settings`
+accepts exactly `terminal.Valid`'s IDs.
+
+**Pane is a `terminal.Host`** (`host.go`, `pane.go`; `HostsLaunches(Pane)` is true): a driver that opens
+a launch itself from a `terminal.Launch` (script, folder, clone, agent, pane and tab names, focus, the
+newest known ref, the page) and answers a `terminal.Opened` (its `Ref`, a notice, whether the tab was
+unconfirmed), through a `PaneLauncher` core adapts over `internal/pane` (`DefaultRegistry` takes it; nil
+fails with `ErrNoPaneLauncher`). Its `Open` is `ErrHostNeedsLaunch`; its `Unset()` names
+`GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`; `PaneCommand(script)` is `cd ~ && '<script>'`, so the
+tab's shell leaves the worktree before the script runs; and `PaneShellCommand(dir)`, `cd -- '<dir>'`, is
+the shell tab Open in terminal opens there (core's, below), no launch script and no guard. A ref is `<pane ID>/<tab ID>` (`PaneRef`,
+`ParsePaneRef`, each ID with a `pane://` link's shape, else no ref). A host's script carries
+`Script.RunOnce`: right after `set -eu` the script makes `<base>.ran` beside itself in one atomic step
+(`set -C`), and a later run, or a first run past `Deadline` (the write time plus `RunOnceDeadline`,
+120 s: the 90 s `PaneBudget` a launch may spend opening in a host, plus a 30 s margin, so a launch reported as
+opened is a script that can still start), prints its message and exits 0 without starting the agent, before the `cd`, so it works with
+the worktree gone. `ScriptWriter` names the marker and sets a zero deadline from its clock, and returns
+it (`ScriptFiles.Deadline`, `LaunchFiles.StartBy`); markers (`RanSuffix`) are pruned with their scripts;
+a recorded run ignores it.
+
+In the service (`host.go`), a planned launch whose driver is a `Host` gets the host's `Unset()` names
+after the agent's own (so the Preview lists them) and a `Plan.RunOnce` with the two messages: an item's
+`<repo> #<n>: …` pointing to Resume, a repository's launch's `<repo> · <prompt>: …` saying to launch
+again, and the late one. `start` hands a host `OpenLaunch` and any other driver `Open`. The host gets
+the pane's name (`<repo> #<n>`, `<repo> · <prompt name>`, or the repository alone for any launch in the
+clone, an item's or a repository's with its worktree off), `Repo` (the repository's name, for the host's words), the tab `<Agent> · <prompt nickname>` (`tabTitle`: the prompt's name when it has no nickname, the agent alone with neither, and `Resume` for a resume or take-over), `Focus` (false for a
+routine's launch, and for each of a `ResumeMany`'s but its last), `Known` (the newest ref of the folder from `Config.Refs`, a `TabRefs`; a failed read
+is none), and `Page` (the item's github.com page, only with `LaunchSettings.PaneShowsItem` and only for
+an item). What it returns is recorded: `Opened.Ref` as the session's `terminal_ref`, and `Opened.Notice`
+joined to the worktree's, for the result and the ledger alike, on a context detached from the caller's
+(`context.WithoutCancel`), so a launch stopped while the host opened its tab, which may still start, is
+recorded all the same. The session is also recorded with its
+script's deadline (`StartedSession.StartBy`, the session's `start_by`), so the followers wait for an
+agent the host types late rather than end the session after their own grace ([internal/sessions](sessions.md)).
+
+**One launch opens in a folder at a time, unless the user confirms another.** A plan's running-session
+hold (`runningHold`) reads what runs in the folder: the ledger's sessions, the app's own runs, and the
+launches still opening there. A session is recorded only once its terminal has it, so `start` first
+claims the folder (`claimFolder`): in one step under the `opening` mutex it checks the folder again
+against what the plan confirmed (`planned.alongside`) and, held, comes back with the hold (`LaunchResult.Hold`)
+having started nothing; otherwise it records the launch as opening there ("is starting", its minted session
+ID) until its session is recorded, whether the start succeeds or fails. So a second launch in the same
+folder is held while the first opens, in every terminal and even with **Follow agent sessions** off (whose
+ledger reports nothing running), until the first is recorded; one checked before the first was recorded is
+held as it starts; and its user can still confirm launching beside it. A resume is different: one
+conversation never opens twice, so a resume of a conversation another launch is still opening is refused
+(`errConversationCarried`, the words `resumable` gives once that launch is recorded), in `resumeOf` and
+again, atomically, in `claimFolder`, whatever was confirmed.
 
 Show in terminal is `Registry.Focus(ctx, id, terminal.Tab)`, for a driver that is also a
 `terminal.Focuser` (`Focus(ctx, Tab)`; any other is `ErrNoFocus`). A `Tab` carries the tty, the
-PID (a session's agent, or the shell of a followed run's script), and the Warp focus link a
-followed run's script recorded (`Tab{TTY, PID, Link}`). For a session, which `id` is core's
-choice (`terminalFocuser`, see [internal/sessions](sessions.md)): the terminal the agent's
-`TERM_PROGRAM` names, read with `procs.EnvOf` at the click and mapped by `termprogram.go`'s pure
-`FromTermProgram` (`iTerm.app` iTerm2, `WarpTerminal` Warp, `Apple_Terminal` Terminal.app,
-nothing else), or the session's recorded terminal when it names none, so a session resumed in
-another terminal than its launch's is found where it runs. iTerm2's and Terminal.app's `Focus` take
+PID (a session's agent, or the shell of a followed run's script), the Warp focus link a
+followed run's script recorded, and the ref a host's launch recorded (`Tab{TTY, PID, Link, Ref}`).
+For a session, which `id` is core's choice (`terminalFocuser`, see [internal/sessions](sessions.md)):
+Pane when the agent's process carries `PANE_PANEL_ID` (`PanePanelEnv`), else the terminal its
+`TERM_PROGRAM` names, each read with `procs.EnvOf` at the click and `TERM_PROGRAM` mapped by
+`termprogram.go`'s pure `FromTermProgram` (`iTerm.app` iTerm2, `WarpTerminal` Warp,
+`Apple_Terminal` Terminal.app, nothing else), or the session's recorded terminal when neither
+names one (and always for a session shown by its ref alone, with no PID), so a session resumed in
+another terminal than its launch's is found where it runs. Pane's `Focus` (`pane.go`, pure but for
+its `env`) takes the pane and tab IDs the PID inherited from its tab (`PANE_SESSION_ID`,
+`PANE_PANEL_ID`) when both read and each has a `pane://` link ID's shape, else `Tab.Ref`
+(`ParsePaneRef`), and hands them to `PaneLauncher.ShowTab` (core's, over `pane.Launcher.Show`:
+Pane started when quit, the tab selected, Pane raised; a tab gone from Pane is worded and Pane
+isn't raised); no usable ID is `ErrNotInPane`, Pane asked nothing, and nothing read is kept or
+repeated in the error. iTerm2's and Terminal.app's `Focus` take
 the tty (`validateTTY`) and run an AppleScript that walks their windows' tabs for it,
 `ErrNoSuchTab` when none runs on it; they ignore the link. Warp has no tty lookup: its `Focus`
 (`warpTabLink`) takes the recorded `Link` when it is exactly `^warp://session/[0-9a-f]{32}$`
@@ -67,15 +121,32 @@ is `ErrNoFocusLink`, whose text never repeats the value, and nothing is opened. 
 which Warp keeps about 60 seconds, still has a link, and opening it only brings Warp forward while
 `open` succeeds, so nothing can tell.
 
-`CommandOpener.Open(ctx, path) (terminal.ID, error)` returns the terminal it opened a followed
-run's script in, the one chosen as it read the settings (none on an error), and the run records
-it; `CommandOpener.Focus(ctx, id, tab)` brings that run's tab forward through the same registry,
-in the terminal `id` the run recorded, or the one chosen now when `id` is empty (a run recorded
+A followed run goes to the **runs terminal**, `launcher.RunsTerminal(launch, runs, installed)`:
+the launch terminal itself, unless it `terminal.HostsLaunches` (Pane alone), so iTerm2, Warp, and
+Terminal.app users see no change. For a host it is the setting
+`launch.runsTerminal` (Settings → Launching's Runs open in, shown while Pane is the terminal;
+`Settings.RunsTerminal`, a `*terminal.ID` that is nil for automatic, so
+`terminal.ID` stays the closed set of terminals and the window's type `null`; the setter refuses a
+host and an unknown ID, and a stored one reads as nil; it is stored, and backed up, as `""` for
+automatic) when installed, else the first installed
+terminal in `All()` order that hosts nothing (Terminal.app always), else the launch terminal.
+`Config.AppDirs` are the folders apps install in (`terminal.AppDirs`), which `Registry.Installed`
+reads, only for a host. The bound `Service.RunsTerminal(ctx)` answers the runs terminal as the
+settings and the installed terminals are now (`ErrNoRunsTerminal`, worded, when only a host is
+installed), for the window's words where runs go (Settings → Integrations' Runs in row names it,
+never Pane) and Release's; `CommandOpener.RunsTerminal` is the same call.
+
+`CommandOpener.Open(ctx, path) (terminal.ID, error)` returns the runs terminal it opened a
+followed run's script in, as it read the settings (none on an error), and the run records it;
+`CommandOpener.Focus(ctx, id, tab)` brings that run's tab forward through the same registry, in
+the terminal `id` the run recorded, or the runs terminal now when `id` is empty (a run recorded
 before runs recorded their terminal). Core's `terminalRuns.FocusRun` words its errors for the
 window ([internal/scriptrun](scriptrun.md)).
 
-Open in terminal is `CommandOpener.OpenFolder(ctx, dir) (opened bool, err error)`. Whichever
-terminal is chosen, it checks the folder first (`terminal.CheckFolder`: absolute, no control
+Open in terminal is `CommandOpener.OpenFolder(ctx, dir) (opened bool, err error)`, in the runs
+terminal (with Pane the launch terminal, core first offers the folder to Pane as a shell tab and
+calls this only when Pane can't take it; see [internal/core](core.md)). Whichever terminal is
+chosen, it checks the folder first (`terminal.CheckFolder`: absolute, no control
 character, and a directory now, or `ErrInvalidFolder`, which a folder gone since its page listed
 it turns into "<folder> isn't there anymore.", with `~` for home), then reads the chosen terminal
 and, when its driver is a `terminal.FolderOpener`, opens the folder through it and reports true.
@@ -96,6 +167,27 @@ and writable folders, no fence hook, and `--ask-for-approval on-request` rather 
 `TakeOver` stops a background run first through its `TakeOvers` (core's `backgroundAgents`), then
 resumes it so, in its worktree, held back as a launch is.
 
+`ResumeMany(ctx, s, ids)` (`resumemany.go`, a function, not a bound method; the window reaches it
+through [internal/endedtogether](endedtogether.md)) resumes the sessions that ended together the
+user ticked ([internal/sessions](sessions.md#sessions-that-ended-together)) through `Resume`, one
+at a time and in order, so each is checked again (its holds, the trust rule, the outside
+contributor's limit) and they never race for a terminal, as two starts of a quit Pane would. Each
+resume runs on `context.WithoutCancel(ctx)`, bounded by its terminal's own open (Pane's 90 s
+`PaneBudget`, the plain terminals' open timeout), so a Stop never cuts off an `osascript` or `open`
+whose agent then runs unrecorded; `ctx` is read only between sessions, the rest then `failed` as
+stopped, untried. It answers a `ResumeOutcome` per ID (`ResumeState`: `resumed`, with the launch's
+notice; `needsYou`, a hold in words, "Open its card to …", never confirmed; `running`, a
+conversation already opening or running in another session (`ErrSessionRunning`); `failed`,
+`Resume`'s own words, as for an ID the ledger doesn't hold), each ID once, at its first place,
+none tried twice. An error wrapping `terminal.ErrHostUnavailable`, which core's Pane adapter wraps
+around what holds for every launch (`hostWide`: Pane not installed, too old, unreadable, the
+login shell, the `AGENTS.md` switch, not starting or answering, the budget spent), fails that one
+and the rest in its words, untried. Only the last ID is opened without `sessionRef.quiet`, so it
+alone brings a host forward (`Launch.Focus`); when it didn't open, the last that did is brought
+forward after through `Registry.Focus` by its tab's ref (`startOpened` returns the host's
+`Opened`), unless the call was stopped. Its sessions are in distinct folders, so neither the
+folder claim nor core's per-folder Pane lock stops one for another.
+
 `launcher.AgentEnv` is the one rule for every agent start's environment (a launch, a resume, a
 take-over, a routine's run in the terminal, a background run, and Describe it's turns): the
 profile's config variable set (or unset for the default profile); unless the user's per-agent
@@ -114,8 +206,9 @@ ones, and the session variables apart, in `Preview.Inherited`, which the window 
 entry with their names in its tooltip (a routine's `RunPreview` carries the same). The terminal
 drivers' own `open` and `osascript` run without the session variables too: core hands
 `terminal.DefaultRegistry` its `terminalRunner`, an `execpath.Exec` whose `Env` is this process's
-environment, read once at startup, minus `agent.SessionEnv`, so a terminal app the app starts
-never takes them on; every other program runs with the app's environment as it is.
+environment, read once at startup, minus `agent.SessionEnv` and every `PANE_*` variable, so a terminal
+app the app starts never takes them on (nor a Pane tab's IDs, which Show in terminal would read as the
+session running in that tab); every other program runs with the app's environment as it is.
 
 An Autopilot routine's launch is a click's launch with `LaunchRequest.Routine` set (Go-only,
 `json:"-"`), which only holds it back more: its files are checked under the unattended scope, only

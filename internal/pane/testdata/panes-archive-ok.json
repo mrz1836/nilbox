@@ -1,0 +1,16 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "archive",
+  "--pane",
+  "a2ba4914-dab4-4353-b379-b67392bbccdb",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"generation\": 29,\n  \"paneId\": \"a2ba4914-dab4-4353-b379-b67392bbccdb\",\n  \"blocked\": {\n    \"code\": \"agent-busy\",\n    \"message\": \"Claude \u00b7 Spike (panel 7270749a-714e-4d56-bade-be36e4c659f5) is mid-turn. Archiving would stop it. Wait until it is idle, then archive again; rerun with --force to stop it and archive anyway.\",\n    \"safetyCheck\": {\n      \"performed\": false,\n      \"reason\": \"external-worktree\",\n      \"worktreeWillRemain\": true,\n      \"busyAgents\": [\n        {\n          \"panelId\": \"7270749a-714e-4d56-bade-be36e4c659f5\",\n          \"title\": \"Claude \u00b7 Spike\",\n          \"state\": \"working\"\n        }\n      ]\n    }\n  },\n  \"nextCommand\": \"runpane panes archive --pane a2ba4914-dab4-4353-b379-b67392bbccdb --force --yes --json\"\n}\n",
+ "stderr": "",
+ "exit": 1
+}

@@ -1,0 +1,20 @@
+{
+ "argv": [
+  "runpane",
+  "panels",
+  "open",
+  "--pane",
+  "6d74cb82-0fcc-4963-ad1a-8a7442564ed5",
+  "--url",
+  "https://github.com/example/example/pull/1",
+  "--tab",
+  "--no-focus",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"paneId\": \"6d74cb82-0fcc-4963-ad1a-8a7442564ed5\",\n  \"panelId\": \"cf0395ce-5a2b-47b7-9b51-60312bf9aa6d\",\n  \"type\": \"browser\",\n  \"title\": \"github.com\",\n  \"url\": \"https://github.com/example/example/pull/1\",\n  \"placement\": \"tab\",\n  \"active\": false,\n  \"reused\": false\n}\n",
+ "stderr": "",
+ "exit": 0
+}

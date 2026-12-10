@@ -20,12 +20,13 @@ import (
 var trayIcon []byte
 
 // tray is the menu bar icon: the mark, with how many items need the user beside it, and a
-// menu that opens the window, lists the agent sessions waiting for the user and then the
-// items by list, then Autopilot's group while the user has a routine, then the Security
-// group while one of the Security tab's cards asks something of the user, offers the
-// app's update in a build that updates, refreshes, and quits. A click on a session brings its
-// terminal forward. The shell decides when it shows and what it says; its clicks go back
-// to the shell.
+// menu that opens the window, lists the agent sessions waiting for the user, the line of
+// those that ended together, and then the items by list, then Autopilot's group while the
+// user has a routine, then the Security group while one of the Security tab's cards asks
+// something of the user, offers the app's update in a build that updates, refreshes, and
+// quits. A click on a session brings its terminal forward, and one on the line opens the
+// window on the dialog that resumes them. The shell decides when it shows and what it says;
+// its clicks go back to the shell.
 //
 // Every change runs on the main thread, in the order it was asked for, so its fields
 // need no lock, and the shell never waits for the main thread, which its shutdown can
@@ -115,6 +116,7 @@ func (t *tray) build(sum menubar.Summary) {
 	m.AddSeparator()
 
 	addWaiting(m, sum.Waiting, sum.WaitingMore, shell)
+	addEndedTogether(m, sum.EndedTogether, shell)
 
 	if len(sum.Sections) == 0 && len(sum.Waiting) == 0 {
 		m.Add(sum.Nothing).SetEnabled(false)
@@ -235,6 +237,18 @@ func addUpdates(m *application.Menu, updates menubar.Updates, shell *desktop.She
 		item.OnClick(func(*application.Context) { shell.UpdateAction(row.Action) })
 	}
 
+	m.AddSeparator()
+}
+
+// addEndedTogether adds the line of the sessions that ended together, then a separator: a
+// click opens the window on the dialog that resumes them, and resumes nothing itself. It adds
+// nothing when no sessions ended together.
+func addEndedTogether(m *application.Menu, line menubar.EndedTogether, shell *desktop.Shell) {
+	if line.Label == "" {
+		return
+	}
+
+	m.Add(line.Label).SetTooltip(line.Tooltip).OnClick(func(*application.Context) { shell.ResumeEndedTogether() })
 	m.AddSeparator()
 }
 

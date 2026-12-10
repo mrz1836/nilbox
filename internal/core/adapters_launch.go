@@ -32,6 +32,7 @@ func launchSettings(s settings.Settings) launcher.LaunchSettings {
 		DefaultProfiles: maps.Clone(s.DefaultProfiles),
 		WorktreeDefault: s.WorktreeDefault,
 		Terminal:        s.Terminal,
+		RunsTerminal:    s.RunsTerminal,
 		CloneRoot:       s.CloneRoot,
 		CloneLocations:  s.CloneLocations,
 		TrustedBots:     s.TrustedBots,
@@ -39,6 +40,7 @@ func launchSettings(s settings.Settings) launcher.LaunchSettings {
 		FastMode:        s.CodexFast,
 		APIKeys:         s.APIKeys(),
 		FixTellAuthor:   s.FixTellAuthor,
+		PaneShowsItem:   s.PaneShowsItem,
 	}
 }
 
@@ -54,17 +56,34 @@ func agentFinder(opts Options, search execpath.Search) execpath.Finder {
 
 // terminalRunner is what the terminal drivers run open and osascript with: opts' Runner,
 // else environ, this process's environment, without the variables any agent's running
-// session sets for the processes it starts (agent.SessionEnv). macOS's open hands an app it
-// starts the caller's whole environment, so a terminal app the app starts while it runs
-// from a shell inside such a session (as a build from source often does) would otherwise
-// pass that session's variables to every tab opened in it. The rest of the environment is
-// kept as it is, and every other program runs as before.
+// session sets for the processes it starts (agent.SessionEnv), nor those a Pane tab sets
+// (every PANE_* one, as pane.Client leaves them out of Pane's own CLI). macOS's open hands an
+// app it starts the caller's whole environment, so a terminal app the app starts while it
+// runs from a shell inside such a session or tab (as a build from source often does) would
+// otherwise pass them to every tab opened in it: a session's variables, or a Pane tab's IDs,
+// which Show in terminal reads as the session running in that Pane tab. The rest of the
+// environment is kept as it is, and every other program runs as before.
 func terminalRunner(opts Options, search execpath.Search, environ []string) execpath.Runner {
 	if opts.Runner != nil {
 		return opts.Runner
 	}
 
-	return execpath.Exec{Search: search, Env: shellenv.Without(environ, agent.SessionEnv()...)}
+	drop := slices.Concat(agent.SessionEnv(), paneVariables(environ))
+
+	return execpath.Exec{Search: search, Env: shellenv.Without(environ, drop...)}
+}
+
+// paneVariables names each variable of environ a Pane tab sets in its shells: PANE_*.
+func paneVariables(environ []string) []string {
+	var names []string
+
+	for _, kv := range environ {
+		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "PANE_") {
+			names = append(names, name)
+		}
+	}
+
+	return names
 }
 
 // launchFiles checks the files of the pull requests a launch is for (launcher.FileChecker):

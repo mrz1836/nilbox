@@ -49,7 +49,8 @@ func (s *Service) LastSweep() SweepReport {
 }
 
 // sweepAndKeep runs Sweep and also returns the error that stopped the sweep early, if
-// any, which the report's Error words for the user.
+// any, which the report's Error words for the user. Once the sweep has let go of act, it
+// tells Removed of each worktree it cleaned up.
 func (s *Service) sweepAndKeep(ctx context.Context) (SweepReport, error) {
 	report, err := s.sweepLocked(ctx)
 	report.At = clock.Format(s.clock.Now())
@@ -64,6 +65,8 @@ func (s *Service) sweepAndKeep(ctx context.Context) (SweepReport, error) {
 	if changed {
 		s.events.Emit(event.WorktreesUpdated{})
 	}
+
+	s.tellRemoved(ctx, report.Cleaned...)
 
 	return report, err
 }

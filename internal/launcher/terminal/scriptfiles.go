@@ -22,6 +22,10 @@ const (
 	// PromptSuffix ends the name of the prompt file written beside a launch script.
 	PromptSuffix = ".prompt.md"
 
+	// RanSuffix ends the name of the marker a run-once script (Script.RunOnce) creates beside
+	// itself when it first runs.
+	RanSuffix = ".ran"
+
 	// scriptFilePerm makes scripts runnable by the user only.
 	scriptFilePerm fs.FileMode = 0o700
 
@@ -55,6 +59,10 @@ type ScriptFiles struct {
 
 	// Prompt is the prompt file the script reads, or "" for a script that reads none.
 	Prompt string
+
+	// Deadline is the last moment the script may start its agent (its RunOnce's), or zero
+	// for a script with no guard.
+	Deadline time.Time
 }
 
 // ScriptWriter writes scripts into a folder only the user can read, each under a name of
@@ -84,9 +92,9 @@ func WriteScript(dir, prefix string, s Script, now time.Time, random io.Reader, 
 // is pr-<number>, issue-<number>, run-<number>, or repo-<number>; anything else is
 // ErrInvalidScriptPrefix, and nothing is written.
 //
-// Afterwards it prunes the scripts in dir, and the prompt files beside them, older than
-// seven days, judged by the stamp in their names. Pruning touches no other file, and a
-// pruning failure is logged rather than failing the write.
+// Afterwards it prunes the scripts in dir, and the prompt files and run-once markers beside
+// them, older than seven days, judged by the stamp in their names. Pruning touches no other
+// file, and a pruning failure is logged rather than failing the write.
 func (w ScriptWriter) Write(dir, prefix string, s Script, now time.Time) (string, error) {
 	files, err := w.write(dir, prefix, s, nil, now)
 
@@ -126,7 +134,8 @@ func (w ScriptWriter) write(dir, prefix string, s Script, prompt *string, now ti
 		return ScriptFiles{}, err
 	}
 
-	files := ScriptFiles{Script: base + renderer.Extension()}
+	s.RunOnce = s.runOnceAt(base, now)
+	files := ScriptFiles{Script: base + renderer.Extension(), Deadline: s.RunOnce.deadline()}
 
 	if prompt != nil {
 		files.Prompt = base + PromptSuffix
@@ -149,6 +158,33 @@ func (w ScriptWriter) write(dir, prefix string, s Script, prompt *string, now ti
 	pruneScripts(dir, now, renderer.Extension(), logging.Or(w.Log))
 
 	return files, nil
+}
+
+// runOnceAt returns a copy of the script's guard for the files named from base, written at
+// now: its marker beside them, and its deadline now plus RunOnceDeadline unless the caller
+// set one. A script with no guard, or a recorded one, has none.
+func (s Script) runOnceAt(base string, now time.Time) *RunOnce {
+	if s.RunOnce == nil || s.Record != nil {
+		return nil
+	}
+
+	once := *s.RunOnce
+	once.Marker = base + RanSuffix
+
+	if once.Deadline.IsZero() {
+		once.Deadline = now.Add(RunOnceDeadline)
+	}
+
+	return &once
+}
+
+// deadline is the guard's deadline, or zero for a script with no guard (nil).
+func (r *RunOnce) deadline() time.Time {
+	if r == nil {
+		return time.Time{}
+	}
+
+	return r.Deadline
 }
 
 // base returns the path in dir that a new script's files are named from, before their
@@ -235,8 +271,8 @@ func writeNewFile(path string, data []byte, perm os.FileMode) error {
 }
 
 // pruneScripts removes the regular files in dir that are scripts with the extension ext,
-// or the prompt files beside them, and whose name stamp is more than scriptMaxAge before
-// now. The files just written carry now's stamp, so they are always kept.
+// or the prompt files and run-once markers beside them, and whose name stamp is more than
+// scriptMaxAge before now. The files just written carry now's stamp, so they are always kept.
 func pruneScripts(dir string, now time.Time, ext string, log *slog.Logger) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -262,7 +298,7 @@ func pruneScripts(dir string, now time.Time, ext string, log *slog.Logger) {
 // whose stamp is before cutoff.
 func stampBefore(name, ext string, cutoff time.Time) bool {
 	m := scriptFileName.FindStringSubmatch(name)
-	if m == nil || (m[2] != PromptSuffix && m[2] != ext) {
+	if m == nil || (m[2] != PromptSuffix && m[2] != RanSuffix && m[2] != ext) {
 		return false
 	}
 

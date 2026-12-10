@@ -1,9 +1,13 @@
 package launcher
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -278,6 +282,262 @@ func TestLaunchWaitsWhileASessionRunsInTheSameFolder(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, res.Hold)
 	assert.Len(t, h.iterm.opened, 1, "started beside them once confirmed")
+}
+
+// gate holds the first call that passes it until the test opens it, and tells the test once
+// that call is held; later calls pass at once.
+type gate struct {
+	held, open chan struct{}
+	once       sync.Once
+}
+
+func newGate() *gate { return &gate{held: make(chan struct{}), open: make(chan struct{})} }
+
+func (g *gate) pass() {
+	first := false
+
+	g.once.Do(func() { first = true })
+
+	if first {
+		close(g.held)
+		<-g.open
+	}
+}
+
+// gatedMaker is the harness's worktree maker, holding the first worktree it ensures at gate.
+type gatedMaker struct {
+	*fakeMaker
+
+	gate *gate
+}
+
+func (m gatedMaker) EnsureWorktree(ctx context.Context, req WorktreeRequest) (Worktree, error) {
+	m.gate.pass()
+
+	return m.fakeMaker.EnsureWorktree(ctx, req)
+}
+
+// gatedLedger is the harness's ledger, holding the first session it records at gate.
+type gatedLedger struct {
+	*fakeLedger
+
+	gate *gate
+}
+
+func (l gatedLedger) Started(ctx context.Context, s StartedSession) error {
+	l.gate.pass()
+
+	return l.fakeLedger.Started(ctx, s)
+}
+
+// TestASecondLaunchCheckedBeforeTheFirstWasRecordedIsHeldAsItStarts runs the interleaving
+// the plan's check can't see: launch B checks its folder while nothing runs there, then
+// spends a while on its worktree; launch A meanwhile opens in Pane, which answers, and A's
+// session is not yet recorded when B goes on to start. B is held back for A then, as for a
+// running session, rather than opening a second agent's tab beside it, until the user
+// confirms that hold.
+func TestASecondLaunchCheckedBeforeTheFirstWasRecordedIsHeldAsItStarts(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	host := withPaneHost(t, h)
+
+	var minted atomic.Int32
+
+	h.cfg.NewID = func() string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", minted.Add(1)) }
+	worktreeHeld, recordHeld := newGate(), newGate()
+	h.cfg.Worktrees = gatedMaker{fakeMaker: h.maker, gate: worktreeHeld}
+	h.cfg.Ledger = gatedLedger{fakeLedger: h.ledger, gate: recordHeld}
+	svc := h.service()
+
+	var (
+		first  sync.WaitGroup
+		second LaunchResult
+		err2   error
+	)
+
+	secondDone := make(chan struct{})
+
+	go func() { // B, the first minted
+		defer close(secondDone)
+
+		second, err2 = svc.Launch(t.Context(), LaunchRequest{ItemID: h.trustedPR, Worktree: new(true)})
+	}()
+
+	select {
+	case <-worktreeHeld.held: // B has checked its folder, and works on its worktree
+	case <-secondDone:
+		t.Fatalf("B ended before its worktree: %+v, %v", second, err2)
+	}
+
+	first.Go(func() { // A, the second
+		_, err := svc.Launch(t.Context(), LaunchRequest{ItemID: h.trustedPR, Worktree: new(true)})
+		assert.NoError(t, err)
+	})
+	<-recordHeld.held // A's tab is open, its session not yet recorded
+
+	close(worktreeHeld.open) // B goes on to start
+	<-secondDone
+
+	require.NoError(t, err2)
+	require.NotNil(t, second.Hold, "held back for the launch still opening")
+	assert.Equal(t, HoldRunning, second.Hold.Reason)
+	require.Len(t, second.Hold.Running, 1)
+	assert.Equal(t, "00000000-0000-4000-8000-000000000002", second.Hold.Running[0].SessionID, "A's")
+	assert.Equal(t, "is starting", second.Hold.Running[0].Doing)
+	assert.Equal(t, "acme-org/example-repo", second.Hold.Running[0].Repo)
+	assert.Len(t, host.all(), 1, "no second tab beside the first")
+
+	confirmed, err := svc.Launch(t.Context(), LaunchRequest{ItemID: h.trustedPR, Worktree: new(true), Alongside: second.Hold.Key})
+	require.NoError(t, err)
+	assert.Nil(t, confirmed.Hold, "once the user confirms it, it opens beside the first")
+	assert.Len(t, host.all(), 2)
+
+	close(recordHeld.open)
+	first.Wait()
+
+	assert.Len(t, h.ledger.all(), 2, "both opened sessions are recorded, the held one never")
+	assert.Empty(t, svc.opening.launches, "no launch is left opening")
+}
+
+// runningSoonMaker makes worktrees as the harness's maker does and can remove a task's, and
+// once it has made or found one, has appear set a session running there, as one started
+// between a launch's plan and its start would.
+type runningSoonMaker struct {
+	discardingMaker
+
+	appear func()
+}
+
+func (m runningSoonMaker) EnsureWorktree(ctx context.Context, req WorktreeRequest) (Worktree, error) {
+	wt, err := m.fakeMaker.EnsureWorktree(ctx, req)
+	m.appear()
+
+	return wt, err
+}
+
+// TestALaunchIsNotHeldForOneThatEndedInItsFolder launches twice on one folder through one
+// service, the first ending each way a launch can, and checks the first's claim on the
+// folder is let go: the second is not held back for it.
+func TestALaunchIsNotHeldForOneThatEndedInItsFolder(t *testing.T) {
+	t.Parallel()
+
+	for name, first := range map[string]struct {
+		breaks, mends func(t *testing.T, h *launchHarness)
+		fails         bool
+	}{
+		"the first failed in the terminal": {
+			breaks: func(_ *testing.T, h *launchHarness) { h.iterm.err = errOpen },
+			mends:  func(_ *testing.T, h *launchHarness) { h.iterm.err = nil },
+			fails:  true,
+		},
+		"the first failed to write its files": {
+			breaks: func(t *testing.T, h *launchHarness) {
+				t.Helper()
+				require.NoError(t, os.MkdirAll(filepath.Dir(h.paths.Launch), 0o700))
+				require.NoError(t, os.WriteFile(h.paths.Launch, []byte("not a folder"), 0o600))
+			},
+			mends: func(t *testing.T, h *launchHarness) {
+				t.Helper()
+				require.NoError(t, os.Remove(h.paths.Launch))
+			},
+			fails: true,
+		},
+		"the first started": {breaks: func(*testing.T, *launchHarness) {}, mends: func(*testing.T, *launchHarness) {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newLaunchHarness(t)
+			svc := h.service()
+			req := LaunchRequest{ItemID: h.trustedPR, Worktree: new(true)}
+
+			first.breaks(t, h)
+
+			res, err := svc.Launch(t.Context(), req)
+			if first.fails {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				require.Nil(t, res.Hold)
+			}
+
+			assert.Empty(t, svc.opening.launches, "its claim on the folder is let go")
+
+			first.mends(t, h)
+
+			res, err = svc.Launch(t.Context(), req)
+			require.NoError(t, err)
+			assert.Nil(t, res.Hold, "nothing opens in the folder any more")
+			assert.NotEmpty(t, res.ScriptPath)
+		})
+	}
+}
+
+// TestASecondResumeOfAConversationStillOpeningIsRefused resumes one ended session twice
+// while the first resume is still opening: its conversation isn't recorded as carried on yet,
+// but the second is refused as it would be then, not offered to start beside it.
+func TestASecondResumeOfAConversationStillOpeningIsRefused(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	_, _ = h.launch(t, LaunchRequest{ItemID: h.trustedPR})
+	ended := h.ledger.all()[0]
+
+	h.ledger.resumable = map[string]ResumableSession{testSessionID: {
+		ID: ended.ID, AgentSessionID: ended.AgentSessionID, Agent: agent.Claude, Profile: profiles.DefaultName,
+		ItemID: h.trustedPR, Dir: ended.Dir, Worktree: ended.Worktree,
+	}}
+
+	var minted atomic.Int32
+
+	h.cfg.NewID = func() string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", minted.Add(1)) }
+	recordHeld := newGate()
+	h.cfg.Ledger = gatedLedger{fakeLedger: h.ledger, gate: recordHeld}
+	svc := h.service()
+
+	var first sync.WaitGroup
+
+	first.Go(func() {
+		_, err := svc.Resume(t.Context(), ResumeRequest{SessionID: testSessionID})
+		assert.NoError(t, err)
+	})
+	<-recordHeld.held // the first resume's tab is open, its session not yet recorded
+
+	for _, alongside := range []string{"", "running:00000000-0000-4000-8000-000000000001"} {
+		res, err := svc.Resume(t.Context(), ResumeRequest{SessionID: testSessionID, Alongside: alongside})
+		require.ErrorIs(t, err, ErrSessionRunning, "alongside %q", alongside)
+		assert.Equal(t, "This conversation is already running in another session. Use Show in terminal on that "+
+			"session to go to it.", uierr.Message(err))
+		assert.Nil(t, res.Hold, "refused, not offered to start beside it")
+	}
+
+	close(recordHeld.open)
+	first.Wait()
+
+	assert.Len(t, h.iterm.opened, 2, "the launch and one resume")
+	assert.Empty(t, svc.opening.launches)
+}
+
+// TestAResumeIsRefusedAsItStartsWhileAnotherOfTheConversationOpens covers the two resumes
+// that both pass their early check before either has claimed its folder: the one that claims
+// it second is refused as it starts, whatever was confirmed, so the conversation opens once.
+func TestAResumeIsRefusedAsItStartsWhileAnotherOfTheConversationOpens(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	svc := h.service()
+
+	svc.opening.launches = map[string][]openingLaunch{"/elsewhere": {{
+		conversation: testSessionID, session: RunningSession{SessionID: "00000000-0000-4000-8000-000000000009"},
+	}}}
+
+	release, hold, err := svc.claimFolder(t.Context(), planned{plan: Plan{Dir: h.clone}, alongside: "anything"},
+		sessionRef{id: "00000000-0000-4000-8000-000000000010", resume: testSessionID})
+	require.ErrorIs(t, err, ErrSessionRunning)
+	assert.Nil(t, hold)
+	assert.Nil(t, release)
+	assert.Len(t, svc.opening.launches, 1, "nothing claimed")
 }
 
 func TestLaunchInTheCloneIgnoresSessionsInTheWorktree(t *testing.T) {

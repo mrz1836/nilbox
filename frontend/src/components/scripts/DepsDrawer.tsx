@@ -1,5 +1,5 @@
 import { canMark, depsText, markTitle, moduleTitle, uncountedTitle, versionText } from '../../lib/manifests'
-import { showable, tabWords } from '../../lib/sessions'
+import { isLive, showable, showWords, tabWords } from '../../lib/sessions'
 import { formatAgo, formatFull } from '../../lib/time'
 import { useMutation } from '../../lib/useMutation'
 import {
@@ -133,8 +133,8 @@ export interface DepsDrawerProps {
   // id is the drawer's, which its row's chevron controls.
   id: string
   clone: ManifestsClone
-  // session is the upgrade its row follows (UpgradeTag), if any: while it runs and its tab
-  // can be shown (showable), the drawer offers Show terminal.
+  // session is the upgrade its row follows (UpgradeTag), if any: while its tab can be shown
+  // (showable), the drawer offers Show terminal, or Show in Pane once it ended there.
   session?: AgentSession | undefined
   // onUpgrade opens the clone's upgrade sheet.
   onUpgrade: () => void
@@ -195,14 +195,14 @@ export function DepsDrawer({ id, clone, session, onUpgrade, onMark, marking = fa
           <button
             type="button"
             disabled={opener.pending}
-            title={`Bring forward ${tabWords(live)} the upgrade runs in`}
+            title={`Bring forward ${tabWords(live)} the upgrade ${isLive(live.state) ? 'runs' : 'ran'} in`}
             onClick={() => {
               void opener.run({ kind: 'session', id: live.id })
             }}
             className={quietButtonClass}
           >
             <TerminalIcon className="size-3.5" />
-            Show terminal
+            {isLive(live.state) ? 'Show terminal' : showWords(live)}
           </button>
         )}
         <button

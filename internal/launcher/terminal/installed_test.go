@@ -13,7 +13,13 @@ import (
 
 // everyTerminal is a registry with a driver for each terminal, registered out of order.
 func everyTerminal() Registry {
-	return NewRegistry(&fakeDriver{id: TerminalApp}, &fakeDriver{id: Warp}, &fakeDriver{id: ITerm2})
+	return NewRegistry(&fakeDriver{id: TerminalApp}, &fakeDriver{id: Warp}, &fakeDriver{id: Pane}, &fakeDriver{id: ITerm2})
+}
+
+func TestAppDirs(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"/Applications", "/home/example/Applications"}, AppDirs("/home/example"))
 }
 
 func TestInstalledFindsITerm2InEitherFolder(t *testing.T) {
@@ -50,6 +56,7 @@ func TestInstalledListsTheTerminalsInTheOrderAChoicePrefers(t *testing.T) {
 				{ID: ITerm2, Name: "iTerm2"},
 				{ID: Warp, Name: "Warp"},
 				{ID: TerminalApp, Name: "Terminal", Installed: true},
+				{ID: Pane, Name: "Pane"},
 			},
 		},
 		{
@@ -59,6 +66,7 @@ func TestInstalledListsTheTerminalsInTheOrderAChoicePrefers(t *testing.T) {
 				{ID: ITerm2, Name: "iTerm2"},
 				{ID: Warp, Name: "Warp", Installed: true},
 				{ID: TerminalApp, Name: "Terminal", Installed: true},
+				{ID: Pane, Name: "Pane"},
 			},
 		},
 		{
@@ -68,6 +76,27 @@ func TestInstalledListsTheTerminalsInTheOrderAChoicePrefers(t *testing.T) {
 				{ID: ITerm2, Name: "iTerm2", Installed: true},
 				{ID: Warp, Name: "Warp", Installed: true},
 				{ID: TerminalApp, Name: "Terminal", Installed: true},
+				{ID: Pane, Name: "Pane"},
+			},
+		},
+		{
+			name:    "Pane only",
+			bundles: []string{paneBundle},
+			want: []Choice{
+				{ID: ITerm2, Name: "iTerm2"},
+				{ID: Warp, Name: "Warp"},
+				{ID: TerminalApp, Name: "Terminal", Installed: true},
+				{ID: Pane, Name: "Pane", Installed: true},
+			},
+		},
+		{
+			name:    "all four",
+			bundles: []string{itermBundle, warpBundle, paneBundle},
+			want: []Choice{
+				{ID: ITerm2, Name: "iTerm2", Installed: true},
+				{ID: Warp, Name: "Warp", Installed: true},
+				{ID: TerminalApp, Name: "Terminal", Installed: true},
+				{ID: Pane, Name: "Pane", Installed: true},
 			},
 		},
 	}
@@ -99,7 +128,7 @@ func TestInstalledFindsWarpInTheUsersOwnApplications(t *testing.T) {
 func TestInstalledWantsTheBundleNotAFile(t *testing.T) {
 	t.Parallel()
 
-	for id, bundle := range map[ID]string{ITerm2: itermBundle, Warp: warpBundle} {
+	for id, bundle := range map[ID]string{ITerm2: itermBundle, Warp: warpBundle, Pane: paneBundle} {
 		dir := t.TempDir()
 		testutil.WriteFile(t, filepath.Join(dir, bundle), "not an app")
 
@@ -129,6 +158,23 @@ func TestInstalledListsAnUnknownTerminalLast(t *testing.T) {
 	choices := NewRegistry(&fakeDriver{id: "alacritty"}, &fakeDriver{id: TerminalApp}, &fakeDriver{id: "kitty"},
 		&fakeDriver{id: ITerm2}).Installed(t.TempDir())
 	assert.Equal(t, []ID{ITerm2, TerminalApp, "alacritty", "kitty"}, choiceIDs(choices))
+}
+
+func TestInstalledNeverPutsPaneBeforeAnInstalledTerminal(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, paneBundle), 0o700))
+
+	for _, c := range everyTerminal().Installed(dir) {
+		if c.Installed {
+			assert.NotEqual(t, Pane, c.ID, "setup picks the first installed terminal, and Terminal.app always is")
+
+			return
+		}
+	}
+
+	t.Fatal("no terminal was installed")
 }
 
 // choiceIDs returns the IDs of choices, in order.

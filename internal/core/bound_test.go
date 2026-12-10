@@ -315,6 +315,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"settings.Service.SetTerminal": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetTerminal(ctx, settings.TerminalApp)
 		},
+		"settings.Service.SetRunsTerminal": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetRunsTerminal(ctx, new(settings.TerminalApp))
+		},
 		"settings.Service.SetDefaultProfile": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetDefaultProfile(ctx, agent.Claude, settings.DefaultProfile)
 		},
@@ -348,6 +351,18 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"sessions.Service.List": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Sessions.List(ctx)
 		},
+		"endedtogether.Service.EndedTogether": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.EndedTogether.EndedTogether(ctx)
+		},
+		"endedtogether.Service.ResumeMany": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			// A session the ledger doesn't hold opens no terminal, and fails in words.
+			got, err := c.EndedTogether.ResumeMany(ctx, []string{"0f8c1e2a-5b4d-4c3e-9a1f-2b3c4d5e6f71"})
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			require.Equal(t, launcher.ResumeFailed, got[0].State)
+
+			return got, nil
+		},
 		"fixes.Service.Recent": func(ctx context.Context, c *Core, ids seededItems) (any, error) {
 			// A pass that listed nothing yet, so its items are the empty list a pass starts with.
 			err := fixes.Record(ctx, c.Fixes, fixes.Started{
@@ -368,6 +383,12 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		},
 		"settings.Service.SetWorktreeAutoCleanup": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetWorktreeAutoCleanup(ctx, false)
+		},
+		"settings.Service.SetPaneAddsClones": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetPaneAddsClones(ctx, false)
+		},
+		"settings.Service.SetPaneShowsItem": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetPaneShowsItem(ctx, true)
 		},
 		"settings.Service.SetWorktreeReviewCleanup": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetWorktreeReviewCleanup(ctx, false)

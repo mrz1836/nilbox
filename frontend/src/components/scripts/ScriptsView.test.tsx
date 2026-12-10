@@ -339,6 +339,17 @@ describe('ScriptsView', () => {
     expect(await screen.findByText(/In your terminal/)).toBeInTheDocument()
   })
 
+  it('names the runs terminal where runs go while Pane, which hosts launches, is the launch terminal', async () => {
+    magexOff()
+    platform.listScriptRuns.mockResolvedValue([scriptRun({ runsIn: 'terminal' })])
+    platform.runsTerminal.mockResolvedValue('warp')
+    renderView({ terminal: 'pane' })
+
+    expect(await screen.findByText(/In Warp/)).toBeInTheDocument()
+    expect(screen.queryByText(/In Pane/)).not.toBeInTheDocument()
+    expect(platform.runsTerminal).toHaveBeenCalled()
+  })
+
   it('opens a repository’s sheet from its row, and closes it', async () => {
     renderView()
 

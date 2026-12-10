@@ -46,6 +46,7 @@ func TestEveryEventHasItsOwnName(t *testing.T) {
 		{event.NotificationsUpdated{}, event.NameNotificationsUpdated},
 		{event.BudgetUpdated{}, event.NameBudgetUpdated},
 		{event.SessionsUpdated{}, event.NameSessionsUpdated},
+		{event.EndedTogetherRequested{}, event.NameEndedTogetherRequested},
 		{event.ReviewProgress{}, event.NameReviewProgress},
 		{event.IssueProgress{}, event.NameIssueProgress},
 		{event.ThemeChanged{}, event.NameThemeChanged},
@@ -107,7 +108,8 @@ func TestTheWindowHearsOnlyTheWindowEvents(t *testing.T) {
 	assert.Equal(t, []string{
 		event.NameInboxUpdated, event.NameInboxProgress, event.NameRevealItem, event.NameWorktreesUpdated,
 		event.NameNotificationsUpdated,
-		event.NameBudgetUpdated, event.NameSessionsUpdated, event.NameReviewProgress, event.NameIssueProgress,
+		event.NameBudgetUpdated, event.NameSessionsUpdated, event.NameEndedTogetherRequested, event.NameReviewProgress,
+		event.NameIssueProgress,
 		event.NameToolsUpdated, event.NameScriptRunsUpdated, event.NameScriptRunProgress, event.NameQuitRequested,
 		event.NameReleasesUpdated, event.NameReleasesProgress, event.NameHooksUpdated, event.NameWorktreesProgress,
 		event.NameManifestsProgress, event.NameGHThreadsUpdated, event.NameGHThreadsBulk, event.NameServiceStatusUpdated, event.NameUpdatesUpdated, event.NameUpdateRestartRequested,

@@ -52,7 +52,7 @@ export function MarkChecked(name: string): $CancellablePromise<$models.Page> {
 }
 
 /**
- * OpenTerminal opens the terminal chosen for launches in the clone the page lists at dir
+ * OpenTerminal opens the runs terminal in the clone the page lists at dir
  * (with ~), for a row's Open in terminal: the user looks at the clone, or upgrades it by
  * hand, there, and the app runs nothing in it. Only a clone the repository locations hold
  * is opened; where no terminal can be opened, the error is ErrNoTerminal, in words the

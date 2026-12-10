@@ -48,6 +48,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/core"
 	"github.com/mrz1836/nilbox/internal/describeit"
 	"github.com/mrz1836/nilbox/internal/desktop"
+	"github.com/mrz1836/nilbox/internal/endedtogether"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/fence"
@@ -65,6 +66,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/measure"
 	"github.com/mrz1836/nilbox/internal/milestones"
 	"github.com/mrz1836/nilbox/internal/notify"
+	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/people"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
@@ -286,10 +288,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 	menuBar := &tray{ui: ui, dev: l.dev}
 	l.dev.redrawMenu(menuBar.Redraw)
 
-	workers := []desktop.Worker{
-		c.WatchPasses, c.Scheduler, c.GHThreadsSyncer, c.ChecksFollower, c.MergeFollower, c.Sweeper, c.BudgetSaver,
-		c.BudgetWarner, c.Watcher, c.Rereads, c.ReleaseRefresher, c.ReleaseChecksFollower, c.HooksScans, c.ManifestsScans,
-	}
+	workers := shellWorkers(c)
 	shell := desktop.New(desktop.Config{
 		Frontend: ui,
 		Window:   ui,
@@ -478,6 +477,7 @@ func registerEvents() {
 	application.RegisterEvent[event.NotificationsUpdated](event.NameNotificationsUpdated)
 	application.RegisterEvent[event.BudgetUpdated](event.NameBudgetUpdated)
 	application.RegisterEvent[event.SessionsUpdated](event.NameSessionsUpdated)
+	application.RegisterEvent[event.EndedTogetherRequested](event.NameEndedTogetherRequested)
 	application.RegisterEvent[event.ReviewProgress](event.NameReviewProgress)
 	application.RegisterEvent[event.IssueProgress](event.NameIssueProgress)
 	application.RegisterEvent[event.ToolsUpdated](event.NameToolsUpdated)
@@ -502,6 +502,17 @@ func registerEvents() {
 	application.RegisterEvent[event.SecurityUpdated](event.NameSecurityUpdated)
 	application.RegisterEvent[event.SecurityProgress](event.NameSecurityProgress)
 	application.RegisterEvent[event.FixesUpdated](event.NameFixesUpdated)
+}
+
+// shellWorkers is the core's background work the shell runs from its start to its stop, in
+// the order it starts them: the shell's stop cancels each and waits for it before the
+// database closes.
+func shellWorkers(c *core.Core) []desktop.Worker {
+	return []desktop.Worker{
+		c.WatchPasses, c.Scheduler, c.GHThreadsSyncer, c.ChecksFollower, c.MergeFollower, c.Sweeper, c.PaneTidy,
+		c.BudgetSaver, c.BudgetWarner, c.Watcher, c.Rereads, c.ReleaseRefresher, c.ReleaseChecksFollower, c.HooksScans,
+		c.ManifestsScans,
+	}
 }
 
 // services wraps every service the core binds, in the core's order. A service no binder
@@ -548,7 +559,7 @@ func binders() []func(svc any) (application.Service, bool) {
 		binder[scripts.Service], binder[ghthreads.Service], binder[backup.Service], binder[svcstatus.Service],
 		binder[setup.Service], binder[update.Service], binder[autopilot.Service], binder[milestones.Service],
 		binder[describeit.Service], binder[manifests.Service], binder[secalerts.Service], binder[people.Contacts],
-		binder[fixes.Service],
+		binder[fixes.Service], binder[pane.Service], binder[endedtogether.Service],
 	}
 }
 

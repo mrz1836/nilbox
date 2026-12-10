@@ -17,7 +17,17 @@ import {
   type DepsGroup,
   type DepsNote,
 } from '../../lib/manifests'
-import { cardSession, showable, sinceWhen, stateLabel, stateText, stateTint, tabWords } from '../../lib/sessions'
+import {
+  cardSession,
+  isLive,
+  showable,
+  showWords,
+  sinceWhen,
+  stateLabel,
+  stateText,
+  stateTint,
+  tabWords,
+} from '../../lib/sessions'
 import { formatAge, formatAgo } from '../../lib/time'
 import { useNowAs } from '../../lib/useNow'
 import type { Tone } from '../../lib/worktreeParts'
@@ -185,7 +195,7 @@ interface UpgradeTagProps {
 // UpgradeTag follows an upgrade of the repository, as an inbox card's session tag does
 // (SessionTag): a status dot and "Claude · working · 4m", on a faint backing while it
 // works, waits on the user, or failed. Its tooltip names the prompt, and the worktree it
-// works in. While the session runs in a tab that can be shown, and the row is given
+// works in. While the session's tab can be shown (showable), and the row is given
 // onShow, the tag is a button, as a card's is, that brings that tab forward; otherwise it
 // is words alone. The cell it sits in clips what overflows it, so its focus ring is drawn
 // inside it.
@@ -220,11 +230,14 @@ function UpgradeTag({ session, agents, onShow }: UpgradeTagProps) {
     )
   }
 
+  // A Pane session that ended is shown in the tab Pane keeps.
+  const live = isLive(session.state)
+
   return (
     <button
       type="button"
-      aria-label={`Upgrade: ${name} ${label}. Show terminal`}
-      title={`${title}\nClick to bring forward ${tabWords(session)} it runs in`}
+      aria-label={`Upgrade: ${name} ${label}. ${live ? 'Show terminal' : showWords(session)}`}
+      title={`${title}\nClick to bring forward ${tabWords(session)} it ${live ? 'runs' : 'ran'} in`}
       onClick={() => {
         onShow(session.id)
       }}

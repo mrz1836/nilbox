@@ -1,7 +1,8 @@
 // Package menubar works out what the app's menu bar icon shows for the stored inbox, the
 // agent sessions, Autopilot, the Security tab, and the app's update: how many items need
-// the user, beside the icon, and in its menu the sessions waiting for the user first, then
-// a short list of the items, by list, then Autopilot's group while the user has a routine
+// the user, beside the icon, and in its menu the sessions waiting for the user first, and the
+// line for those that ended together, then a short list of the items, by list, then
+// Autopilot's group while the user has a routine
 // (its agents working, the matches waiting for the user, and Pause Autopilot), then the
 // Security group while one of the tab's cards asks something of the user, then Check for
 // Updates… and the update ready, in a build that updates. The
@@ -45,6 +46,11 @@ type Summary struct {
 	// WaitingMore is how many more wait.
 	Waiting     []Waiting
 	WaitingMore int
+
+	// EndedTogether is the line for the sessions that ended together, after the sessions
+	// waiting, which the shell works out from the sessions service with EndedTogetherLine;
+	// Summarize leaves it empty.
+	EndedTogether EndedTogether
 
 	// Sections are the lists with items that need the user, in the inbox's order.
 	Sections []Section

@@ -605,6 +605,12 @@ describe('SettingsView', () => {
       `The app new sessions open in. Your first launch asks to let ${brand.name} control iTerm2. Choose Allow.`,
     )
 
+    expect(
+      within(terminal)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['iTerm2', 'Warp', 'Terminal', 'Pane'])
+
     await userEvent.selectOptions(terminal, 'warp')
     await waitFor(() => {
       expect(terminal).toHaveAccessibleDescription(

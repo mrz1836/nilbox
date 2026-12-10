@@ -1,0 +1,12 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "list",
+  "--bogus",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"ERR_RUNPANE_FAILED\",\n    \"message\": \"Unknown option for panes list: --bogus\"\n  }\n}\n",
+ "stderr": "Unknown option for panes list: --bogus\n",
+ "exit": 1
+}

@@ -330,6 +330,26 @@ func TestObserveSessionsNoLongerListed(t *testing.T) {
 	assert.Equal(t, 503, got[stuck.ID].PID)
 }
 
+func TestObserveWaitsForAHostsScriptPastTheGraceUntilItsDeadline(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.runner.out = "[]"
+
+	// Both were launched long enough ago that the grace alone would end them, in a host that
+	// types the script only once its tab is open.
+	canStart := h.record("99999999-2222-4333-8444-555555555555")
+	canStart.LaunchedAt, canStart.StartBy = h.now.Add(-claude.Grace-time.Minute), h.now
+
+	tooLate := h.record("88888888-2222-4333-8444-555555555555")
+	tooLate.LaunchedAt, tooLate.StartBy = h.now.Add(-claude.Grace-time.Minute), h.now.Add(-sessions.StartMargin)
+
+	got := h.observe(t, canStart, tooLate)
+
+	assert.Equal(t, sessions.StateStarting, got[canStart.ID].State, "its script can still start its agent")
+	assert.Equal(t, sessions.StateEnded, got[tooLate.ID].State, "its script's deadline and the margin have passed")
+}
+
 func TestObserveEndsASessionLeftOutPastTheGraceThoughItsProcessIDRuns(t *testing.T) {
 	t.Parallel()
 

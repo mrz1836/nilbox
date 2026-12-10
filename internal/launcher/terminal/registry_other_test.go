@@ -12,7 +12,7 @@ import (
 func TestDefaultRegistryEmptyOffDarwin(t *testing.T) {
 	t.Parallel()
 
-	r := DefaultRegistry(nil)
+	r := DefaultRegistry(nil, nil)
 
 	assert.Empty(t, r.IDs())
 

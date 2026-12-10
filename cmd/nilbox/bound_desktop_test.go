@@ -14,6 +14,8 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/brand"
 	"github.com/mrz1836/nilbox/internal/desktop"
+	"github.com/mrz1836/nilbox/internal/pane"
+	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -61,4 +63,35 @@ func TestABoundMethodsErrorReachesTheWindowWorded(t *testing.T) {
 	cause, err := json.Marshal(callErr.Cause)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"message":"Confirm it before it runs.","detail":{"ref":"t3:check"}}`, string(cause))
+}
+
+// TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded binds Pane's service as the app
+// binds what the core lists (bind, which fails for a type no binder wraps) and turns off
+// Pane's analytics through the runtime's own bindings with no Pane installed: the window gets
+// the refusal's words, and nothing is run.
+//
+//nolint:paralleltest // application.New sets the runtime's one global application
+func TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded(t *testing.T) {
+	application.New(application.Options{Name: brand.Name, MarshalError: desktop.MarshalError})
+
+	nothing := &testutil.Runner{Err: errAsks}
+	bound, err := bind(pane.NewService(pane.Launcher{Run: nothing, Home: t.TempDir(), Dirs: []string{t.TempDir()}}))
+	require.NoError(t, err, "a binder wraps Pane's service")
+
+	bindings := application.NewBindings(desktop.MarshalError, nil)
+	require.NoError(t, bindings.Add(bound))
+
+	typ := reflect.TypeFor[pane.Service]()
+	method := bindings.Get(&application.CallOptions{MethodName: typ.PkgPath() + "." + typ.Name() + ".TurnOffAnalytics"})
+	require.NotNil(t, method, "Turn off is bound")
+
+	_, err = method.Call(t.Context(), nil)
+
+	var callErr *application.CallError
+	require.ErrorAs(t, err, &callErr)
+
+	cause, err := json.Marshal(callErr.Cause)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"message":"Pane isn't installed, so it has nothing to turn off."}`, string(cause))
+	assert.Empty(t, nothing.Calls())
 }

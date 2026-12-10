@@ -24,11 +24,90 @@ func (q *Queries) CountLiveConversation(ctx context.Context, agentSessionID stri
 	return count, err
 }
 
+const endedItemSessions = `-- name: EndedItemSessions :many
+SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
+    item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
+    state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by
+FROM agent_sessions
+WHERE state = 'ended' AND run_id = 0 AND kind <> '' AND ended_at >= ?1
+ORDER BY ended_at DESC, id DESC
+LIMIT ?2
+`
+
+type EndedItemSessionsParams struct {
+	Since    *time.Time
+	RowLimit int64
+}
+
+// EndedItemSessions returns the sessions on an item in the user's terminal (no repository's
+// launch's, no background run's) that ended since a time, the last to end first, up to
+// row_limit: those that can have ended together.
+func (q *Queries) EndedItemSessions(ctx context.Context, arg EndedItemSessionsParams) ([]AgentSession, error) {
+	rows, err := q.db.QueryContext(ctx, endedItemSessions, arg.Since, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentSession{}
+	for rows.Next() {
+		var i AgentSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentSessionID,
+			&i.ResumedFrom,
+			&i.Agent,
+			&i.Profile,
+			&i.ConfigDir,
+			&i.Prompt,
+			&i.PromptHead,
+			&i.Terminal,
+			&i.ItemID,
+			&i.Owner,
+			&i.Name,
+			&i.Kind,
+			&i.Number,
+			&i.Title,
+			&i.URL,
+			&i.Dir,
+			&i.ClonePath,
+			&i.Worktree,
+			&i.Pid,
+			&i.State,
+			&i.StateDetail,
+			&i.LastMessage,
+			&i.LaunchedAt,
+			&i.LinkedAt,
+			&i.StateAt,
+			&i.EndedAt,
+			&i.Permission,
+			&i.WorktreeAction,
+			&i.LaunchNotice,
+			&i.RunID,
+			&i.GithubEvent,
+			&i.GithubEventCommit,
+			&i.GithubEventAt,
+			&i.TerminalRef,
+			&i.StartBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const endedSince = `-- name: EndedSince :many
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by
 FROM agent_sessions
 WHERE state = 'ended' AND agent_session_id <> '' AND ended_at >= ?1
 ORDER BY ended_at DESC, id DESC
@@ -86,6 +165,8 @@ func (q *Queries) EndedSince(ctx context.Context, arg EndedSinceParams) ([]Agent
 			&i.GithubEvent,
 			&i.GithubEventCommit,
 			&i.GithubEventAt,
+			&i.TerminalRef,
+			&i.StartBy,
 		); err != nil {
 			return nil, err
 		}
@@ -132,7 +213,7 @@ const getRunSession = `-- name: GetRunSession :one
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by
 FROM agent_sessions
 WHERE run_id = ?1 AND run_id <> 0
 ORDER BY launched_at DESC, id DESC
@@ -178,6 +259,8 @@ func (q *Queries) GetRunSession(ctx context.Context, runID int64) (AgentSession,
 		&i.GithubEvent,
 		&i.GithubEventCommit,
 		&i.GithubEventAt,
+		&i.TerminalRef,
+		&i.StartBy,
 	)
 	return i, err
 }
@@ -186,7 +269,7 @@ const getSession = `-- name: GetSession :one
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by
 FROM agent_sessions
 WHERE id = ?1
 `
@@ -230,6 +313,8 @@ func (q *Queries) GetSession(ctx context.Context, id string) (AgentSession, erro
 		&i.GithubEvent,
 		&i.GithubEventCommit,
 		&i.GithubEventAt,
+		&i.TerminalRef,
+		&i.StartBy,
 	)
 	return i, err
 }
@@ -239,14 +324,15 @@ INSERT INTO agent_sessions (
     id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id
+    launch_notice, run_id, terminal_ref, start_by
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, ?8, ?9,
     ?10, ?11, ?12, ?13, ?14, ?15,
     ?16, ?17, ?18, ?19, 0,
     ?20, '', '', ?21, ?22, ?21, NULL,
-    ?23, ?24, ?25, ?26
+    ?23, ?24, ?25, ?26, ?27,
+    ?28
 )
 `
 
@@ -277,6 +363,8 @@ type InsertSessionParams struct {
 	WorktreeAction string
 	LaunchNotice   string
 	RunID          int64
+	TerminalRef    string
+	StartBy        *time.Time
 }
 
 // InsertSession records a session the app just launched.
@@ -308,6 +396,8 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.WorktreeAction,
 		arg.LaunchNotice,
 		arg.RunID,
+		arg.TerminalRef,
+		arg.StartBy,
 	)
 	return err
 }
@@ -345,7 +435,7 @@ const liveSessions = `-- name: LiveSessions :many
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by
 FROM agent_sessions
 WHERE state <> 'ended'
 ORDER BY launched_at, id
@@ -396,6 +486,8 @@ func (q *Queries) LiveSessions(ctx context.Context) ([]AgentSession, error) {
 			&i.GithubEvent,
 			&i.GithubEventCommit,
 			&i.GithubEventAt,
+			&i.TerminalRef,
+			&i.StartBy,
 		); err != nil {
 			return nil, err
 		}
@@ -408,6 +500,82 @@ func (q *Queries) LiveSessions(ctx context.Context) ([]AgentSession, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const newestSessionIn = `-- name: NewestSessionIn :one
+SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal, item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid, state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action, launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by FROM agent_sessions
+WHERE dir = ?1
+ORDER BY launched_at DESC, id DESC
+LIMIT 1
+`
+
+// NewestSessionIn returns the newest session launched in the folder dir, in any terminal,
+// which names a pane Open in terminal makes of that folder as that launch named its own; no
+// row when none was.
+func (q *Queries) NewestSessionIn(ctx context.Context, dir string) (AgentSession, error) {
+	row := q.db.QueryRowContext(ctx, newestSessionIn, dir)
+	var i AgentSession
+	err := row.Scan(
+		&i.ID,
+		&i.AgentSessionID,
+		&i.ResumedFrom,
+		&i.Agent,
+		&i.Profile,
+		&i.ConfigDir,
+		&i.Prompt,
+		&i.PromptHead,
+		&i.Terminal,
+		&i.ItemID,
+		&i.Owner,
+		&i.Name,
+		&i.Kind,
+		&i.Number,
+		&i.Title,
+		&i.URL,
+		&i.Dir,
+		&i.ClonePath,
+		&i.Worktree,
+		&i.Pid,
+		&i.State,
+		&i.StateDetail,
+		&i.LastMessage,
+		&i.LaunchedAt,
+		&i.LinkedAt,
+		&i.StateAt,
+		&i.EndedAt,
+		&i.Permission,
+		&i.WorktreeAction,
+		&i.LaunchNotice,
+		&i.RunID,
+		&i.GithubEvent,
+		&i.GithubEventCommit,
+		&i.GithubEventAt,
+		&i.TerminalRef,
+		&i.StartBy,
+	)
+	return i, err
+}
+
+const newestTerminalRef = `-- name: NewestTerminalRef :one
+SELECT terminal_ref FROM agent_sessions
+WHERE dir = ?1 AND terminal = ?2 AND terminal_ref <> ''
+ORDER BY launched_at DESC, id DESC
+LIMIT 1
+`
+
+type NewestTerminalRefParams struct {
+	Dir      string
+	Terminal string
+}
+
+// NewestTerminalRef returns the newest terminal_ref a session launched in the terminal in the
+// folder dir recorded, which the launcher hands the host to find the folder's pane again; no
+// row when none recorded one.
+func (q *Queries) NewestTerminalRef(ctx context.Context, arg NewestTerminalRefParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, newestTerminalRef, arg.Dir, arg.Terminal)
+	var terminal_ref string
+	err := row.Scan(&terminal_ref)
+	return terminal_ref, err
 }
 
 const noteGitHubEvent = `-- name: NoteGitHubEvent :execrows
@@ -491,7 +659,7 @@ const recentSessions = `-- name: RecentSessions :many
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by
 FROM agent_sessions
 WHERE state <> 'ended' OR launched_at >= ?1
 ORDER BY launched_at DESC, id DESC
@@ -549,6 +717,97 @@ func (q *Queries) RecentSessions(ctx context.Context, arg RecentSessionsParams) 
 			&i.GithubEvent,
 			&i.GithubEventCommit,
 			&i.GithubEventAt,
+			&i.TerminalRef,
+			&i.StartBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resumableEnded = `-- name: ResumableEnded :many
+SELECT s.id, s.agent_session_id, s.resumed_from, s.agent, s.profile, s.config_dir, s.prompt, s.prompt_head,
+    s.terminal, s.item_id, s.owner, s.name, s.kind, s.number, s.title, s.url, s.dir, s.clone_path, s.worktree, s.pid,
+    s.state, s.state_detail, s.last_message, s.launched_at, s.linked_at, s.state_at, s.ended_at, s.permission,
+    s.worktree_action, s.launch_notice, s.run_id, s.github_event, s.github_event_commit, s.github_event_at,
+    s.terminal_ref, s.start_by
+FROM agent_sessions AS s
+WHERE s.state = 'ended' AND s.agent_session_id <> '' AND s.run_id = 0 AND s.kind <> ''
+    AND s.ended_at >= ?1
+    AND NOT EXISTS (
+        SELECT 1 FROM agent_sessions AS o
+        WHERE o.id <> s.id AND (
+            (o.dir = s.dir AND (o.state <> 'ended' OR o.launched_at > s.launched_at
+                OR (o.launched_at = s.launched_at AND o.id > s.id)))
+            OR (o.state <> 'ended' AND o.agent_session_id = s.agent_session_id)))
+ORDER BY s.ended_at DESC, s.id DESC
+LIMIT ?2
+`
+
+type ResumableEndedParams struct {
+	Since    *time.Time
+	RowLimit int64
+}
+
+// ResumableEnded returns the sessions that ended since a time and could be resumed now, the
+// last to end first, up to row_limit: each on an item (not a repository's launch's) in the
+// user's terminal (not a background run's), its conversation named by the agent, and the
+// newest session of its folder, with no session that has not ended there or carrying its
+// conversation on.
+func (q *Queries) ResumableEnded(ctx context.Context, arg ResumableEndedParams) ([]AgentSession, error) {
+	rows, err := q.db.QueryContext(ctx, resumableEnded, arg.Since, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentSession{}
+	for rows.Next() {
+		var i AgentSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentSessionID,
+			&i.ResumedFrom,
+			&i.Agent,
+			&i.Profile,
+			&i.ConfigDir,
+			&i.Prompt,
+			&i.PromptHead,
+			&i.Terminal,
+			&i.ItemID,
+			&i.Owner,
+			&i.Name,
+			&i.Kind,
+			&i.Number,
+			&i.Title,
+			&i.URL,
+			&i.Dir,
+			&i.ClonePath,
+			&i.Worktree,
+			&i.Pid,
+			&i.State,
+			&i.StateDetail,
+			&i.LastMessage,
+			&i.LaunchedAt,
+			&i.LinkedAt,
+			&i.StateAt,
+			&i.EndedAt,
+			&i.Permission,
+			&i.WorktreeAction,
+			&i.LaunchNotice,
+			&i.RunID,
+			&i.GithubEvent,
+			&i.GithubEventCommit,
+			&i.GithubEventAt,
+			&i.TerminalRef,
+			&i.StartBy,
 		); err != nil {
 			return nil, err
 		}

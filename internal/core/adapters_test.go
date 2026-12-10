@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -131,13 +132,46 @@ func TestSettingsViewReportsUnreadableSettings(t *testing.T) {
 	assert.Zero(t, got)
 }
 
+// stubRunsTerminal answers where a run opens, whatever the launch terminal is.
+type stubRunsTerminal struct {
+	id  terminal.ID
+	err error
+}
+
+func (s *stubRunsTerminal) RunsTerminal(context.Context) (terminal.ID, error) { return s.id, s.err }
+
+func TestReleaseWhereNamesTheRunsTerminalNotTheLaunchTerminal(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	prefs := settings.NewService(testutil.DB(t), nil, t.TempDir())
+	require.NoError(t, testutil.ErrOf(prefs.SetTerminal(ctx, settings.TerminalWarp)))
+
+	runs := &stubRunsTerminal{id: terminal.TerminalApp}
+
+	where, err := releasePlaces{settings: prefs, runs: runs}.Where(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, terminal.Name(terminal.TerminalApp), where.Terminal, "where a run opens, not the launch terminal")
+
+	runs.err = launcher.ErrNoRunsTerminal
+
+	var logs testutil.Logs
+
+	where, err = releasePlaces{settings: prefs, runs: runs, logger: logs.Logger()}.Where(ctx)
+	require.NoError(t, err, "a release in the app needs no terminal")
+	assert.Empty(t, where.Terminal)
+	assert.Contains(t, logs.String(), `msg="could not tell which terminal a release's runs open in"`,
+		"the reason no terminal is named is logged, not dropped")
+}
+
 func TestSettingsAdaptersReadTheirPartOfTheSettings(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	db := testutil.DB(t)
 	prefs := settings.NewService(db, nil, t.TempDir())
-	places, review := releaseSettings{settings: prefs}, reviewSettings{settings: prefs}
+	runs := &stubRunsTerminal{id: terminal.ITerm2}
+	places, review := releasePlaces{settings: prefs, runs: runs}, reviewSettings{settings: prefs}
 
 	where, err := places.Where(ctx)
 	require.NoError(t, err)
@@ -150,6 +184,8 @@ func TestSettingsAdaptersReadTheirPartOfTheSettings(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(prefs.SetRunsIn(ctx, integrationprefs.RunsInTerminal)))
 	require.NoError(t, testutil.ErrOf(prefs.SetTerminal(ctx, settings.TerminalApp)))
 	require.NoError(t, testutil.ErrOf(prefs.SetSensitiveScope(ctx, sensitive.ScopeOutside)))
+
+	runs.id = terminal.TerminalApp
 
 	where, err = places.Where(ctx)
 	require.NoError(t, err)
@@ -171,7 +207,7 @@ func TestSettingsAdaptersReadTheirPartOfTheSettings(t *testing.T) {
 	require.Error(t, err)
 	assert.Zero(t, files)
 
-	offer, err := places.OfferAfterMerge(ctx)
+	offer, err := releaseAfterMerge{settings: prefs}.OfferAfterMerge(ctx)
 	require.Error(t, err)
 	assert.False(t, offer)
 
@@ -410,6 +446,21 @@ func TestTheTerminalRunnerStartsATerminalWithoutAnyAgentSessionsVariables(t *tes
 
 	fake := noPrograms()
 	assert.Same(t, fake, terminalRunner(Options{Runner: fake}, search, environ), "a test's runner runs the terminals")
+}
+
+// TestTheTerminalRunnerLeavesOutPanesOwnVariables: the app started from a Pane
+// tab must not hand that tab's IDs to a terminal it starts (open passes its whole
+// environment on), or every session in it would read as running in that Pane tab.
+func TestTheTerminalRunnerLeavesOutPanesOwnVariables(t *testing.T) {
+	t.Parallel()
+
+	runner, ok := terminalRunner(Options{}, execpath.Search{}, []string{
+		"PATH=/usr/bin", "PANE_SESSION_ID=6d74cb82", "PANE_PANEL_ID=2da09cb1", "PANE_WORKSPACE_PATH=/w/pr-7",
+		"MY_PANE_ID=kept", "LANG=C",
+	}).(execpath.Exec)
+	require.True(t, ok)
+	assert.Equal(t, []string{"PATH=/usr/bin", "MY_PANE_ID=kept", "LANG=C"}, runner.Env,
+		"every variable a Pane tab sets (PANE_*) goes, as Pane's own CLI runs without them")
 }
 
 func TestMergedPullRequestsKeyEachAnswerByRepositoryAndBranch(t *testing.T) {

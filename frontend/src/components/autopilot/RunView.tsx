@@ -21,7 +21,7 @@ import {
   type TimelineRow,
 } from '../../lib/runView'
 import { formatDuration } from '../../lib/scriptRuns'
-import { carrierOf, terminalName } from '../../lib/sessions'
+import { carrierOf, isLive, showable, showWords, terminalName } from '../../lib/sessions'
 import { terminalLabel } from '../../lib/terminals'
 import { formatClock, formatFull } from '../../lib/time'
 import { useOnAutopilot } from '../../lib/useAutopilot'
@@ -346,12 +346,13 @@ export function RunView({ runId, terminal, agents, sessions, onOpenItem, onToast
   // the running session that carries its conversation on, as Take over's does: a run taken
   // over isn't offered for taking over again while that session runs, as Resume isn't.
   // shows is the session whose tab Show in terminal brings forward: the run's own, in your
-  // terminal, while it runs, else the one carrying its conversation on, while its tab can
-  // be shown.
+  // terminal, while it runs, else the one carrying its conversation on, while its tab can be
+  // shown, else the run's own once it ended in Pane, whose tab Pane keeps (Show in Pane).
   const itemsSessions = sessions.get(itemKey(match.item.repo, match.item.number)) ?? []
   const runSession = run.sessionId === '' ? undefined : itemsSessions.find((s) => s.id === run.sessionId)
   const carrier = runSession === undefined ? undefined : carrierOf(runSession, itemsSessions)
-  const shows = runSession?.canFocus === true ? runSession : carrier?.canFocus === true ? carrier : undefined
+  const ownRuns = showable(runSession) && isLive(runSession.state)
+  const shows = ownRuns ? runSession : showable(carrier) ? carrier : showable(runSession) ? runSession : undefined
   const showsIn = shows === undefined ? '' : terminalName(shows)
   const canTakeOver = view.canTakeOver && (runSession?.carriedBy ?? '') === ''
 
@@ -428,12 +429,12 @@ export function RunView({ runId, terminal, agents, sessions, onOpenItem, onToast
               void focus.run(shows.id)
             }}
             title={`Bring forward the ${showsIn === '' ? 'terminal' : showsIn} tab ${
-              shows === runSession ? 'it runs in' : 'its conversation carries on in'
+              shows !== runSession ? 'its conversation carries on in' : isLive(shows.state) ? 'it runs in' : 'it ran in'
             }`}
             className={quietButtonClass}
           >
             <TerminalIcon className="size-3.5" />
-            Show in terminal
+            {showWords(shows)}
           </button>
         )}
         {canTakeOver && (

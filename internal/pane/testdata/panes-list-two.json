@@ -1,0 +1,13 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "list",
+  "--repo",
+  "2",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"repo\": {\n    \"id\": 2,\n    \"name\": \"example-repo\",\n    \"path\": \"/tmp/example/example-repo\",\n    \"active\": false,\n    \"environment\": \"macos\",\n    \"sessionCount\": 2\n  },\n  \"panes\": [\n    {\n      \"id\": \"509e7129-01db-4ce9-bd06-bc7226bf81d0\",\n      \"paneId\": \"509e7129-01db-4ce9-bd06-bc7226bf81d0\",\n      \"name\": \"example-repo main\",\n      \"status\": \"running\",\n      \"agentStatus\": \"active\",\n      \"agentState\": \"working\",\n      \"worktreePath\": \"/tmp/example/example-repo\",\n      \"repoId\": 2,\n      \"repoName\": \"example-repo\",\n      \"panelCount\": 3,\n      \"pinned\": false,\n      \"createdAt\": \"2026-12-09T23:46:21.000Z\",\n      \"lastActivity\": \"2026-12-09T23:46:21.000Z\",\n      \"inactiveSince\": \"2026-12-09T23:46:21.315Z\",\n      \"ownership\": \"external\"\n    },\n    {\n      \"id\": \"6d74cb82-0fcc-4963-ad1a-8a7442564ed5\",\n      \"paneId\": \"6d74cb82-0fcc-4963-ad1a-8a7442564ed5\",\n      \"name\": \"example-repo #1\",\n      \"status\": \"running\",\n      \"agentStatus\": \"active\",\n      \"agentState\": \"working\",\n      \"worktreePath\": \"/tmp/example/.nilbox/worktrees/example-repo/pr-1\",\n      \"repoId\": 2,\n      \"repoName\": \"example-repo\",\n      \"panelCount\": 5,\n      \"pinned\": false,\n      \"createdAt\": \"2026-12-09T23:44:42.000Z\",\n      \"lastActivity\": \"2026-12-09T23:44:42.000Z\",\n      \"inactiveSince\": \"2026-12-09T23:46:21.351Z\",\n      \"ownership\": \"external\"\n    }\n  ]\n}\n",
+ "stderr": "",
+ "exit": 0
+}

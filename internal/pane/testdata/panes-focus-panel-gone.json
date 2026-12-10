@@ -1,0 +1,19 @@
+{
+ "source": "Written by hand, not recorded: derived from Pane 2.4.279's bundle, whose panes focus answers a tab that is closed in a pane still there through resolvePanel's panelNotFound.",
+ "argv": [
+  "runpane",
+  "panes",
+  "focus",
+  "--pane",
+  "6d74cb82-0fcc-4963-ad1a-8a7442564ed5",
+  "--panel",
+  "9dec90bb-de26-4515-9b1d-8fcb817af17c",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"ERR_RUNPANE_PANEL_NOT_FOUND\",\n    \"message\": \"No Pane panel found with id 9dec90bb-de26-4515-9b1d-8fcb817af17c. Nothing was changed.\"\n  }\n}\n",
+ "stderr": "No Pane panel found with id 9dec90bb-de26-4515-9b1d-8fcb817af17c. Nothing was changed.\n",
+ "exit": 1
+}

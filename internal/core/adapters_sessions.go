@@ -15,6 +15,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/logging"
+	"github.com/mrz1836/nilbox/internal/procs"
 	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/shellenv"
 	"github.com/mrz1836/nilbox/internal/uierr"
@@ -55,11 +56,17 @@ type sessionLedger struct {
 func (l sessionLedger) Started(ctx context.Context, s launcher.StartedSession) error {
 	return l.ledger.Start(ctx, sessions.Record{
 		ID: s.ID, AgentSessionID: s.AgentSessionID, ResumedFrom: s.ResumedFrom, Agent: s.Agent, Profile: s.Profile,
-		ConfigDir: s.ConfigDir, Prompt: s.Prompt, PromptHead: s.PromptHead, Terminal: s.Terminal, ItemID: s.ItemID,
+		ConfigDir: s.ConfigDir, Prompt: s.Prompt, PromptHead: s.PromptHead, Terminal: s.Terminal, TerminalRef: s.TerminalRef, ItemID: s.ItemID,
 		Owner: s.Owner, Name: s.Name, Kind: s.Kind, Number: s.Number, Title: s.Title, URL: s.URL, Dir: s.Dir,
 		ClonePath: s.ClonePath, Worktree: s.Worktree, WorktreeAction: sessions.WorktreeAction(s.WorktreeAction),
-		Permission: s.Permission, Notice: s.Notice, LaunchedAt: s.LaunchedAt,
+		Permission: s.Permission, Notice: s.Notice, LaunchedAt: s.LaunchedAt, StartBy: s.StartBy,
 	})
+}
+
+// NewestTerminalRef returns where the newest tab of the folder dir is in the terminal that
+// hosts launches, or "" (launcher.TabRefs).
+func (l sessionLedger) NewestTerminalRef(ctx context.Context, dir, term string) (string, error) {
+	return l.ledger.NewestTerminalRef(ctx, dir, term)
 }
 
 // Resumable returns a recorded session, for resuming it.
@@ -103,16 +110,34 @@ func (l sessionLedger) Running(ctx context.Context, dir string) ([]launcher.Runn
 }
 
 // ShellSessions are the agent sessions as the desktop shell's menu bar reads them: the
-// sessions waiting for the user, and the terminal a click on one brings forward. It
-// implements desktop.Sessions.
+// sessions waiting for the user, those that ended together, and the terminal a click on one
+// brings forward. It implements desktop.Sessions.
 type ShellSessions struct {
-	ledger  *sessions.Ledger
-	service *sessions.Service
+	ledger   *sessions.Ledger
+	service  *sessions.Service
+	together *sessions.Together
 }
 
 // Waiting returns the running sessions waiting for the user, oldest first.
 func (s ShellSessions) Waiting(ctx context.Context) ([]sessions.Session, error) {
 	return s.ledger.Waiting(ctx)
+}
+
+// EndedTogether returns the sessions that ended together, as the window's line reads them,
+// so a burst the user dismissed there leaves the menu too.
+func (s ShellSessions) EndedTogether(ctx context.Context) ([]sessions.Session, error) {
+	return s.together.EndedTogether(ctx)
+}
+
+// resumeMany hands the window's service for the sessions that ended together the launcher's
+// ResumeMany. It implements endedtogether.Resumer.
+type resumeMany struct {
+	launcher *launcher.Service
+}
+
+// ResumeMany resumes the sessions ids one at a time, each as its own Resume would.
+func (r resumeMany) ResumeMany(ctx context.Context, ids []string) ([]launcher.ResumeOutcome, error) {
+	return launcher.ResumeMany(ctx, r.launcher, ids)
 }
 
 // Focus brings forward the terminal tab a running session is in.
@@ -126,16 +151,18 @@ type terminalFocuser struct {
 	registry terminal.Registry
 
 	// env reads one environment variable of a running process, as procs.EnvOf does, for the
-	// terminal the session's agent runs in (terminal.TermProgramEnv); nil reads none, and
-	// the session's recorded terminal is the one.
+	// terminal the session's agent runs in (terminal.PanePanelEnv, then
+	// terminal.TermProgramEnv); nil reads none, and the session's recorded terminal is the
+	// one.
 	env func(pid int, name string) (string, bool)
 }
 
 // Focus brings forward the tab that the session whose process is pid runs in on tty, in
 // the terminal its process names (runsIn), or else the one recorded, named by its
-// settings ID. A terminal that cannot is told in words.
-func (f terminalFocuser) Focus(ctx context.Context, recorded, tty string, pid int) error {
-	err := f.registry.Focus(ctx, f.runsIn(terminal.ID(recorded), pid), terminal.Tab{TTY: tty, PID: pid})
+// settings ID; ref is where a terminal that hosts launches said the session's launch
+// opened, for Pane's driver. A terminal that cannot is told in words.
+func (f terminalFocuser) Focus(ctx context.Context, recorded, tty string, pid int, ref string) error {
+	err := f.registry.Focus(ctx, f.runsIn(terminal.ID(recorded), pid), terminal.Tab{TTY: tty, PID: pid, Ref: ref})
 
 	switch {
 	case errors.Is(err, terminal.ErrNoSuchTab):
@@ -143,6 +170,8 @@ func (f terminalFocuser) Focus(ctx context.Context, recorded, tty string, pid in
 	case errors.Is(err, terminal.ErrNoFocusLink):
 		return uierr.New("Couldn't tell which Warp tab runs this session. Warp v0.2026.05.27 or newer can; "+
 			"update Warp, and sessions launched afterwards can be shown.", err)
+	case errors.Is(err, terminal.ErrNotInPane):
+		return uierr.New("Couldn't tell which Pane tab runs this session.", err)
 	case errors.Is(err, terminal.ErrNoFocus), errors.Is(err, terminal.ErrUnknownTerminal),
 		errors.Is(err, terminal.ErrUnsupportedOS):
 		return uierr.New("This terminal can't show a session's tab.", err)
@@ -151,15 +180,22 @@ func (f terminalFocuser) Focus(ctx context.Context, recorded, tty string, pid in
 	}
 }
 
-// runsIn returns the terminal the session whose agent is pid runs in now: the one its
-// process's TERM_PROGRAM names, read at the click and that variable alone, or recorded,
-// the terminal its launch recorded, when the variable can't be read or names none of the
-// terminals, as tmux's own does. A session the user resumed themselves, as with claude
-// --resume, carries the record of the session it resumed, whose terminal may be another
-// one. Nothing read is kept or logged.
+// runsIn returns the terminal the session whose agent is pid runs in now, read at the click
+// from its process: Pane when the process carries a Pane tab's ID (PANE_PANEL_ID), whatever
+// its TERM_PROGRAM says, since a Pane started from another terminal hands that one's on to
+// its tabs; else the one its TERM_PROGRAM names; else recorded, the terminal its launch
+// recorded, when neither can be read or the variable names none of the terminals, as tmux's
+// own does. A session the user resumed themselves, as with claude --resume, carries the
+// record of the session it resumed, whose terminal may be another one. A session with no
+// process to read (pid 0: one shown by the ref its launch recorded) is recorded's, and
+// nothing is read. Only those two variables are read, and nothing read is kept or logged.
 func (f terminalFocuser) runsIn(recorded terminal.ID, pid int) terminal.ID {
-	if f.env == nil {
+	if f.env == nil || !procs.ValidPID(pid) {
 		return recorded
+	}
+
+	if panel, ok := f.env(pid, terminal.PanePanelEnv); ok && panel != "" {
+		return terminal.Pane
 	}
 
 	value, ok := f.env(pid, terminal.TermProgramEnv)

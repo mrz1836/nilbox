@@ -15,10 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * Focus brings forward the terminal tab a running session is in. It reads the tty of the
- * session's process first, which proves the session runs in a terminal, whichever way
- * the terminal then finds the tab, and hands the Focuser the terminal the session's record
- * names, which the Focuser checks against the one the process runs in.
+ * Focus brings forward the terminal tab a session is in. For a running session whose
+ * process is known, it reads the tty of that process first, which proves the session runs
+ * in a terminal, whichever way the terminal then finds the tab, and hands the Focuser the
+ * terminal the session's record names, which the Focuser checks against the one the
+ * process runs in. A session whose tab a terminal that hosts launches keeps (keptTab) is
+ * shown by its ref when its process can't tell: just launched, before its process is
+ * known, when its tty can't be read, and once it has ended, with no tty or PID checked.
  */
 export function Focus(id: string): $CancellablePromise<void> {
     return $Call.ByID(2409276569, id);

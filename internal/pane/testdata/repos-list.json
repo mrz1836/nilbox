@@ -1,0 +1,12 @@
+{
+ "note": "Written by hand to the shape the plan names (repos[] with id, name, path), since no recording of this command was kept. Replace it with a recording when one exists.",
+ "argv": [
+  "runpane",
+  "repos",
+  "list",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"repos\": [\n    {\n      \"id\": 1,\n      \"name\": \"other-repo\",\n      \"path\": \"/tmp/example/other-repo\",\n      \"active\": true,\n      \"future\": {\"field\": 1}\n    },\n    {\n      \"id\": 2,\n      \"name\": \"example-repo\",\n      \"path\": \"/tmp/example/example-repo\"\n    }\n  ]\n}\n",
+ "stderr": "",
+ "exit": 0
+}

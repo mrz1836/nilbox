@@ -42,9 +42,9 @@ func (e *fakeExecutor) Run(ctx context.Context, name string, args ...string) (st
 func TestDefaultRegistryOnDarwin(t *testing.T) {
 	t.Parallel()
 
-	r := DefaultRegistry(&fakeExecutor{})
+	r := DefaultRegistry(&fakeExecutor{}, nil)
 
-	assert.Equal(t, []ID{ITerm2, TerminalApp, Warp}, r.IDs())
+	assert.Equal(t, []ID{ITerm2, Pane, TerminalApp, Warp}, r.IDs())
 
 	d, err := r.Get("iterm2")
 	require.NoError(t, err)
@@ -64,7 +64,7 @@ func TestITermDriverRunsOsascript(t *testing.T) {
 
 	ex := &fakeExecutor{}
 
-	d, err := DefaultRegistry(ex).Get("iterm2")
+	d, err := DefaultRegistry(ex, nil).Get("iterm2")
 	require.NoError(t, err)
 	require.NoError(t, d.Open(t.Context(), awkwardScriptPath))
 
@@ -80,7 +80,7 @@ func TestTerminalAppDriverRunsOpen(t *testing.T) {
 
 	ex := &fakeExecutor{}
 
-	d, err := DefaultRegistry(ex).Get("terminal")
+	d, err := DefaultRegistry(ex, nil).Get("terminal")
 	require.NoError(t, err)
 	require.NoError(t, d.Open(t.Context(), awkwardScriptPath))
 
@@ -94,7 +94,7 @@ func TestWarpDriverRunsOpenByBundleID(t *testing.T) {
 
 	ex := &fakeExecutor{}
 
-	d, err := DefaultRegistry(ex).Get("warp")
+	d, err := DefaultRegistry(ex, nil).Get("warp")
 	require.NoError(t, err)
 	require.NoError(t, d.Open(t.Context(), awkwardScriptPath))
 
@@ -114,7 +114,7 @@ func TestWarpDriverReportsWarpMissing(t *testing.T) {
 		err: &exec.ExitError{},
 	}
 
-	d, err := DefaultRegistry(ex).Get("warp")
+	d, err := DefaultRegistry(ex, nil).Get("warp")
 	require.NoError(t, err)
 
 	err = d.Open(t.Context(), awkwardScriptPath)
@@ -131,7 +131,7 @@ func TestDriverReportsAutomationDenied(t *testing.T) {
 		err:    &exec.ExitError{},
 	}
 
-	d, err := DefaultRegistry(ex).Get("iterm2")
+	d, err := DefaultRegistry(ex, nil).Get("iterm2")
 	require.NoError(t, err)
 
 	err = d.Open(t.Context(), awkwardScriptPath)
@@ -143,7 +143,7 @@ func TestDriverReportsOpenFailure(t *testing.T) {
 
 	ex := &fakeExecutor{stderr: "LSOpenURLsWithRole() failed", err: &exec.ExitError{}}
 
-	d, err := DefaultRegistry(ex).Get("terminal")
+	d, err := DefaultRegistry(ex, nil).Get("terminal")
 	require.NoError(t, err)
 
 	err = d.Open(t.Context(), awkwardScriptPath)
@@ -160,7 +160,7 @@ func TestDriversRejectUnsafePaths(t *testing.T) {
 
 			ex := &fakeExecutor{}
 
-			d, err := DefaultRegistry(ex).Get(id)
+			d, err := DefaultRegistry(ex, nil).Get(id)
 			require.NoError(t, err)
 
 			require.ErrorIs(t, d.Open(t.Context(), "relative.command"), ErrInvalidScriptPath)
@@ -178,21 +178,21 @@ func TestDriversFocusATabByItsTTY(t *testing.T) {
 	for id, script := range map[ID]func(string) string{ITerm2: itermFocusScript, TerminalApp: terminalAppFocusScript} {
 		ex := &fakeExecutor{stdout: "found\n"}
 
-		require.NoError(t, DefaultRegistry(ex).Focus(t.Context(), id, tab), id)
+		require.NoError(t, DefaultRegistry(ex, nil).Focus(t.Context(), id, tab), id)
 		assert.Equal(t, "osascript", ex.name)
 		assert.Equal(t, []string{"-e", script(testTTY)}, ex.args)
 		assert.LessOrEqual(t, ex.deadline, openTimeout)
 
 		ex.stdout = "missing\n"
-		require.ErrorIs(t, DefaultRegistry(ex).Focus(t.Context(), id, tab), ErrNoSuchTab, id)
+		require.ErrorIs(t, DefaultRegistry(ex, nil).Focus(t.Context(), id, tab), ErrNoSuchTab, id)
 
 		ex.stdout, ex.stderr, ex.err = "", "execution error: Not authorized to send Apple events (-1743)", &exec.ExitError{}
-		require.ErrorIs(t, DefaultRegistry(ex).Focus(t.Context(), id, tab), ErrAutomationDenied, id)
+		require.ErrorIs(t, DefaultRegistry(ex, nil).Focus(t.Context(), id, tab), ErrAutomationDenied, id)
 
 		calls := ex.calls
-		require.ErrorIs(t, DefaultRegistry(ex).Focus(t.Context(), id, Tab{TTY: `/dev/ttys004" then quit`, PID: 4100}),
+		require.ErrorIs(t, DefaultRegistry(ex, nil).Focus(t.Context(), id, Tab{TTY: `/dev/ttys004" then quit`, PID: 4100}),
 			ErrInvalidTTY, id)
-		require.ErrorIs(t, DefaultRegistry(ex).Focus(t.Context(), id, Tab{PID: 4100}), ErrInvalidTTY,
+		require.ErrorIs(t, DefaultRegistry(ex, nil).Focus(t.Context(), id, Tab{PID: 4100}), ErrInvalidTTY,
 			"%s finds a tab by its tty alone", id)
 		assert.Equal(t, calls, ex.calls, "nothing runs for a device that is not one")
 	}
@@ -269,7 +269,7 @@ func TestWarpDriverFocusesARunByTheLinkItsScriptRecorded(t *testing.T) {
 	for _, id := range []ID{ITerm2, TerminalApp} {
 		ex := &fakeExecutor{stdout: "found\n"}
 
-		require.NoError(t, DefaultRegistry(ex).Focus(t.Context(), id, Tab{TTY: testTTY, PID: 4100, Link: warpTestLink}))
+		require.NoError(t, DefaultRegistry(ex, nil).Focus(t.Context(), id, Tab{TTY: testTTY, PID: 4100, Link: warpTestLink}))
 		assert.Equal(t, "osascript", ex.name, "%s finds the tab by its tty, whatever link it carries", id)
 		assert.NotContains(t, strings.Join(ex.args, " "), warpTestLink, id)
 	}
@@ -343,7 +343,7 @@ func TestWarpDriverReportsAFailedFocus(t *testing.T) {
 func TestDefaultRegistryReadsWarpsLinkFromTheProcess(t *testing.T) {
 	t.Parallel()
 
-	d, err := DefaultRegistry(&fakeExecutor{}).Get(Warp)
+	d, err := DefaultRegistry(&fakeExecutor{}, nil).Get(Warp)
 	require.NoError(t, err)
 
 	w, ok := d.(warpDriver)

@@ -352,7 +352,7 @@ type Config struct {
 	// Service one; without it, Details says nothing of the base.
 	Base BaseReader
 
-	// Terminal opens the terminal chosen for launches in a worktree, for OpenTerminal.
+	// Terminal opens the runs terminal in a worktree, for OpenTerminal.
 	// Without it, OpenTerminal says the terminal can't be opened here.
 	Terminal FolderOpener
 
@@ -399,9 +399,25 @@ type Config struct {
 	// defaults to a set of the Service's own.
 	Clones *clonelock.Set
 
+	// Removed is told of each worktree a removal took, once the call that took it has let
+	// go of its locks: core archives the folder's pane in Pane. Optional: without it, nobody
+	// is told.
+	Removed RemovalNotifier
+
 	// Logger receives sweep failures and, at Debug, why GitHub could not say which pull
 	// requests and issues the worktrees belong to. Without it they are not logged.
 	Logger *slog.Logger
+}
+
+// RemovalNotifier hears of the worktrees the app removes (Config.Removed).
+type RemovalNotifier interface {
+	// Removed is told the folder of a worktree a removal took (RemoveResult.Path), once per
+	// worktree, after the call that took it (Remove, ForceRemove, RemoveAllClean, CleanUp,
+	// CleanUpFinished, a sweep, or Maker.Discard) has let go of act and the clone's lock,
+	// so it waits on no launch and no launch waits on it: a bulk call and a sweep tell of
+	// each at their end. It is never told of a refusal or a failure, and it returns nothing:
+	// what it does never fails the removal.
+	Removed(ctx context.Context, path string)
 }
 
 // Guard works out what a git command that reaches the clone's remote, or writes a
@@ -438,6 +454,7 @@ type Service struct {
 	agents   AgentProcesses
 	runs     RunFolders
 	events   event.Sink
+	removed  RemovalNotifier
 	logger   *slog.Logger
 	procs    processTable
 
@@ -503,6 +520,7 @@ func NewService(cfg Config) *Service {
 		agents:   cfg.Agents,
 		runs:     cfg.Runs,
 		events:   event.Or(cfg.Events),
+		removed:  cfg.Removed,
 		logger:   logging.Or(cfg.Logger),
 		clones:   clones,
 		procs:    osProcesses{},
@@ -524,21 +542,11 @@ func NewService(cfg Config) *Service {
 // uncommitted changes, which comes back as a RefusedError. One whose only changes are
 // files missing from its folder loses nothing, so it is removed all the same
 // (removeLossless). The result names the branches deleted, and says why any other one
-// named was kept.
+// named was kept. Once it has let go of act, it tells Removed of the worktree it took.
 func (s *Service) Remove(ctx context.Context, repoPath, path string, branches []string) (RemoveResult, error) {
-	s.act.Lock()
-	defer s.act.Unlock()
+	res, err := s.removeOne(ctx, repoPath, path, false, branches)
+	s.tellRemoved(ctx, res)
 
-	if err := s.checkNoRun(repoPath); err != nil {
-		return RemoveResult{}, err
-	}
-
-	g, wt, err := s.assessOne(ctx, repoPath, path)
-	if err != nil {
-		return RemoveResult{}, err
-	}
-
-	res, err := s.removeRow(ctx, g, repoPath, wt, false, branches)
 	if errors.Is(err, ErrSessionsUnknown) {
 		return res, uierr.New("This system can't list the running processes, so it can't tell whether a session is "+
 			"working in the worktree, and won't remove it while files are missing from its folder.", err)
@@ -551,8 +559,68 @@ func (s *Service) Remove(ctx context.Context, repoPath, path string, branches []
 // discarding them, with a single --force, and the branches named as Remove does. Locked
 // worktrees, and ones a running process works in, are refused even here, so a running
 // session's worktree is never pulled out from under it; so is every worktree when the
-// running processes cannot be listed, since nothing else would stop it then.
+// running processes cannot be listed, since nothing else would stop it then. Once it has
+// let go of act, it tells Removed of the worktree it took.
 func (s *Service) ForceRemove(ctx context.Context, repoPath, path string, branches []string) (RemoveResult, error) {
+	res, err := s.removeOne(ctx, repoPath, path, true, branches)
+	s.tellRemoved(ctx, res)
+
+	if errors.Is(err, ErrSessionsUnknown) {
+		return res, uierr.New("This system can't list the running processes, so it can't tell whether a session is "+
+			"working in the worktree, and won't discard its changes.", err)
+	}
+
+	return res, err
+}
+
+// RemoveAllClean removes the clean, unlocked, linked worktrees picked, one at a time, each
+// with the branches picked for it as Remove does, and reports each outcome. Each is
+// checked against a fresh listing first: one that is no longer clean and removable is
+// left, with why, and git refuses any worktree that changed in the meantime. Once it has
+// let go of act, it tells Removed of each it took.
+func (s *Service) RemoveAllClean(ctx context.Context, picks []Pick) ([]RemoveResult, error) {
+	results, err := s.removeAllClean(ctx, picks)
+	s.tellRemoved(ctx, results...)
+
+	return results, err
+}
+
+// pickRefused is the result for a picked worktree left as it was, with why.
+func pickRefused(p Pick, display string, err error) RemoveResult {
+	return RemoveResult{
+		RepoPath: p.RepoPath, Path: p.Path, DisplayPath: display, DeletedBranches: []string{}, Reason: reasonOf(err),
+	}
+}
+
+// Prune clears the repository's entries for worktrees whose directories are gone. It
+// never touches a worktree that still exists or any branch.
+func (s *Service) Prune(ctx context.Context, repoPath string) error {
+	s.act.Lock()
+	defer s.act.Unlock()
+
+	g, err := s.checkedGit(ctx, repoPath)
+	if err != nil {
+		return err
+	}
+
+	unlock, err := s.holdClone(ctx, repoPath)
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	if stderr, pruneErr := g.prune(ctx, repoPath); pruneErr != nil {
+		return fmt.Errorf("prune %s: %w", s.display(repoPath), gitError(pruneErr, stderr))
+	}
+
+	return nil
+}
+
+// removeOne is Remove, or ForceRemove when force is set, while it holds act: it refuses a
+// clone a run holds before assessing it, then removes the worktree at path as assessed
+// again (removeRow).
+func (s *Service) removeOne(ctx context.Context, repoPath, path string, force bool, branches []string) (RemoveResult, error) {
 	s.act.Lock()
 	defer s.act.Unlock()
 
@@ -565,20 +633,11 @@ func (s *Service) ForceRemove(ctx context.Context, repoPath, path string, branch
 		return RemoveResult{}, err
 	}
 
-	res, err := s.removeRow(ctx, g, repoPath, wt, true, branches)
-	if errors.Is(err, ErrSessionsUnknown) {
-		return res, uierr.New("This system can't list the running processes, so it can't tell whether a session is "+
-			"working in the worktree, and won't discard its changes.", err)
-	}
-
-	return res, err
+	return s.removeRow(ctx, g, repoPath, wt, force, branches)
 }
 
-// RemoveAllClean removes the clean, unlocked, linked worktrees picked, one at a time, each
-// with the branches picked for it as Remove does, and reports each outcome. Each is
-// checked against a fresh listing first: one that is no longer clean and removable is
-// left, with why, and git refuses any worktree that changed in the meantime.
-func (s *Service) RemoveAllClean(ctx context.Context, picks []Pick) ([]RemoveResult, error) {
+// removeAllClean is RemoveAllClean while it holds act.
+func (s *Service) removeAllClean(ctx context.Context, picks []Pick) ([]RemoveResult, error) {
 	s.act.Lock()
 	defer s.act.Unlock()
 
@@ -619,36 +678,18 @@ func (s *Service) RemoveAllClean(ctx context.Context, picks []Pick) ([]RemoveRes
 	return results, nil
 }
 
-// pickRefused is the result for a picked worktree left as it was, with why.
-func pickRefused(p Pick, display string, err error) RemoveResult {
-	return RemoveResult{
-		RepoPath: p.RepoPath, Path: p.Path, DisplayPath: display, DeletedBranches: []string{}, Reason: reasonOf(err),
-	}
-}
-
-// Prune clears the repository's entries for worktrees whose directories are gone. It
-// never touches a worktree that still exists or any branch.
-func (s *Service) Prune(ctx context.Context, repoPath string) error {
-	s.act.Lock()
-	defer s.act.Unlock()
-
-	g, err := s.checkedGit(ctx, repoPath)
-	if err != nil {
-		return err
+// tellRemoved tells Removed of each worktree results says a removal took, in order. The
+// caller has let go of act and every clone's lock.
+func (s *Service) tellRemoved(ctx context.Context, results ...RemoveResult) {
+	if s.removed == nil {
+		return
 	}
 
-	unlock, err := s.holdClone(ctx, repoPath)
-	if err != nil {
-		return err
+	for _, r := range results {
+		if r.Removed {
+			s.removed.Removed(ctx, r.Path)
+		}
 	}
-
-	defer unlock()
-
-	if stderr, pruneErr := g.prune(ctx, repoPath); pruneErr != nil {
-		return fmt.Errorf("prune %s: %w", s.display(repoPath), gitError(pruneErr, stderr))
-	}
-
-	return nil
 }
 
 // assessOne assesses the clone at repoPath and returns the row of path, one of its

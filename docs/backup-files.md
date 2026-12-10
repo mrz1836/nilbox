@@ -110,7 +110,7 @@ is each entry left out.
 | Field | Setting |
 |---|---|
 | `defaultAgent`, `defaultProfiles` | The coding agent launches use, and each agent's profile (by name). |
-| `terminal`, `worktreeDefault`, `followSessions`, `codexEffort`, `codexFast`, `claudeApiKey`, `codexApiKey` | Launching: the terminal app, *Start in a worktree*, following sessions, Codex's effort and Fast mode, and whether an API key in your shell may sign Claude Code or Codex in. |
+| `terminal`, `runsTerminal`, `worktreeDefault`, `followSessions`, `paneAddsClones`, `paneShowsItem`, `codexEffort`, `codexFast`, `claudeApiKey`, `codexApiKey` | Launching: the terminal app, the terminal followed runs open in (`""` for automatic), *Start in a worktree*, following sessions, whether a launch in Pane saves a clone Pane lacks and whether it shows the item's page beside the agent, Codex's effort and Fast mode, and whether an API key in your shell may sign Claude Code or Codex in. |
 | `worktreeAutoCleanup`, `worktreeReviewCleanup`, `branches` | Cleaning up worktrees after a merge and after a review, and the branch rules (`own`, `pullRequest`, `merged`, `protected`). |
 | `trustedBots` | The bots whose items are trusted, by login. |
 | `snoozeDays`, `snoozeWake` | Snoozing (`commits`, `reviews`, `comments`, `ready`). |

@@ -10,6 +10,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/appinfo"
 	"github.com/mrz1836/nilbox/internal/describeit"
 	"github.com/mrz1836/nilbox/internal/launchdefaults"
+	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/settings"
@@ -181,9 +182,11 @@ func repositoriesLine(s settings.Settings, launchDefaults string) string {
 }
 
 func launchingLine(s settings.Settings) string {
-	return pageLine("Launching", "terminal "+string(s.Terminal), "default agent "+string(s.DefaultAgent),
+	return pageLine("Launching", "terminal "+string(s.Terminal), "runs open in "+runsTerminalWords(s.RunsTerminal),
+		"default agent "+string(s.DefaultAgent),
 		"profiles "+profileWords(s.DefaultProfiles), "start in a worktree "+onOff(s.WorktreeDefault),
 		"follow sessions "+onOff(s.FollowSessions),
+		"Pane adds clones "+onOff(s.PaneAddsClones)+", shows the item "+onOff(s.PaneShowsItem),
 		fmt.Sprintf("Codex effort %s, fast %s", onOff(s.CodexEffort), onOff(s.CodexFast)),
 		fmt.Sprintf("API key for Claude Code %s, Codex %s", onOff(s.ClaudeAPIKey), onOff(s.CodexAPIKey)))
 }
@@ -341,6 +344,15 @@ func describeAgentLine(c describeit.AgentChoice) string {
 	return fmt.Sprintf("Describe it's agent: profile %s · model %s · effort %s",
 		ownOrDefault(c.Profile == "" || c.Profile == profiles.DefaultName),
 		cmp.Or(c.Model, "the default"), cmp.Or(c.Effort, "the default"))
+}
+
+// runsTerminalWords words the terminal followed runs open in, "automatic" when none is set.
+func runsTerminalWords(id *terminal.ID) string {
+	if id == nil {
+		return "automatic"
+	}
+
+	return string(*id)
 }
 
 // onOff words a switch.

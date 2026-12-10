@@ -71,19 +71,49 @@ has its actions:
   can't be removed. The card then follows the next session that ended within the day, or
   none.
 
+## Sessions that ended together
+
+Quitting a terminal, Pane pausing a pane, or closing a terminal window ends every session in it at
+once. When two or more sessions on items ended in the last day within two minutes of the last of
+them to end, any item's sessions panel says so above its list while one of them is left to resume
+(the newest in its folder, with nothing running there since), **3 sessions ended together 5m ago ·
+Resume…**, or **A session that ended with others 5m ago · Resume…** for the last one left, and so
+does the [menu bar](#the-menu-bar-and-banners) (**3 sessions ended together at 3:42 PM · Resume…**).
+Only the newest such group counts: once you've resumed it, an older one never takes its place.
+Nothing is resumed until you ask:
+
+- **Resume…** (or the menu bar's line, which opens the window) shows each of them, its item, its
+  agent and prompt, and the terminal it ran in, every box ticked. Untick any to leave it.
+- **Resume 3** resumes the ticked ones one at a time, each exactly as its own **Resume** would,
+  in the terminal chosen in Settings → Launching: the same holds and checks, and the same
+  outside-contributor limits. One that would ask you first, as when a session runs in its folder
+  or the pull request's agent files changed, is left alone with the reason and **Open its card**,
+  where its **Resume** asks as usual; one whose conversation already runs again says **Already
+  running**; one that can't be resumed says why; the rest go on, unless the terminal can't take any
+  (Pane not installed or not answering, say), when the rest aren't tried. In Pane each opens as a
+  new tab in its pane, and only the last one opened brings Pane forward.
+- In a terminal that has to open each one, as Pane does, this can take a while: the dialog marks
+  each one resumed as it opens, and **Stop** (or Esc) leaves the rest as they are; the one opening
+  then finishes opening, and is followed. Once done, it shows how each came out.
+- **×** on the line hides it until more sessions end together. A restart of the app may bring it
+  back until the sessions are a day old.
+
+The line goes once none of them is left to resume: each resumed, running again, or a day old.
+
 ## Show in terminal
 
 **Show in terminal**, on the card (**Show terminal** while the session waits on you), in the
 panel, and in the [menu bar](#the-menu-bar-and-banners), brings forward the tab the session runs
 in, with its window. It first reads the session's terminal device (`ps -o tty=`), which shows
-the session still runs in a terminal. Then it reads which terminal that is from one environment
-variable of the session's agent process, `TERM_PROGRAM`, which each terminal sets in every shell
-it starts and the agent inherits from its tab: `iTerm.app` for iTerm2, `WarpTerminal` for Warp,
-and `Apple_Terminal` for Terminal.app. So a session you resumed yourself in another terminal than
+the session still runs in a terminal. Then it reads which terminal that is from the session's
+agent process, which inherits its tab's environment: `PANE_PANEL_ID`, which Pane sets in each of
+its tabs, means Pane, whatever else the process says; otherwise `TERM_PROGRAM`, which each other
+terminal sets in every shell it starts: `iTerm.app` for iTerm2, `WarpTerminal` for Warp, and
+`Apple_Terminal` for Terminal.app. So a session you resumed yourself in another terminal than
 the one it was launched in (`claude --resume <id>`, which the app [follows](#how-it-is-read) as
-a new session) is shown where it runs now. When the variable can't be read, or names any other
-program (tmux sets its own), the terminal the session was launched in is used. Each terminal
-then finds the tab its own way:
+a new session) is shown where it runs now. When neither can be read, or `TERM_PROGRAM` names any
+other program (tmux sets its own), the terminal the session was launched in is used. Each
+terminal then finds the tab its own way:
 
 - **iTerm2 and Terminal.app** find the tab by that device, through AppleScript. iTerm2 uses the
   Automation permission you gave at the first launch; Terminal.app asks for it the first time.
@@ -91,9 +121,17 @@ then finds the tab its own way:
   from the session's agent process: the link (`warp://session/` and 32 hex digits) Warp exports
   in every shell it starts, which the agent inherits from its tab. It opens the link in Warp,
   which brings the tab's window forward and selects its pane. No permission is asked.
+- **[Pane](pane.md)** finds the tab by the IDs Pane set in the agent's process (`PANE_SESSION_ID`, the
+  pane's, and `PANE_PANEL_ID`, the tab's), or else by the IDs Pane gave the launch, which the app
+  recorded. So a session launched in Pane can be shown before its agent's process is known, and
+  after it ended, since Pane keeps its tab, with the agent's last screen and a shell below it:
+  the button then reads **Show in Pane**. A Pane that was quit is started first, behind your
+  other windows; Pane selects the tab and comes forward. A tab Pane no longer has, its pane
+  archived or the tab closed, says *That tab is gone from Pane: its pane was archived or the tab
+  was closed.*, and Pane isn't brought forward.
 
-Those two variables, `TERM_PROGRAM` and `WARP_FOCUS_URL`, are all the app reads of the agent's
-environment, and only when you click; it keeps and logs none of it.
+Those variables, `PANE_PANEL_ID`, `PANE_SESSION_ID`, `TERM_PROGRAM`, and `WARP_FOCUS_URL`, are all
+the app reads of the agent's environment, and only when you click; it keeps and logs none of it.
 
 Warp exports the link from v0.2026.05.27 on, so a session launched in an older Warp can't be
 shown, and Show in terminal says so: *Couldn't tell which Warp tab runs this session. Warp
@@ -204,8 +242,10 @@ holds a launch back, and while following is off nothing does.
 
 Sessions waiting for your approval or input are listed first in the [menu bar](menu-bar.md), under
 **Waiting for you**, the longest waiting first and five at most, then how many more; click one to
-bring its terminal tab forward, or the item when the tab can't be found. The menu is redrawn only
-when what it lists changes. Two banners, **Sessions waiting for you** (once a session has waited
+bring its terminal tab forward, or the item when the tab can't be found. Below them, a line says
+when [sessions ended together](#sessions-that-ended-together); its click opens the window on the
+dialog that resumes them, never resuming any from the menu. The menu is redrawn only when what it
+lists changes. Two banners, **Sessions waiting for you** (once a session has waited
 five seconds) and **Sessions finishing a turn**, start off, since Claude Code and Codex can already
 notify through your terminal. Turn them on in Settings → Notifications.
 

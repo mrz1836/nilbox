@@ -38,8 +38,17 @@ func (s *Service) Unlock(ctx context.Context, repoPath, path string) error {
 // The worktree is assessed again first, GitHub included. It releases the lock of an agent
 // session that has ended, removes the worktree as Remove does (without --force, unless its
 // only changes are files missing from its folder), and deletes the branches named, of
-// those it offers, as Remove does.
+// those it offers, as Remove does. Once it has let go of act, it tells Removed of the
+// worktree it took.
 func (s *Service) CleanUp(ctx context.Context, repoPath, path string, branches []string) (RemoveResult, error) {
+	res, err := s.cleanUpOne(ctx, repoPath, path, branches)
+	s.tellRemoved(ctx, res)
+
+	return res, err
+}
+
+// cleanUpOne is CleanUp while it holds act.
+func (s *Service) cleanUpOne(ctx context.Context, repoPath, path string, branches []string) (RemoveResult, error) {
 	s.act.Lock()
 	defer s.act.Unlock()
 
@@ -72,8 +81,16 @@ func (s *Service) CleanUp(ctx context.Context, repoPath, path string, branches [
 // CleanUpFinished cleans up the finished worktrees picked, one at a time, each with the
 // branches picked for it, and reports each outcome. Each is checked against a fresh
 // listing, GitHub included, and again just before it is removed: one no longer finished
-// is left, with why.
+// is left, with why. Once it has let go of act, it tells Removed of each it took.
 func (s *Service) CleanUpFinished(ctx context.Context, picks []Pick) ([]RemoveResult, error) {
+	results, err := s.cleanUpFinished(ctx, picks)
+	s.tellRemoved(ctx, results...)
+
+	return results, err
+}
+
+// cleanUpFinished is CleanUpFinished while it holds act.
+func (s *Service) cleanUpFinished(ctx context.Context, picks []Pick) ([]RemoveResult, error) {
 	s.act.Lock()
 	defer s.act.Unlock()
 

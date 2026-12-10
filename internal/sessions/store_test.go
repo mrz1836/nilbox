@@ -81,6 +81,46 @@ func TestInsertAndRead(t *testing.T) {
 	}
 }
 
+func TestAHostsScriptDeadlineIsRecordedAndOthersHaveNone(t *testing.T) {
+	t.Parallel()
+
+	store := sessions.NewStore(testutil.DB(t))
+
+	hosted := record("s1", 12)
+	hosted.Terminal, hosted.StartBy = "pane", launched().Add(2*time.Minute+time.Millisecond)
+	require.NoError(t, store.Insert(t.Context(), hosted))
+	require.NoError(t, store.Insert(t.Context(), record("s2", 13)))
+
+	got, err := store.Get(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.True(t, hosted.StartBy.Equal(got.StartBy), "read back as written: %v", got.StartBy)
+
+	live, err := store.Live(t.Context())
+	require.NoError(t, err)
+	require.Len(t, live, 2)
+	assert.True(t, live[0].StartBy.Equal(hosted.StartBy), "what the observers read carries it")
+	assert.True(t, live[1].StartBy.IsZero(), "a launch in any other terminal has none")
+}
+
+func TestASessionIsStartingWithinItsGraceOrUntilJustPastItsScriptsDeadline(t *testing.T) {
+	t.Parallel()
+
+	const grace = time.Minute
+
+	r := record("s1", 12)
+	assert.True(t, r.Starting(launched().Add(grace-time.Second), grace), "within its grace")
+	assert.False(t, r.Starting(launched().Add(grace), grace), "with no script deadline, the grace alone")
+
+	r.StartBy = launched().Add(2 * time.Minute)
+	assert.True(t, r.Starting(launched().Add(grace+time.Second), grace), "past the grace, its script can still start")
+	assert.True(t, r.Starting(r.StartBy, grace), "the script may start at its very deadline")
+	assert.True(t, r.Starting(r.StartBy.Add(sessions.StartMargin-time.Second), grace), "and its agent then show up")
+	assert.False(t, r.Starting(r.StartBy.Add(sessions.StartMargin), grace), "then it never started")
+
+	r.StartBy = launched().Add(time.Second)
+	assert.True(t, r.Starting(launched().Add(grace-time.Second), grace), "an early deadline never cuts the grace short")
+}
+
 func TestApplyStoresWhatChanged(t *testing.T) {
 	t.Parallel()
 

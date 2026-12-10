@@ -1,0 +1,14 @@
+{
+ "argv": [
+  "runpane",
+  "repos",
+  "add",
+  "--path",
+  "/tmp/example/example-repo",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"created\": false,\n  \"repo\": {\n    \"id\": 2,\n    \"name\": \"example-repo\",\n    \"path\": \"/tmp/example/example-repo\",\n    \"active\": false,\n    \"environment\": \"macos\",\n    \"sessionCount\": 0\n  }\n}\n",
+ "stderr": "",
+ "exit": 0
+}

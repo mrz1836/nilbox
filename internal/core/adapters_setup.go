@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
-	"path/filepath"
 
 	"github.com/mrz1836/nilbox/internal/appinfo"
 	"github.com/mrz1836/nilbox/internal/backup"
@@ -31,20 +30,24 @@ type setupDeps struct {
 	locations *localrepos.Reader
 	runs      *scriptrun.Engine
 	backup    *backup.Service
+
+	// apps are the folders apps are installed in, where the terminals are looked for: core's
+	// one list (Options.AppDirs, else terminal.AppDirs).
+	apps []string
 }
 
 // newSetup builds the first-run setup's service over the prefs in pool, which it alone
 // writes the setup.* keys of.
 func newSetup(pool *sql.DB, opts Options, deps setupDeps, logger *slog.Logger) *setup.Service {
-	apps := []string{"/Applications", filepath.Join(opts.Home, "Applications")}
+	apps := deps.apps
 
 	return setup.NewService(setup.Config{
 		Memory:  prefsstore.New(pool, opts.Clock),
 		Account: setupAccount{tokens: deps.tokens, client: deps.client},
 		CLI:     setupCLI{info: deps.info},
-		// iTerm2 and Warp are installed when their bundles are in /Applications or
-		// ~/Applications; Terminal comes with the system. They are listed iTerm2, Warp,
-		// Terminal, the order setup picks the first installed one in.
+		// iTerm2, Warp, and Pane are installed when their bundles are in the folders apps are
+		// installed in; Terminal comes with the system. They are listed iTerm2, Warp,
+		// Terminal, Pane, the order setup picks the first installed one in.
 		Terminals:    func() []terminal.Choice { return deps.registry.Installed(apps...) },
 		Clones:       setupClones{settings: deps.settings, home: opts.Home, reader: deps.locations},
 		Runs:         deps.runs,

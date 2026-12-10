@@ -63,22 +63,29 @@ sessions that ran at its time, launched by then and not ended before, give or ta
 s), keeping a later event over an earlier one, and emits `event.SessionsUpdated` once when any
 changed.
 
-The bound `Focus` (Show in terminal) brings a running session's tab forward, for a session with a
-PID and no background run (`Session.CanFocus`). It reads the tty of the session's process first
-(`TTY`, `ps -o tty=`), which proves the session runs in a terminal, then hands its `Focuser`
-(core's `terminalFocuser` over the terminal registry) the terminal the session's record names,
-that tty, and the PID: `Focus(ctx, terminal, tty, pid)`. The record's terminal is only the
-likeliest: a session the user resumed themselves (below) carries the record of the one it
-resumed, and they may have resumed it in another terminal. So `terminalFocuser` reads, at the
-click, one variable of the PID's environment, `TERM_PROGRAM` (`terminal.TermProgramEnv`, through
-its `env`, `procs.EnvOf` as core wires it), and focuses in the terminal its value names
-(`terminal.FromTermProgram`: `iTerm.app`, `WarpTerminal`, `Apple_Terminal`, matched exactly),
-falling back to the record's when the variable can't be read or names anything else, as tmux's
-own; it keeps and logs nothing of what it read. iTerm2 and Terminal.app find the tab by its tty,
-Warp by the focus link in the PID's environment, `WARP_FOCUS_URL`, the one other variable read
-(see [internal/launcher](launcher.md)), and core words each failure for the window, Warp's
-`ErrNoFocusLink` naming the version that can, so a session launched in Warp and resumed in iTerm2
-is iTerm2's to find, never told to update Warp.
+The bound `Focus` (Show in terminal) brings a session's tab forward, for a session with a PID
+that runs, or one whose tab a terminal that hosts launches keeps (`keptTab`: a `TerminalRef`,
+which only Pane's launches record, and no background run), and never a background run's
+(`Session.CanFocus` is `(Live && PID > 0 || keptTab) && RunID == 0`). For a running session
+whose process is known it reads the tty of that process first (`TTY`, `ps -o tty=`), which
+proves the session runs in a terminal, then hands its `Focuser` (core's `terminalFocuser` over
+the terminal registry) the terminal the session's record names, that tty, the PID, and its ref:
+`Focus(ctx, terminal, tty, pid, ref)`. A kept tab is shown by its ref alone (no tty, PID 0, no
+check of either) when the process can't tell: just launched, before the PID is known, when its
+tty can't be read, and once it has ended, since Pane keeps the tab with the agent's last screen.
+The record's terminal is only the likeliest: a session the user resumed themselves (below)
+carries the record of the one it resumed, and they may have resumed it in another terminal. So
+`terminalFocuser` reads, at the click, the PID's environment (through its `env`, `procs.EnvOf` as
+core wires it): `PANE_PANEL_ID` (`terminal.PanePanelEnv`) set means Pane, whatever else, since a
+Pane started from another terminal hands that one's `TERM_PROGRAM` on; else `TERM_PROGRAM`
+(`terminal.TermProgramEnv`) names the terminal (`terminal.FromTermProgram`: `iTerm.app`,
+`WarpTerminal`, `Apple_Terminal`, matched exactly); else the record's, as for a variable that
+can't be read or names anything else, as tmux's own. With no PID it reads nothing, and it keeps
+and logs nothing of what it read. iTerm2 and Terminal.app find the tab by its tty, Warp by the
+focus link in the PID's environment, `WARP_FOCUS_URL`, and Pane by the pane and tab IDs there or
+else the ref (see [internal/launcher](launcher.md)); core words each failure for the window,
+Warp's `ErrNoFocusLink` naming the version that can, so a session launched in Warp and resumed in
+iTerm2 is iTerm2's to find, never told to update Warp.
 
 `List` names, on each session, the session that has not ended and carries its conversation on
 (`Session.CarriedBy`, the newest such, by `AgentSessionID`; `shown`): one resumed from it, from the
@@ -89,10 +96,35 @@ in its place, once its `CanFocus`. A session read alone (`Running`, `Waiting`) c
 
 The `Watcher` follows a session the user resumed themselves (`claude --resume <id>`, within
 `ReviveWindow` of its end) as a new record resumed from the ended one (`reviveOne`): a copy of it
-under a new ID, with no prompt, no PID, and `RunID` 0, since the user resumed it in a terminal
+under a new ID, with no prompt, no PID, no `TerminalRef`, and `RunID` 0, since the user resumed it in a terminal
 even when the ended one was a background run's, so the Watcher follows it from then on and
 `CanFocus` holds once its PID is known. Its `Terminal` is the ended one's, which Show in terminal
-checks against `TERM_PROGRAM` as above. `Ledger.ResumedBy` (the `GetResumedBy` query) names the
+checks against its process's `PANE_PANEL_ID` and `TERM_PROGRAM` as above.
+
+A record also carries a `TerminalRef` (`agent_sessions.terminal_ref`, migration `0132`): where the
+launch's tab is in a terminal that hosts launches (Pane), `"<pane ID>/<tab ID>"`, written once by the
+launch (`StartedSession.TerminalRef`); `""` for any other terminal, for a tab the host never confirmed,
+for a revived session (it may run in another terminal, so `reviveOne` is no longer a plain copy), and
+for every session recorded before. This package reads only whether it is set (`keptTab`, above) and
+hands it to its `Focuser`: core builds and parses its form (`terminal.PaneRef`, `ParsePaneRef`), and
+the launcher and Open in terminal read it back through `TabRefs`. The bound `Session` does not carry
+it. `Ledger.NewestIn(dir)` (the `NewestSessionIn` query) returns the newest session launched in a
+folder, in any terminal, by which Open in terminal names a pane it makes there as that launch named its
+own. `Ledger.NewestTerminalRef(dir, terminal)` (the `NewestTerminalRef`
+query) returns the newest non-empty ref recorded for a session launched in that terminal in that folder,
+which a launch passes the host as `Known` to find the folder's pane again.
+
+Such a launch's record carries `StartBy` too (`agent_sessions.start_by`, migration `0133`, NULL for
+any other launch and for every session recorded before): the deadline written into its script
+(`StartedSession.StartBy`), up to which the script may still start the agent, since the host types it
+only once the tab is open, maybe long after `LaunchedAt`. Both observers ask `Record.Starting(now,
+Grace)` before taking a session no agent has shown for one that never started: it is still starting
+within the observer's `Grace` of `LaunchedAt` (Claude 90 s, Codex 60 s), or until `StartMargin` (20 s)
+past `StartBy`, whichever ends later. `LaunchedAt` stays the floor that links a session to its agent
+(Codex's thread made no earlier than 5 s before it, Claude's commands stamped after it). A revived
+session has no `StartBy`, and the bound `Session` does not carry it.
+
+`Ledger.ResumedBy` (the `GetResumedBy` query) names the
 newest session that resumed one, by the app's Resume or the Watcher's revival alike, so a [fix
 pass](fixes.md) is followed through it.
 
@@ -104,6 +136,30 @@ that the sessions changed.
 `Forget` deletes an ended session's record on the user's click (the panel's ×), refusing one still
 running (`ErrLive`; failed and unknown count as running) and counting one already gone as done, and
 emits `event.SessionsUpdated`; the prune is otherwise the only thing that deletes a session.
+
+## Sessions that ended together
+
+A terminal that quits, a pane Pane pauses, or a window closed ends every session in it at once,
+and Pane's own resume can't carry one of the app's on, so `Together` (`together.go`, not bound:
+the window reaches it through [internal/endedtogether](endedtogether.md), the menu bar through
+core's `ShellSessions`) names them for one click. `EndedTogether` reads, from the ledger alone,
+the sessions on an item in the user's terminal (no repository's launch's, no background run's)
+that ended within `ReviveWindow` (`Store.EndedItems`, the `EndedItemSessions` query), resumable or
+not, drops those that ended in the second the user dismissed or before, and takes the newest burst
+(`newestBurst`): the first group of two or more, the last to end first, whose ends all lie within
+`BurstGap` (2 minutes) of the group's last one, so no chain grows past it and a session that ended
+alone since hides none. Of the burst it returns, never nil, only those that can still be resumed
+(`Store.ResumableEnded`, the `ResumableEnded` query: the agent named the conversation, the newest
+session of its `dir`, and no session that hasn't ended in that folder or carrying the conversation
+on anywhere, as `CanResume` holds of the window's list), the last to end first. So resuming the
+newest burst leaves none, never an older burst in its place, one left for the user (a hold) keeps
+it shown, and an unnamed session that ended with them counts toward the burst but is never
+offered. It returns `[]` while sessions aren't followed. `Dismiss(endedAt)` takes the burst's
+newest end as the window got it (`Session.EndedAt`, to the second; `ErrInvalidEnd` otherwise),
+keeps it in memory (`dismissed`, which only moves forward), and emits `event.SessionsUpdated` for
+the window and the menu bar; only a newer burst of its own brings the line back. No prefs key holds
+it, so after a restart a dismissed burst may show again until it is a day old. Resuming them is
+the launcher's `ResumeMany` ([internal/launcher](launcher.md)).
 
 ## A repository's sessions
 

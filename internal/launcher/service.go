@@ -61,6 +61,10 @@ type LaunchSettings struct {
 	// Terminal is the ID of the terminal a launch opens in, such as terminal.ITerm2.
 	Terminal terminal.ID
 
+	// RunsTerminal is the terminal followed runs open in when Terminal hosts launches
+	// itself, or nil for automatic, the first other terminal installed (see RunsTerminal).
+	RunsTerminal *terminal.ID
+
 	// CloneRoot is the directory whose children are the user's local clones, as entered,
 	// e.g. "~/projects". New clones go in it.
 	CloneRoot string
@@ -87,6 +91,10 @@ type LaunchSettings struct {
 	// FixTellAuthor has a fix pass tell its pull request's author on GitHub when its launch
 	// names no choice (LaunchRequest.TellAuthor).
 	FixTellAuthor bool
+
+	// PaneShowsItem has a launch in a terminal that hosts launches show the item's
+	// github.com page beside the agent, once, when the host makes its pane.
+	PaneShowsItem bool
 }
 
 // SettingsReader reads the launch settings as they are now, so every launch sees the
@@ -158,6 +166,10 @@ type Config struct {
 	// Registry holds the terminal drivers for this OS.
 	Registry terminal.Registry
 
+	// AppDirs are the folders apps are installed in (terminal.AppDirs), which say which
+	// terminals are installed, and so where followed runs open (RunsTerminal).
+	AppDirs []string
+
 	// Paths is where launch scripts and prompt files are written.
 	Paths appdata.Paths
 
@@ -178,6 +190,10 @@ type Config struct {
 	// and finds the session Resume reopens. Without it, nothing is followed and Resume
 	// fails with ErrNoLedger.
 	Ledger SessionLedger
+
+	// Refs finds where the newest tab of a folder is in a terminal that hosts launches, so a
+	// launch there finds the folder's pane again. Optional: without it, none is found.
+	Refs TabRefs
 
 	// NewID mints each session's own ID. It defaults to a random UUID.
 	NewID func() string
@@ -428,12 +444,14 @@ type Service struct {
 	gh        execpath.Runner
 	finder    execpath.Finder
 	registry  terminal.Registry
+	appDirs   []string
 	paths     appdata.Paths
 	home      string
 	clock     clock.Clock
 	worktrees WorktreeMaker
 	sessions  SessionRecorder
 	ledger    SessionLedger
+	refs      TabRefs
 	newID     func() string
 	trust     map[agent.ID]Truster
 	files     FileChecker
@@ -453,6 +471,9 @@ type Service struct {
 
 	// cloneMu runs one Clone or CloneRepo at a time.
 	cloneMu sync.Mutex
+
+	// opening holds the launches whose sessions aren't recorded yet, by folder.
+	opening opening
 }
 
 // NewService returns a launch Service over cfg.
@@ -475,12 +496,14 @@ func NewService(cfg Config) *Service {
 		gh:        cfg.GH,
 		finder:    cfg.Finder,
 		registry:  cfg.Registry,
+		appDirs:   cfg.AppDirs,
 		paths:     cfg.Paths,
 		home:      cfg.Home,
 		clock:     clock.Or(cfg.Clock),
 		worktrees: cfg.Worktrees,
 		sessions:  cfg.Sessions,
 		ledger:    cfg.Ledger,
+		refs:      cfg.Refs,
 		newID:     cfg.NewID,
 		trust:     cfg.Trust,
 		files:     cfg.Files,
@@ -605,7 +628,7 @@ func (s *Service) Preview(ctx context.Context, req LaunchRequest) (Preview, erro
 // lookup. The script only changes into the directory and runs the agent; it never checks
 // out, stashes, fetches, switches branches, or creates worktrees.
 func (s *Service) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, error) {
-	ref := sessionRef{id: s.newID()}
+	ref := sessionRef{id: s.newID(), quiet: req.Routine != nil}
 
 	p, err := s.plan(ctx, req, planLaunch, ref)
 	if err != nil {
@@ -621,8 +644,9 @@ func (s *Service) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, 
 	}
 
 	res, err := s.start(ctx, p, ref, "")
-	if err == nil {
-		s.recordPass(ctx, p, ref, s.clock.Now())
+	if err == nil && res.Hold == nil {
+		// Recorded as start records the session, whatever becomes of the caller's context.
+		s.recordPass(context.WithoutCancel(ctx), p, ref, s.clock.Now())
 	}
 
 	return res, err
@@ -683,6 +707,14 @@ type planned struct {
 	// running holds a launch back for the sessions running where it would start, or is
 	// nil. A plan held back for them is not finished: it has no file check or prompt.
 	running *Hold
+
+	// alongside is the running-session hold the user confirmed launching beside, as its key,
+	// or "": start checks the folder again against it (claimFolder).
+	alongside string
+
+	// showItem is set for a launch whose item's page is shown beside the agent in a terminal
+	// that hosts launches (LaunchSettings.PaneShowsItem).
+	showItem bool
 
 	// task is a repository's launch's task, the base of its worktree's name, as
 	// deps-20261121 or, for a fix of a security alert, sec-net-20261121, and "" for an
@@ -846,6 +878,8 @@ func (s *Service) plan(ctx context.Context, req LaunchRequest, mode planMode, re
 
 	// A launch held back for a running session asks GitHub nothing: confirmed, it plans
 	// again and checks the files then. A preview is never held.
+	p.alongside = alongside
+
 	if p.running = s.runningHold(ctx, p, alongside, mode != planPreview); p.running != nil {
 		return p, nil
 	}
@@ -885,7 +919,7 @@ func tellAuthor(req LaunchRequest, setting, outside bool) bool {
 // needs only its directory and binary filled in. The worktree is only planned here; Launch
 // makes it once the launch is not held back.
 func (s *Service) place(ctx context.Context, w world, row launchItemRow, res Resolution, req Request) (planned, error) {
-	p := planned{row: row, res: res}
+	p := planned{row: row, res: res, showItem: w.settings.PaneShowsItem}
 
 	var err error
 
@@ -935,7 +969,7 @@ func (s *Service) placeIn(ctx context.Context, p planned, req Request) (planned,
 		return planned{}, fmt.Errorf("plan the launch: %w", err)
 	}
 
-	return p, nil
+	return p.forHost(), nil
 }
 
 // ensureWorktree finds or makes the item's worktree the planned launch starts in, and

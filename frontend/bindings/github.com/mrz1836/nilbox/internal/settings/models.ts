@@ -449,15 +449,34 @@ export interface Settings {
     "worktreeReviewCleanup": boolean;
 
     /**
-     * Terminal is TerminalITerm2, TerminalWarp, or TerminalApp.
+     * Terminal is TerminalITerm2, TerminalWarp, TerminalApp, or TerminalPane.
      */
     "terminal": terminal$0.ID;
+
+    /**
+     * RunsTerminal is the terminal followed runs open in when the launch terminal hosts
+     * launches itself, or nil for automatic: the first other terminal installed. It is never
+     * one that hosts launches.
+     */
+    "runsTerminal": terminal$0.ID | null;
 
     /**
      * FollowSessions follows each agent session a launch starts from its item: what it
      * is doing, and what it last said. Sessions are recorded either way.
      */
     "followSessions": boolean;
+
+    /**
+     * PaneAddsClones lets a launch in Pane save a clone Pane doesn't have yet. Off, a launch
+     * on such a clone fails, saying to add it in Pane.
+     */
+    "paneAddsClones": boolean;
+
+    /**
+     * PaneShowsItem opens a pull request's or issue's github.com page as a browser tab in
+     * its pane in Pane, once, when the pane is made.
+     */
+    "paneShowsItem": boolean;
 
     /**
      * CodexEffort passes Codex the effort level a launch resolves to, and CodexFast

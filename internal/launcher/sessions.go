@@ -8,12 +8,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/fence"
 	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/paths"
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/textutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
@@ -76,8 +80,10 @@ type StartedSession struct {
 	Prompt     string
 	PromptHead string
 
-	// Terminal is the terminal the session opened in.
-	Terminal string
+	// Terminal is the terminal the session opened in, and TerminalRef where its tab is
+	// there, in the form of a terminal that hosts launches, or "" for any other.
+	Terminal    string
+	TerminalRef string
 
 	// ItemID is the item's local ID; Owner, Name, Kind, Number, Title, and URL are the
 	// item. A repository's launch's session has no item: ItemID 0, Kind "", and Number 0,
@@ -107,6 +113,11 @@ type StartedSession struct {
 
 	// LaunchedAt is when the terminal was asked to start the session.
 	LaunchedAt time.Time
+
+	// StartBy is the last moment the launch's script may still start the agent, for a
+	// terminal that hosts launches and types the script only once its tab is open
+	// (LaunchFiles.StartBy), or zero for any other.
+	StartBy time.Time
 }
 
 // ResumableSession is what Resume needs of a session the ledger recorded.
@@ -259,6 +270,10 @@ type sessionRef struct {
 	resume   string
 	fence    *Fence
 	takeOver bool
+
+	// quiet marks a launch that never brings a terminal that hosts launches forward: an
+	// Autopilot routine's, and each of a ResumeMany's but its last.
+	quiet bool
 }
 
 // Resume reopens an ended session in the terminal chosen in settings: the agent picks
@@ -273,37 +288,46 @@ type sessionRef struct {
 // agent never named, ErrNoItem for one a repository's launch started, and ErrNoFence for a
 // run's whose fence is no longer kept.
 func (s *Service) Resume(ctx context.Context, req ResumeRequest) (LaunchResult, error) {
+	res, _, err := s.resume(ctx, req, false)
+
+	return res, err
+}
+
+// resume is Resume, quiet for one that leaves a terminal that hosts launches where it is, as
+// each of a ResumeMany's but its last does, with what the terminal reported of the tab it
+// opened.
+func (s *Service) resume(ctx context.Context, req ResumeRequest, quiet bool) (LaunchResult, terminal.Opened, error) {
 	prev, fenced, err := s.resumeOf(ctx, req)
 	if err != nil {
-		return LaunchResult{}, err
+		return LaunchResult{}, terminal.Opened{}, err
 	}
 
 	launch := LaunchRequest{
 		ItemID: prev.ItemID, Agent: prev.Agent, Profile: prev.Profile, Worktree: new(prev.Worktree != ""),
 		Alongside: req.Alongside,
 	}
-	ref := sessionRef{id: s.newID(), resume: prev.AgentSessionID, fence: fenced, takeOver: prev.RunID != 0}
+	ref := sessionRef{id: s.newID(), resume: prev.AgentSessionID, fence: fenced, takeOver: prev.RunID != 0, quiet: quiet}
 
 	p, err := s.plan(ctx, launch, planResume, ref)
 	if errors.Is(err, item.ErrNotFound) {
-		return LaunchResult{}, uierr.New("This item is no longer in your inbox, so its session can't be resumed "+
-			"from here. Copy the session's ID to resume it yourself.", err)
+		return LaunchResult{}, terminal.Opened{}, uierr.New("This item is no longer in your inbox, so its session "+
+			"can't be resumed from here. Copy the session's ID to resume it yourself.", err)
 	}
 
 	if err != nil {
-		return LaunchResult{}, err
+		return LaunchResult{}, terminal.Opened{}, err
 	}
 
 	if p.worktree != nil && p.worktree.Action != WorktreeResume || !paths.Same(p.plan.Dir, prev.Dir) {
-		return LaunchResult{}, uierr.New(fmt.Sprintf("The session's folder, %s, is gone, so it can't be resumed.",
-			paths.Tilde(prev.Dir, s.home)), ErrSessionMoved)
+		return LaunchResult{}, terminal.Opened{}, uierr.New(fmt.Sprintf("The session's folder, %s, is gone, so it "+
+			"can't be resumed.", paths.Tilde(prev.Dir, s.home)), ErrSessionMoved)
 	}
 
 	if hold := s.heldBack(p, req.Confirmed, nil); hold != nil {
-		return LaunchResult{Hold: hold}, nil
+		return LaunchResult{Hold: hold}, terminal.Opened{}, nil
 	}
 
-	return s.start(ctx, p, ref, prev.ID)
+	return s.startOpened(ctx, p, ref, prev.ID)
 }
 
 // resumeOf reads the session req resumes, checks it can be, and works out the fence it
@@ -320,6 +344,12 @@ func (s *Service) resumeOf(ctx context.Context, req ResumeRequest) (ResumableSes
 
 	if err = resumable(prev); err != nil {
 		return ResumableSession{}, nil, err
+	}
+
+	// A resume of the conversation that is still opening isn't recorded yet, so the ledger
+	// can't say it is carried on.
+	if s.opening.resumes(prev.AgentSessionID) {
+		return ResumableSession{}, nil, errConversationCarried()
 	}
 
 	// A repository's launch's session has no item to plan its resumption on.
@@ -432,20 +462,79 @@ func fenceAccess(prev ResumableSession, access ResumeAccess) (bool, error) {
 
 // runningHold holds a planned launch back while a session runs in the folder it would
 // start in, the item's worktree or its clone, whichever item that session was started
-// on, unless alongside confirms exactly those sessions; and always while one of the app's
-// own runs works there, which the ledger leaves out while sessions aren't followed. Only a
-// launch or a resume is held back, which holds reports; a preview never is. A ledger that
-// cannot be read holds nothing back for its sessions, with a warning: following sessions
-// never stops a launch.
+// on, or another launch is opening there (claimFolder), unless alongside confirms exactly
+// those sessions; and always while one of the app's own runs works there, which the ledger
+// leaves out while sessions aren't followed. Only a launch or a resume is held back, which
+// holds reports; a preview never is. A ledger that cannot be read holds nothing back for its
+// sessions, with a warning: following sessions never stops a launch.
 func (s *Service) runningHold(ctx context.Context, p planned, alongside string, holds bool) *Hold {
 	if !holds {
 		return nil
 	}
 
+	s.opening.mu.Lock()
+	defer s.opening.mu.Unlock()
+
+	return holdRunning(s.runningIn(ctx, p.plan.Dir), p.worktreeName(), alongside)
+}
+
+// openingPhrase is what a launch still opening is doing, after its agent's name, as a
+// session's state says it.
+const openingPhrase = "is starting"
+
+// opening holds the launches between the last check of what runs in their folder and the
+// record of their own session, by resolved folder (claimFolder). A session is recorded only
+// once its terminal has it, so until then only this says it is there.
+type opening struct {
+	mu       sync.Mutex
+	launches map[string][]openingLaunch
+}
+
+// openingLaunch is a launch still opening: its session as a hold shows it, and the agent's
+// conversation it resumes, or "".
+type openingLaunch struct {
+	session      RunningSession
+	conversation string
+}
+
+// resumesLocked reports whether a launch still opening resumes the agent's conversation; the
+// caller holds mu. It is false for "".
+func (o *opening) resumesLocked(conversation string) bool {
+	if conversation == "" {
+		return false
+	}
+
+	for _, launches := range o.launches {
+		if slices.ContainsFunc(launches, func(l openingLaunch) bool { return l.conversation == conversation }) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// resumes reports whether a launch still opening resumes the agent's conversation.
+func (o *opening) resumes(conversation string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.resumesLocked(conversation)
+}
+
+// errConversationCarried refuses a resume of a conversation another session carries on, a
+// recorded one or a launch still opening.
+func errConversationCarried() error {
+	return uierr.New("This conversation is already running in another session. Use Show in terminal on that "+
+		"session to go to it.", ErrSessionRunning)
+}
+
+// runningIn returns what runs in dir: the ledger's sessions, the app's own runs, and the
+// launches still opening there, each once. The caller holds s.opening.mu.
+func (s *Service) runningIn(ctx context.Context, dir string) []RunningSession {
 	var running []RunningSession
 
 	if s.ledger != nil {
-		got, err := s.ledger.Running(ctx, p.plan.Dir)
+		got, err := s.ledger.Running(ctx, dir)
 		if err != nil {
 			s.logger.WarnContext(ctx, "could not read the sessions running in the folder", "error", err)
 		}
@@ -454,10 +543,64 @@ func (s *Service) runningHold(ctx context.Context, p planned, alongside string, 
 	}
 
 	if s.runs != nil {
-		running = joinRunning(running, s.runs.RunsIn(ctx, p.plan.Dir))
+		running = joinRunning(running, s.runs.RunsIn(ctx, dir))
 	}
 
-	return holdRunning(running, p.worktreeName(), alongside)
+	for _, l := range s.opening.launches[paths.Resolved(dir)] {
+		if !slices.ContainsFunc(running, func(r RunningSession) bool { return r.SessionID == l.session.SessionID }) {
+			running = append(running, l.session)
+		}
+	}
+
+	return running
+}
+
+// claimFolder checks the launch's folder again just before its terminal opens the session,
+// for what the plan's check couldn't see: a session or a run that started there since, or
+// another launch opening there whose session isn't recorded yet. It holds the launch back for
+// them as runningHold does, unless the plan's alongside confirms exactly them, and refuses a
+// resume of a conversation another launch still opening resumes (errConversationCarried),
+// whatever was confirmed. Otherwise it marks the folder as opening this launch, which every
+// later check counts as running, until release, which the caller defers past the record of
+// its session. The check and the mark are one step, so of two launches on one folder only
+// one opens unconfirmed, whatever the terminal, and a conversation opens once.
+func (s *Service) claimFolder(ctx context.Context, p planned, ref sessionRef) (release func(), hold *Hold, err error) {
+	key := paths.Resolved(p.plan.Dir)
+
+	s.opening.mu.Lock()
+	defer s.opening.mu.Unlock()
+
+	if s.opening.resumesLocked(ref.resume) {
+		return nil, nil, errConversationCarried()
+	}
+
+	if hold = holdRunning(s.runningIn(ctx, p.plan.Dir), p.worktreeName(), p.alongside); hold != nil {
+		return nil, hold, nil
+	}
+
+	if s.opening.launches == nil {
+		s.opening.launches = map[string][]openingLaunch{}
+	}
+
+	s.opening.launches[key] = append(s.opening.launches[key], openingLaunch{conversation: ref.resume, session: RunningSession{
+		SessionID: ref.id, Agent: p.res.Agent.ID, Doing: openingPhrase, Since: clock.Format(s.clock.Now()),
+		Dir: paths.Tilde(p.plan.Dir, s.home), Worktree: p.worktreeName(),
+		Repo: repo.Name{Owner: p.row.Owner, Repo: p.row.Name}.String(), Number: p.row.Number,
+	}})
+
+	return func() {
+		s.opening.mu.Lock()
+		defer s.opening.mu.Unlock()
+
+		left := slices.DeleteFunc(s.opening.launches[key], func(l openingLaunch) bool { return l.session.SessionID == ref.id })
+		if len(left) == 0 {
+			delete(s.opening.launches, key)
+
+			return
+		}
+
+		s.opening.launches[key] = left
+	}, nil, nil
 }
 
 // joinRunning returns the sessions of ledger with those of runs it doesn't hold, each
@@ -514,8 +657,7 @@ func resumable(prev ResumableSession) error {
 	case prev.Live:
 		return uierr.New("This session is still running. Use Show in terminal to go to it.", ErrSessionRunning)
 	case prev.Carried:
-		return uierr.New("This conversation is already running in another session. Use Show in terminal on that "+
-			"session to go to it.", ErrSessionRunning)
+		return errConversationCarried()
 	case prev.AgentSessionID == "":
 		return uierr.New("The agent never reported this session's conversation, so there is nothing to resume.",
 			ErrNotLinked)
@@ -526,13 +668,33 @@ func resumable(prev ResumableSession) error {
 
 // start trusts the session's folder, writes its files, opens them in the terminal, and
 // records the session: the worktree's latest session and the ledger's new one, which
-// resumedFrom names the session it resumes, or is "". A background run taken over under
-// its fence trusts nothing for an agent whose run read no trust (agent.Headless.ReadsTrust):
-// the agent asks the user, who answers now, rather than load a branch's own config unasked.
+// resumedFrom names the session it resumes, or is "". It claims the folder first
+// (claimFolder), and comes back held, having started nothing, for a session or a launch
+// there the plan couldn't see; the claim lasts until the session is recorded. A background
+// run taken over under its fence trusts nothing for an agent whose run read no trust
+// (agent.Headless.ReadsTrust): the agent asks the user, who answers now, rather than load a
+// branch's own config unasked.
 func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedFrom string) (LaunchResult, error) {
+	res, _, err := s.startOpened(ctx, p, ref, resumedFrom)
+
+	return res, err
+}
+
+// startOpened is start, with what the terminal reported of the tab it opened (its Ref, for a
+// host's), as ResumeMany brings the last one it opened forward.
+func (s *Service) startOpened(
+	ctx context.Context, p planned, ref sessionRef, resumedFrom string,
+) (LaunchResult, terminal.Opened, error) {
+	release, hold, err := s.claimFolder(ctx, p, ref)
+	if err != nil || hold != nil {
+		return LaunchResult{Hold: hold}, terminal.Opened{}, err
+	}
+
+	defer release()
+
 	if ref.fence == nil || p.res.Agent.Background.ReadsTrust {
-		if err := s.trustDir(ctx, p); err != nil {
-			return LaunchResult{}, err
+		if err = s.trustDir(ctx, p); err != nil {
+			return LaunchResult{}, terminal.Opened{}, err
 		}
 	}
 
@@ -540,15 +702,21 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 
 	files, err := WriteLaunchFiles(s.paths, p.plan, p.prompt, now, s.logger)
 	if err != nil {
-		return LaunchResult{}, err
+		return LaunchResult{}, terminal.Opened{}, err
 	}
 
-	if err = p.driver.Open(ctx, files.Script); err != nil {
-		return LaunchResult{}, err
+	opened, err := s.open(ctx, p, files.Script, ref)
+	if err != nil {
+		return LaunchResult{}, terminal.Opened{}, err
 	}
+
+	// The terminal has the session now, or, a tab its host didn't confirm, may still start
+	// it, so it is recorded whatever becomes of the caller's context: a launch stopped while
+	// the host was opening its tab is followed all the same.
+	ctx = context.WithoutCancel(ctx)
 
 	s.recordSession(ctx, p)
-	s.recordStarted(ctx, p, ref, resumedFrom, now)
+	s.recordStarted(ctx, p, ref, resumedFrom, now, files.StartBy, opened)
 
 	res := LaunchResult{
 		ScriptPath: files.Script,
@@ -567,13 +735,18 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 		res.WorktreeAction, res.Notice = p.worktree.Action, p.worktree.Notice
 	}
 
-	return res, nil
+	res.Notice = joinNotices(res.Notice, opened.Notice)
+
+	return res, opened, nil
 }
 
-// recordStarted records the session in the ledger, so the app follows it. The session has
-// started by then, and a missing record only means its card does not follow it, so a
-// failure is logged rather than returned.
-func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, resumedFrom string, at time.Time) {
+// recordStarted records the session in the ledger, so the app follows it: launched at at,
+// and, for a host's script, startable until startBy. The session has started by then, and a
+// missing record only means its card does not follow it, so a failure is logged rather than
+// returned.
+func (s *Service) recordStarted(
+	ctx context.Context, p planned, ref sessionRef, resumedFrom string, at, startBy time.Time, opened terminal.Opened,
+) {
 	if s.ledger == nil {
 		return
 	}
@@ -587,6 +760,7 @@ func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, 
 		Prompt:      p.res.Prompt.Nickname,
 		PromptHead:  textutil.Clip(p.prompt, promptHeadRunes),
 		Terminal:    string(p.driver.ID()),
+		TerminalRef: opened.Ref,
 		ItemID:      p.row.ID,
 		Owner:       p.row.Owner,
 		Name:        p.row.Name,
@@ -599,11 +773,14 @@ func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, 
 		Worktree:    p.worktreeName(),
 		Permission:  p.plan.Permission,
 		LaunchedAt:  at,
+		StartBy:     startBy,
 	}
 
 	if p.worktree != nil {
 		started.WorktreeAction, started.Notice = p.worktree.Action, p.worktree.Notice
 	}
+
+	started.Notice = joinNotices(started.Notice, opened.Notice)
 
 	switch {
 	case ref.resume != "":

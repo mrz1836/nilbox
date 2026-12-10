@@ -594,7 +594,7 @@ type TerminalOpener interface {
 // terminal: where to look, and what each terminal finds a tab by.
 type TerminalTab struct {
 	// Terminal is the settings ID of the terminal app the run opened in (Record.Terminal),
-	// or "" for a run recorded before runs recorded it, which the terminal chosen now
+	// or "" for a run recorded before runs recorded it, which the runs terminal now
 	// stands in for.
 	Terminal string
 

@@ -1,0 +1,13 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "list",
+  "--repo",
+  "nosuchrepo",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"ERR_RUNPANE_REPO_NOT_FOUND\",\n    \"message\": \"No Pane repo found named \\\"nosuchrepo\\\". Nothing was changed.\",\n    \"next\": \"Pick a saved repo from `runpane repos list`, or add one with `runpane repos add --path <absolute path> --yes`.\"\n  }\n}\n",
+ "stderr": "No Pane repo found named \"nosuchrepo\". Nothing was changed.\nNext: Pick a saved repo from `runpane repos list`, or add one with `runpane repos add --path <absolute path> --yes`.\n",
+ "exit": 1
+}

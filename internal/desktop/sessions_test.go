@@ -16,11 +16,14 @@ import (
 	"github.com/mrz1836/nilbox/internal/sessions"
 )
 
-// fakeSessions lists waiting sessions and records what it was asked to focus.
+// fakeSessions lists waiting sessions and those that ended together, and records what it
+// was asked to focus. It resumes nothing: the shell has no way to.
 type fakeSessions struct {
 	mu       sync.Mutex
 	waiting  []sessions.Session
+	ended    []sessions.Session
 	err      error
+	endedErr error
 	focusErr error
 	focused  []string
 }
@@ -30,6 +33,13 @@ func (f *fakeSessions) Waiting(context.Context) ([]sessions.Session, error) {
 	defer f.mu.Unlock()
 
 	return f.waiting, f.err
+}
+
+func (f *fakeSessions) EndedTogether(context.Context) ([]sessions.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.ended, f.endedErr
 }
 
 func (f *fakeSessions) Focus(_ context.Context, id string) error {
@@ -46,6 +56,13 @@ func (f *fakeSessions) set(waiting ...sessions.Session) {
 	defer f.mu.Unlock()
 
 	f.waiting = waiting
+}
+
+func (f *fakeSessions) setEnded(ended ...sessions.Session) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.ended = ended
 }
 
 func (f *fakeSessions) asked() []string {

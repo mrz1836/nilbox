@@ -101,7 +101,9 @@ func TestOnlyTheAgentsHomesSpellTheirFlags(t *testing.T) {
 
 	// The test support (testutil, and the routines' simulator, which only tests import)
 	// and the build targets are no launch.
-	exempt := append(agentFlagHomes(), "internal/testutil/", "internal/autopilot/sim/", "magefiles/")
+	// internal/pane's one file that declares runpane's own --agent flag is exempt too.
+	exempt := append(agentFlagHomes(), "internal/testutil/", "internal/autopilot/sim/", "magefiles/",
+		"internal/pane/agentflag.go")
 	for rel := range agentNameExceptions() {
 		exempt = append(exempt, rel)
 	}
