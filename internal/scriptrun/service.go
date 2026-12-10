@@ -2,6 +2,7 @@ package scriptrun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -19,12 +20,20 @@ import (
 // again, Show in terminal, and the quit guard's answer. The window binds it; it starts
 // nothing new itself but Run again.
 type Service struct {
-	e *Engine
+	e      *Engine
+	window bool
 }
 
-// NewService returns the window's face of e.
+// NewService returns the run service for Go callers, which receive every read error.
 func NewService(e *Engine) *Service {
 	return &Service{e: e}
+}
+
+// NewWindowService returns the service bound to the window. Once the window cancels a
+// read, Wails has already rejected its promise and discards a late result. Returning
+// the cancellation as an error would make Wails log it and raise a second rejection.
+func NewWindowService(e *Engine) *Service {
+	return &Service{e: e, window: true}
 }
 
 // Filter picks the runs Runs lists.
@@ -119,7 +128,7 @@ type Run struct {
 func (s *Service) Runs(ctx context.Context, filter Filter) ([]Run, error) {
 	recs, err := s.e.store.list(ctx)
 	if err != nil {
-		return nil, err
+		return failedRead(ctx, s, err, []Run{})
 	}
 
 	out := make([]Run, 0, len(recs))
@@ -137,7 +146,7 @@ func (s *Service) Runs(ctx context.Context, filter Filter) ([]Run, error) {
 func (s *Service) Run(ctx context.Context, id int64) (Run, error) {
 	rec, err := s.e.store.get(ctx, id)
 	if err != nil {
-		return Run{}, err
+		return failedRead(ctx, s, err, Run{Argv: []string{}, Result: Result{Warnings: []string{}, Unrecognized: []string{}}})
 	}
 
 	return s.view(rec), nil
@@ -149,7 +158,7 @@ func (s *Service) Run(ctx context.Context, id int64) (Run, error) {
 func (s *Service) Output(ctx context.Context, id, offset, limit int64) (Chunk, error) {
 	rec, err := s.e.store.get(ctx, id)
 	if err != nil {
-		return Chunk{}, err
+		return failedRead(ctx, s, err, Chunk{})
 	}
 
 	return readChunk(s.e.files.log(id), offset, limit, !rec.Status.Live())
@@ -320,6 +329,18 @@ func (s *Service) KeepRunning(_ context.Context) {
 	if s.e.kept != nil {
 		s.e.kept()
 	}
+}
+
+// failedRead returns the empty wire value when the window canceled its read. Every
+// other failure keeps its error and the zero value expected by Go callers.
+func failedRead[T any](ctx context.Context, s *Service, err error, empty T) (T, error) {
+	if s.window && errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+		return empty, nil
+	}
+
+	var zero T
+
+	return zero, err
 }
 
 // view returns rec as the window shows it.

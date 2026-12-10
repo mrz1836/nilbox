@@ -1129,7 +1129,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Integrations:          tools,
 		ToolFinder:            toolFinder,
 		Runs:                  runs,
-		ScriptRuns:            scriptRuns,
+		ScriptRuns:            scriptrun.NewWindowService(runs),
 		Release:               releases,
 		ReleaseRefresher:      releaseRefresher,
 		ReleaseFollower:       releaseFollower,
