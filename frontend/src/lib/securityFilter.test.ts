@@ -555,7 +555,7 @@ describe('filterRepos', () => {
 
     expect(api.units.map((u) => u.label)).toEqual(['lodash', 'go/sql-injection'])
     expect(lodash?.counts).toEqual({ critical: 0, high: 1, medium: 0, low: 0 })
-    expect(lodash === undefined ? '' : unitWords(lodash).detail).toBe('clears 1 advisory (1 high) · 4 more not in view')
+    expect(lodash === undefined ? '' : unitWords(lodash).detail).toBe('clears 1 alert (1 high) · 4 more not in view')
     expect(api.counts).toEqual({ critical: 0, high: 3, medium: 0, low: 0 })
     expect(api.alerts).toBe(3)
     expect(api.severity).toBe('high')

@@ -405,7 +405,7 @@ describe('RepoCardView', () => {
     expect(cardOf().querySelectorAll('[data-unit-link]')).toHaveLength(3)
   })
 
-  it('lists a fix’s alerts from its ▾ as it opens, each opening its own page, and offers none for a fix of one', async () => {
+  it('unfolds each fix’s alerts under its line from an always-shown toggle, reading them once, each opening its page', async () => {
     showCard(
       securityRepoCard({}, [
         securityUnit(),
@@ -418,49 +418,60 @@ describe('RepoCardView', () => {
     )
     await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
 
-    expect(within(cardOf()).queryByRole('button', { name: /^go\/sql-injection’s/ })).not.toBeInTheDocument()
-
-    // It shows while its line is lit, and stays while its menu is open.
-    const more = within(cardOf()).getByRole('button', { name: 'lodash’s 2 alerts on GitHub' })
-    expect(more).toHaveAttribute('title', 'Open one of its 2 alerts on GitHub')
-    expect(more).toHaveClass('opacity-0', 'group-hover/unit:opacity-100', 'aria-expanded:opacity-100')
-    expect(more.closest('[data-unit]')).toHaveClass('group/unit')
+    // Every fix with alerts has its toggle, shown without the pointer on it, a fix of one too.
+    const toggle = within(cardOf()).getByRole('button', { name: 'lodash’s 2 alerts' })
+    expect(toggle).toHaveTextContent(/^2 alerts$/)
+    expect(toggle).toHaveClass('text-xs', 'text-info')
+    expect(toggle).not.toHaveClass('opacity-0')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(cardOf()).getByRole('button', { name: 'go/sql-injection’s 1 alert' })).toBeInTheDocument()
     expect(platform.securityUnitAlerts).not.toHaveBeenCalled()
 
-    await userEvent.click(more)
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(platform.securityUnitAlerts).toHaveBeenCalledExactlyOnceWith(
       'acme-org/example-api',
       'open',
       'dependabot:npm:lodash:web/package.json',
     )
 
-    const menu = within(await screen.findByRole('menu', { name: '2 alerts on GitHub' }))
-    const first = await menu.findByRole('menuitem', { name: /^#1 · GHSA-fixa-0001-0001,\s?high$/ })
-    expect(first).toHaveAttribute('title', 'Prototype pollution')
-    expect(menu.getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
-      '#1 · GHSA-fixa-0001-0001, high',
-      '#2 · GHSA-fixa-0002-0001, high',
-    ])
-    // Over the cards after it while open, as an inbox card's chips are.
-    const units = cardOf().querySelector('[data-units]') as HTMLElement
-    expect(units).toHaveClass('relative', 'z-10', 'has-[[aria-expanded=true]]:z-30')
-    expect(units.matches(':has([aria-expanded="true"])')).toBe(true)
+    const shown = must(document.getElementById(must(toggle.getAttribute('aria-controls'))))
+    expect(shown).toHaveClass('col-span-full')
+    expect(shown.closest('[data-unit]')).toHaveAttribute('data-unit', 'dependabot:npm:lodash:web/package.json')
 
-    await userEvent.click(menu.getByRole('menuitem', { name: /^#2 · GHSA-fixa-0002-0001,\s?high$/ }))
+    const alerts = within(await within(shown).findByRole('list', { name: 'lodash’s alerts' }))
+    const items = alerts.getAllByRole('button')
+    expect(items.map((b) => b.textContent)).toEqual([
+      'HighPrototype pollution#1 · GHSA-fixa-0001-0001 · web/package.json',
+      'HighPrototype pollution#2 · GHSA-fixa-0002-0001 · web/package.json',
+    ])
+    // The menu's raise over the cards after it is gone with the menu.
+    expect(cardOf().querySelector('[data-units]')).not.toHaveClass('has-[[aria-expanded=true]]:z-30')
+
+    await userEvent.click(must(items[1]))
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://github.com/acme-org/example-api/security/dependabot/2',
     )
+
+    // Folded and unfolded again, it shows what it read, and reads nothing more.
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(cardOf()).queryByRole('list', { name: 'lodash’s alerts' })).not.toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(within(cardOf()).getByRole('list', { name: 'lodash’s alerts' })).toBeInTheDocument()
+    expect(platform.securityUnitAlerts).toHaveBeenCalledOnce()
   })
 
-  it('names a code scanning alert in a fix’s ▾ by its place, and reads it in the list the card is in', async () => {
+  it('names a code scanning alert in a fix’s list by its tool’s words and its place, and reads it in the list the card is in', async () => {
     vi.mocked(platform.securityUnitAlerts).mockResolvedValueOnce([
       fixAlert(101, 'high', {
         ghsa: '',
         summary: '',
         message: 'Found by go/sql-injection',
+        manifestPath: '',
         location: { path: 'internal/store/query.go', startLine: 88, endLine: 88, commit: '' },
       }),
-      fixAlert(102, 'medium', { ghsa: '', summary: '', location: null }),
+      fixAlert(102, 'medium', { ghsa: '', summary: '', manifestPath: '', location: null, url: '' }),
     ])
     showCard(
       securityRepoCard({ edge: 'none', snoozedUntil: '2026-06-18T09:00:00Z' }, [
@@ -470,20 +481,24 @@ describe('RepoCardView', () => {
       'snoozed',
     )
     await userEvent.click(within(cardOf()).getByRole('button', { name: 'acme-org/example-api' }))
-    await userEvent.click(within(cardOf()).getByRole('button', { name: 'go/sql-injection’s 2 alerts on GitHub' }))
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'go/sql-injection’s 2 alerts' }))
 
     expect(platform.securityUnitAlerts).toHaveBeenCalledExactlyOnceWith(
       'acme-org/example-api',
       'snoozed',
       'code-scanning:CodeQL:go/sql-injection',
     )
-    const place = await screen.findByRole('menuitem', { name: /^#101 · internal\/store\/query\.go:88,\s?high$/ })
-    expect(place).toHaveAttribute('title', 'Found by go/sql-injection')
-    expect(screen.getByRole('menuitem', { name: /^#102,\s?medium$/ })).not.toHaveAttribute('title')
+    const alerts = within(await screen.findByRole('list', { name: 'go/sql-injection’s alerts' }))
+    const [place, bare] = alerts.getAllByRole('button')
+
+    expect(place).toHaveTextContent('HighFound by go/sql-injection#101 · internal/store/query.go:88')
+    expect(bare).toHaveTextContent(/^Medium#102$/)
+    // One with no page on GitHub opens nothing.
+    expect(bare).toBeDisabled()
   })
 
-  it('says why a fix’s ▾ couldn’t read its alerts, offering the worst its name opens, or that none is left', async () => {
-    // fail fails the read, which waits until then, so the menu shows it reading first.
+  it('says why a fix’s list couldn’t read its alerts, offering the worst its name opens, or that none is left', async () => {
+    // fail fails the read, which waits until then, so the list shows it reading first.
     let fail!: () => void
     vi.mocked(platform.securityUnitAlerts).mockReturnValueOnce(
       new Promise((_, reject) => {
@@ -496,21 +511,29 @@ describe('RepoCardView', () => {
       securityRepoCard({}, [securityUnit({ url: 'https://github.com/acme-org/example-api/security/dependabot/1' })]),
     )
     await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
-    const more = within(cardOf()).getByRole('button', { name: 'lodash’s 2 alerts on GitHub' })
+    const toggle = within(cardOf()).getByRole('button', { name: 'lodash’s 2 alerts' })
 
-    await userEvent.click(more)
-    expect(screen.getByRole('menuitem', { name: 'Reading its alerts…' })).toBeDisabled()
+    await userEvent.click(toggle)
+    expect(within(cardOf()).getByRole('status')).toHaveTextContent('Reading its alerts…')
 
     fail()
-    expect(await screen.findByRole('menuitem', { name: 'Couldn’t read its alerts' })).toBeDisabled()
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Open the worst on GitHub' }))
+    const failed = await within(cardOf()).findByRole('alert')
+    expect(failed).toHaveTextContent('Couldn’t read its alerts')
+    expect(failed).toHaveAttribute('title', 'The database is busy.')
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Open the worst on GitHub' }))
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://github.com/acme-org/example-api/security/dependabot/1',
     )
 
+    // A read that failed is read again as the list unfolds again.
     vi.mocked(platform.securityUnitAlerts).mockResolvedValueOnce([])
-    await userEvent.click(more)
-    expect(await screen.findByRole('menuitem', { name: 'None left in this list' })).toBeDisabled()
+    await userEvent.click(toggle)
+    await userEvent.click(toggle)
+    expect(await within(cardOf()).findByText('None left in this list')).toHaveAttribute(
+      'title',
+      'GitHub closed them, or they were set aside',
+    )
+    expect(platform.securityUnitAlerts).toHaveBeenCalledTimes(2)
   })
 
   it('offers no fix until the tab hands one', () => {
@@ -739,15 +762,15 @@ describe('RepoCardView, unfolded', () => {
     const line = (key: string) => must(cardOf().querySelector<HTMLElement>(`[data-unit="${key}"]`))
 
     expect(line('dependabot:npm:lodash:web/package.json')).toHaveTextContent(
-      'lodash → 4.17.21 · clears 6 advisories (2 high, 4 medium)To do',
+      'lodash → 4.17.21 · clears 6 alerts (2 high, 4 medium)6 alertsTo do',
     )
     expect(line('dependabot:npm:semver:web/package.json')).toHaveTextContent('PR #88 open')
     // A batch's claim reads Fixing, named by its batch, with no session at work there.
     expect(line('dependabot:npm:ws:web/package.json')).toHaveTextContent(
-      'ws → 4.17.21 · clears 2 advisories (2 high) · In its batch’s session · batch fix-security-example-apiFixing',
+      'ws → 4.17.21 · clears 2 alerts (2 high) · In its batch’s session · batch fix-security-example-api2 alertsFixing',
     )
     expect(line('dependabot:npm:left-pad:tools/package.json')).toHaveTextContent(
-      'left-pad No fix released yet · clears 2 advisories (2 high)dev',
+      'left-pad No fix released yet · clears 2 alerts (2 high)dev2 alerts',
     )
     expect(line('code-scanning:CodeQL:go/sql-injection')).toHaveTextContent(
       'go/sql-injection · 14 places in 6 files · Database query built from user-controlled sources',
@@ -879,7 +902,7 @@ describe('RepoCardView, following a batch', () => {
     await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show all 8' }))
 
     const lodash = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:lodash:web/package.json"]'))
-    expect(lodash).toHaveTextContent(`· batch ${task}Done in session`)
+    expect(lodash).toHaveTextContent(`· batch ${task}2 alertsDone in session`)
     const ws = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:ws:web/package.json"]'))
     expect(ws).toHaveTextContent('Fixing')
   })
@@ -1025,10 +1048,10 @@ describe('RepoCardView, following a batch', () => {
     const given = must(cardOf().querySelector<HTMLElement>('[data-given-back]'))
     expect([...given.querySelectorAll('[data-unit]')].map((u) => u.textContent)).toEqual([
       expect.stringContaining(
-        'golang.org/x/crypto → 4.17.21 · clears 2 advisories (2 high) · “needs go 1.23; the module is on 1.21”To do',
+        'golang.org/x/crypto → 4.17.21 · clears 2 alerts (2 high) · “needs go 1.23; the module is on 1.21”2 alertsTo do',
       ),
       expect.stringContaining(
-        'tar → 4.17.21 · clears 2 advisories (2 high) · “generated code; fix the generator”To do',
+        'tar → 4.17.21 · clears 2 alerts (2 high) · “generated code; fix the generator”2 alertsTo do',
       ),
     ])
     expect(within(cardOf()).getByRole('button', { name: 'Open #215 on GitHub' })).toHaveClass('text-accent')

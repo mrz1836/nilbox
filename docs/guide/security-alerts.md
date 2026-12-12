@@ -135,21 +135,22 @@ fixes, the strip, the Fix dialog, following a fix, and select mode, then a sampl
 with its parts numbered, as the inbox's How to read a card numbers its own, the legend of each,
 and the key to its colors and marks.
 
-Under the header, [the strip](#where-you-stand) says where the open alerts stand. The list under
-it is framed as an inbox list: at its left the view, **Repositories** or **Fixes**
-([below](#repositories-and-fixes)); its tabs, **Open**, **Snoozed** (a clock), and
-**Dismissed**, each counting its cards in the view shown (*3 of 8* while the filter narrows
-them); and, at the right, **Select** while it shows Open by repository ([select
-mode](security-by-repository.md#select-mode)), then the order: **Level**, **Recent**, **A–Z**
-(**Repo** by fix), or **Org** ([Sorting](#sorting)).
+Under the header, [the strip](#where-you-stand) says where the open alerts stand. The list under it
+is framed as an inbox list: at its left the view, **Repositories** or **Fixes**
+([below](#repositories-and-fixes)); its tabs, **Open**, **Snoozed** (a clock), and **Dismissed**,
+each counting its cards in the view shown (*3 of 8* while the filter narrows them), its tooltip
+naming what it counts (*1 repository · 6 alerts*, or *3 cards by fix*); and, at the right,
+**Select** while it shows Open by repository ([select mode](security-by-repository.md#select-mode)),
+then the order: **Level**, **Recent**, **A–Z** (**Repo** by fix), or **Org** ([Sorting](#sorting)).
 
-The tab's **badge** counts its open cards, the number the **Open** list shows, so a tab with
-cards in it always says so: *4 open cards*. A snoozed or dismissed card isn't counted. An amber
-dot on the badge marks the cards that still ask something of you, its tooltip *4 open cards · 1
-needs you*: a card stops asking once everything on it is being handled, and a low-severity
-alert or one on a development dependency never asks. The badge adds nothing to the menu bar
-icon's number, which stays the inbox's, and no alert keeps you from [inbox nil](inbox-nil.md):
-alerts matter, but many aren't for today.
+The tab's **badge** counts the repositories with open alerts, not the alerts: the cards the **Open**
+list shows by repository, so a tab with cards in it always says so: *4 repositories with open
+alerts*. A snoozed or dismissed card isn't counted. An amber dot on the badge marks the cards that
+still ask something of you, its tooltip *4 repositories with open alerts · 1 needs you*: a card
+stops asking once everything on it is being handled, and a low-severity alert or one on a
+development dependency never asks. The badge adds nothing to the menu bar icon's number, which stays
+the inbox's, and no alert keeps you from [inbox nil](inbox-nil.md): alerts matter, but many aren't
+for today.
 
 An empty list says so as an inbox list's empty tab does: **Nothing open.**, with what the sweeps
 can read and what you set aside (*1 snoozed, 10 dismissed on this Mac.*), or, while some

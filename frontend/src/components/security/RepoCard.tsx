@@ -1,10 +1,10 @@
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
 import { agentName } from '../../lib/launch'
 import type { Edge } from '../../lib/nextStep'
-import { asks, type SecurityTab } from '../../lib/security'
+import { asks, severityLabels, type SecurityTab } from '../../lib/security'
 import { followOf, nextWords, ticksOf, ticksWords, type Follow, type Tick } from '../../lib/securityFollow'
 import {
   groupCount,
@@ -53,6 +53,7 @@ import {
   BoxIcon,
   BugIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ClockIcon,
   ExternalIcon,
   FolderIcon,
@@ -514,7 +515,7 @@ function unitLinkWords(unit: ShownUnit): string {
     : `Open the worst of its ${formatCount(unit.alertCount)} alerts on GitHub`
 }
 
-// alertWhat is what tells one of a fix's alerts apart from the others in the menu of them: a
+// alertWhat is what tells one of a fix's alerts apart from the others in the list of them: a
 // Dependabot alert's advisory, a code scanning alert's place (its file and line), else
 // nothing.
 function alertWhat(alert: SecurityUnitAlert): string {
@@ -531,98 +532,169 @@ function alertWhat(alert: SecurityUnitAlert): string {
   return at.startLine > 0 ? `${at.path}:${String(at.startLine)}` : at.path
 }
 
-// UnitAlertsRead is what the menu of a fix's alerts read as it last opened: its alerts, or
-// why it couldn't; null before it first opens.
-type UnitAlertsRead = { ok: true; alerts: SecurityUnitAlert[] } | { ok: false; error: string } | null
+// alertMeta is the quieter line under one of a fix's alerts in the list of them: its
+// number, what tells it apart (alertWhat), and its manifest, as "#3 · GHSA-… ·
+// web/package-lock.json".
+function alertMeta(alert: SecurityUnitAlert): string {
+  return [`#${String(alert.number)}`, alertWhat(alert), alert.manifestPath].filter((p) => p !== '').join(' · ')
+}
 
-// unitAlertItems are the items of the menu of a fix's alerts, from what it read: each alert,
-// worst first as its name opens the first, its severity's dot, its number and what tells it
-// apart (alertWhat), and its severity, each opening its own page on GitHub, its advisory's
-// summary or the tool's words its tooltip; while it first reads, a line that says so; and
-// when it couldn't, why, then the worst alert its name opens.
-function unitAlertItems(read: UnitAlertsRead, url: string): MenuItem[] {
+// UnitAlertsRead is what the list of a fix's alerts read: its alerts, as of the alert count
+// the line had then (of), or why it couldn't; null before it first opens.
+type UnitAlertsRead = { ok: true; alerts: SecurityUnitAlert[]; of: number } | { ok: false; error: string } | null
+
+// UnitAlertsList is the list of a fix's alerts its line shows while unfolded, from what it
+// read: each alert, worst first as its name opens the first, with its severity's dot and
+// word, its advisory's summary or the tool's words, and, quieter, its number, what tells it
+// apart, and its manifest (alertMeta), each opening its own page on GitHub; while it first
+// reads, a line that says so; when it couldn't, why, and the worst alert its name opens; and
+// when none is left, that.
+function UnitAlertsList({ read, name, url }: { read: UnitAlertsRead; name: string; url: string }) {
   if (read === null) {
-    return [{ label: 'Reading its alerts…', icon: <Spinner className={menuIconClass} />, disabled: true }]
+    return (
+      <p role="status" className="flex items-center gap-1.5 px-1.5 py-1 text-xs text-muted">
+        <Spinner className="size-3.5" />
+        Reading its alerts…
+      </p>
+    )
   }
 
   if (!read.ok) {
-    return [
-      { label: 'Couldn’t read its alerts', title: read.error, disabled: true },
-      {
-        label: 'Open the worst on GitHub',
-        icon: <ExternalIcon className={menuIconClass} />,
-        divided: true,
-        onSelect: () => {
-          openExternal(url)
-        },
-      },
-    ]
+    return (
+      <p className="flex flex-wrap items-center gap-x-2 px-1.5 py-1 text-xs">
+        <span role="alert" title={read.error} className="text-danger">
+          Couldn’t read its alerts
+        </span>
+        {url !== '' && (
+          <button
+            type="button"
+            onClick={() => {
+              openExternal(url)
+            }}
+            className="inline-flex items-center gap-0.75 rounded-sm text-info hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            Open the worst on GitHub
+            <ExternalIcon className="size-2.75 shrink-0" />
+          </button>
+        )}
+      </p>
+    )
   }
 
   if (read.alerts.length === 0) {
-    return [{ label: 'None left in this list', title: 'GitHub closed them, or they were set aside', disabled: true }]
+    return (
+      <p title="GitHub closed them, or they were set aside" className="px-1.5 py-1 text-xs text-muted">
+        None left in this list
+      </p>
+    )
   }
 
-  return read.alerts.map((a) => {
-    const what = alertWhat(a)
+  return (
+    <ul aria-label={`${name}’s alerts`} className="flex flex-col">
+      {read.alerts.map((a) => {
+        const said = [a.summary, a.message].find((w) => w !== '') ?? ''
 
-    return {
-      label: what === '' ? `#${String(a.number)}` : `#${String(a.number)} · ${what}`,
-      icon: (
-        <span aria-hidden="true" className="grid size-3.5 shrink-0 place-items-center">
-          <span className={`size-2 rounded-full ${severityFills[a.severity]}`} />
-        </span>
-      ),
-      hint: a.severity,
-      title: [a.summary, a.message].find((w) => w !== ''),
-      disabled: a.url === '',
-      onSelect: () => {
-        openExternal(a.url)
-      },
-    }
-  })
+        return (
+          <li key={a.key}>
+            <button
+              type="button"
+              data-alert={a.number}
+              disabled={a.url === ''}
+              title={a.url === '' ? undefined : 'Open it on GitHub'}
+              onClick={() => {
+                openExternal(a.url)
+              }}
+              className="flex w-full items-start gap-2 rounded-sm px-1.5 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent enabled:cursor-pointer enabled:hover:bg-raised"
+            >
+              <span className="mt-px flex w-16 shrink-0 items-center gap-1.5 text-xs font-medium text-text">
+                <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${severityFills[a.severity]}`} />
+                {severityLabels[a.severity]}
+              </span>
+              <span className="min-w-0 flex-1">
+                {said !== '' && <span className="block truncate text-xs text-text">{said}</span>}
+                <span className="block truncate text-caption text-muted tabular-nums">{alertMeta(a)}</span>
+              </span>
+              {a.url !== '' && <ExternalIcon className="mt-0.5 size-3 shrink-0 text-muted" />}
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
 }
 
-// UnitAlerts is the ▾ after the words of a fix of more than one alert, which its line shows
-// while it is lit (the pointer on it, or keyboard focus in it) and while open: the menu of
-// its alerts on GitHub, "6 alerts on GitHub" (unitAlertItems), the deeper way to the one
-// its name doesn't open. They are read as it opens (UnitAlerts: a local read of the list
-// the card is in, since the card only counts them), what it read before showing meanwhile.
-function UnitAlerts({ unit, name, repo, tab }: { unit: ShownUnit; name: string; repo: string; tab: SecurityTab }) {
+// useUnitAlerts reads a fix's alerts for its list (a local read of the list the card is in,
+// since the card only counts them, which asks GitHub nothing) as the list first unfolds, and
+// again on a later unfold only when the last read failed or the fix's alert count has
+// changed since.
+function useUnitAlerts(unit: ShownUnit, repo: string, tab: SecurityTab) {
   const [read, setRead] = useState<UnitAlertsRead>(null)
-  const count = read?.ok === true && read.alerts.length > 0 ? read.alerts.length : unit.alertCount
-  const many = `${formatCount(count)} alerts`
+  const [reading, setReading] = useState(false)
+
+  const load = () => {
+    if (reading || (read?.ok === true && read.of === unit.alertCount)) {
+      return
+    }
+
+    const of = unit.alertCount
+
+    setReading(true)
+    void attempt(securityUnitAlerts(repo, tab, unit.key)).then((got) => {
+      setReading(false)
+      setRead(got.ok ? { ok: true, alerts: got.data, of } : { ok: false, error: got.error })
+    })
+  }
+
+  // A read under way shows as reading, not what the last, failed, read said.
+  return { read: reading && read?.ok !== true ? null : read, load }
+}
+
+// UnitAlertsToggle is the "2 alerts ▸" after the words of a fix with alerts, outside their
+// clip, always shown: it unfolds the list of them under its line (UnitAlertsList) and folds
+// it away again.
+function UnitAlertsToggle({
+  count,
+  name,
+  open,
+  controls,
+  onToggle,
+}: {
+  count: number
+  name: string
+  open: boolean
+  controls: string
+  onToggle: () => void
+}) {
+  const Chevron = open ? ChevronDownIcon : ChevronRightIcon
+  const many = counted(count, 'alert', 'alerts')
 
   return (
-    <MenuButton
-      label={`${name}’s ${many} on GitHub`}
-      menuLabel={`${many} on GitHub`}
-      title={`Open one of its ${many} on GitHub`}
-      heading={`${many} on GitHub`}
-      align="left"
-      onOpen={() => {
-        void attempt(securityUnitAlerts(repo, tab, unit.key)).then((got) => {
-          setRead(got.ok ? { ok: true, alerts: got.data } : { ok: false, error: got.error })
-        })
-      }}
-      items={() => unitAlertItems(read, unit.url)}
-      boxClassName="flex shrink-0"
-      className="inline-flex size-4.5 items-center justify-center rounded-sm text-muted opacity-0 transition-opacity group-focus-within/unit:opacity-100 group-hover/unit:opacity-100 hover:bg-raised hover:text-text focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-raised aria-expanded:text-text aria-expanded:opacity-100"
+    <button
+      type="button"
+      data-unit-alerts
+      aria-label={`${name}’s ${many}`}
+      aria-expanded={open}
+      aria-controls={controls}
+      title={open ? 'Hide its alerts' : 'Show its alerts, each with its advisory'}
+      onClick={onToggle}
+      className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-xs whitespace-nowrap text-info hover:underline focus-visible:outline-2 focus-visible:outline-accent"
     >
-      <ChevronDownIcon className="size-3" />
-    </MenuButton>
+      {many}
+      <Chevron className="size-2.75 shrink-0" />
+    </button>
   )
 }
 
 // UnitLine is one fix of an unfolded card, a line: what it changes and what it clears
 // (unitWords), its name opening its alert on GitHub, the worst of them (unitLinkWords), and,
-// for a fix of more than one, the ▾ of each of them (UnitAlerts, read in the list tab from
-// the repository repo); who is fixing it, the agent's reason for one its batch gave back
-// (unitReason), a development dependency's dev tag, its state (StateTag: To do, Fixing, Done
-// in session, PR #88 open), on how many other repositories the same fix is needed (Also in
-// 3, which shows its card by fix), or, for a leaked secret, Fix alone…, which opens its own
-// Fix dialog; and how old its oldest alert is. A fix someone is on reads quieter. In select
-// mode its box leads it (onSelect), off for a fix a batch can't take, saying why.
+// for a fix with alerts, "2 alerts ▸", which unfolds the list of each of them under the line
+// (UnitAlertsList, read in the list tab from the repository repo); who is fixing it, the
+// agent's reason for one its batch gave back (unitReason), a development dependency's dev
+// tag, its state (StateTag: To do, Fixing, Done in session, PR #88 open), on how many other
+// repositories the same fix is needed (Also in 3, which shows its card by fix), or, for a
+// leaked secret, Fix alone…, which opens its own Fix dialog; and how old its oldest alert
+// is. A fix someone is on reads quieter. In select mode its box leads it (onSelect), off for
+// a fix a batch can't take, saying why.
 function UnitLine({
   unit,
   repo,
@@ -641,6 +713,9 @@ function UnitLine({
   onSelect: ((on: boolean) => void) | undefined
 }) {
   const words = unitWords(unit)
+  const listId = useId()
+  const [open, setOpen] = useState(false)
+  const alerts = useUnitAlerts(unit, repo, tab)
   const fixing = unitFixing(unit)
   const reason = unitReason(unit)
   const said = [words.name, words.to, words.detail, fixing, reason].filter((p) => p !== '').join(' ')
@@ -675,8 +750,8 @@ function UnitLine({
           className="checkbox hidden selecting:block"
         />
       )}
-      {/* Its words truncate, and its ▾ follows them, outside their clip and their fade, so
-          its menu draws whole and opaque. */}
+      {/* Its words truncate, and its alerts' toggle follows them, outside their clip and
+          their fade, so it always shows whole. */}
       <span className="flex min-w-0 items-center gap-1">
         <span title={said} className={`min-w-0 truncate ${asks(unit.state) ? '' : 'opacity-75'}`}>
           {unit.url === '' ? (
@@ -720,7 +795,21 @@ function UnitLine({
             </span>
           )}
         </span>
-        {unit.alertCount > 1 && <UnitAlerts unit={unit} name={words.name} repo={repo} tab={tab} />}
+        {unit.alertCount > 0 && (
+          <UnitAlertsToggle
+            count={unit.alertCount}
+            name={words.name}
+            open={open}
+            controls={listId}
+            onToggle={() => {
+              if (!open) {
+                alerts.load()
+              }
+
+              setOpen(!open)
+            }}
+          />
+        )}
       </span>
       <StateTag state={unit.state} label={unitStateLabel(unit)} />
       {onFixAlone !== undefined ? (
@@ -753,6 +842,11 @@ function UnitLine({
       <span className="text-right text-xs text-muted tabular-nums">
         {unit.oldestAt !== '' && <RelativeTime iso={unit.oldestAt} show={formatAge} />}
       </span>
+      {open && (
+        <div id={listId} data-unit-alert-list className="col-span-full mt-0.5 mb-1 ml-1 border-l border-border pl-2">
+          <UnitAlertsList read={alerts.read} name={words.name} url={unit.url} />
+        </div>
+      )}
     </li>
   )
 }
@@ -789,11 +883,8 @@ function RepoUnits({
   const repo = `${card.owner}/${card.name}`
 
   return (
-    // Over the cards after it while a fix's menu is open, as an inbox card's chips are.
-    <div
-      data-units
-      className="relative z-10 col-[3/-1] row-start-2 mt-1.5 flex flex-col has-[[aria-expanded=true]]:z-30"
-    >
+    // Over the card's stretched toggle, so its lines take their own clicks.
+    <div data-units className="relative z-10 col-[3/-1] row-start-2 mt-1.5 flex flex-col">
       {groups.map((g) => {
         const heading = groupHeading(g)
         const shown = all ? g.units : g.units.slice(0, unitsShown)

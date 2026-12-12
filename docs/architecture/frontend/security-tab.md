@@ -15,16 +15,17 @@ type), and nothing is read.
 `lib/useSecurity.ts`' `useSecurity`, which App holds, reads the view (`Cards`) and the sweep's
 status (`Status`) while the tab is on, and again on every `security:updated`, after a sweep, a
 re-read, a triage, or the switch; it reads the view again, never the status, on `inbox:updated`,
-`sessions:updated`, and `autopilot:updated`, which decide what is happening about each alert, as
-the menu bar's Security group does (a local read, no request); `setView` takes the view a triage
-or a change of order answered with, so the tab shows it at once. Its `view.badge` is the tab's
-badge in `AppHeader` (the Security tab, after Autopilot, marked Beta), the open cards as the
-Open list counts them, and its `view.asking` marks the badge with the amber dot the Worktrees
-tab's uses while some of them ask something of the user (`badgeTitle`: *4 open cards · 1 needs
-you*), so a tab of development-only or low cards still counts them, unmarked. `useSecurityChips` reads `Related` while on, and
-again on `security:updated` and `inbox:updated`, as a map of the chips by item. App keeps the
-tab's list (`securityTab`: Open, Snoozed, or Dismissed), so the toolbar's field counts what it
-shows, and its query (`Nav.queries.security`, "Filter alerts").
+`sessions:updated`, and `autopilot:updated`, which decide what is happening about each alert, as the
+menu bar's Security group does (a local read, no request); `setView` takes the view a triage or a
+change of order answered with, so the tab shows it at once. Its `view.badge` is the tab's badge in
+`AppHeader` (the Security tab, after Autopilot, marked Beta), the repositories with open alerts
+(Go's `repoBadge`, the Open list's repository cards), never the alerts, and its `view.asking` marks
+the badge with the amber dot the Worktrees tab's uses while some of them ask something of the user
+(`badgeTitle`: *4 repositories with open alerts · 1 needs you*), so a tab of development-only or low
+cards still counts them, unmarked. `useSecurityChips` reads `Related` while on, and again on
+`security:updated` and `inbox:updated`, as a map of the chips by item. App keeps the tab's list
+(`securityTab`: Open, Snoozed, or Dismissed), so the toolbar's field counts what it shows, and its
+query (`Nav.queries.security`, "Filter alerts").
 
 Go keeps the tab's lens (`security.view.lens`: by repository, its default, or by fix), and a
 view holds only its lens's cards ([the lens](../secalerts/lenses.md)); the window reads the view
@@ -192,27 +193,31 @@ in one session… and its ▾ (Critical & high, Dependabot only, and Code scanni
 counted as the repository's Fix dialog ticks, `scopeUnits`, and Choose…), which open that dialog
 (`onFixRepo`, [`RepoFixDialog`](security-tab-fix.md#a-repositorys-fix-dialog)).
 
-Show, or the name, unfolds its fixes (`RepoUnits`) in the groups Go made and ordered
-(`groupsOf`), each under a heading in the prompt library's style (small capitals over a line in
-the border color, a step brighter than the lines' details) that counts its fixes and alerts; a
-group's first three, "and 6 more fixes here", then Show all. A fix's line (`unitWords`), its
-name a button that opens its page on GitHub (`UnitSummary.url`: its alert, the worst of its
-alerts, or the advisory of one the clones alone raise, `unitLinkWords` saying which), text where
-it has none, and, after its words on a fix of more than one alert, a ▾ that shows while the line
-is lit and opens the menu of its alerts on GitHub ("6 alerts on GitHub", `UnitAlerts`): each its
-severity's dot, its number and what tells it apart (`alertWhat`: a Dependabot alert's advisory, a
-code scanning alert's file and line), and its severity, worst first, each opening its own page.
-They are read as the menu opens (`MenuButton`'s `onOpen`, `securityUnitAlerts`, Go's
-`UnitAlerts`, a local read of the list the card is in), what it read before showing meanwhile,
-"Reading its alerts…" the first time, and why it couldn't, with the worst alert to open, when it
-can't; the list raises itself over the cards after it while the menu is open. A fix's words: a
-package's bump and what it clears ("lodash → 4.17.21 · clears 6 advisories (2 high, 4
-medium)", "No fix released yet", a dev tag), a rule's places, a secret's place and, in Open,
-**Fix alone…**, which opens its own Fix dialog (`onFixSecret`); its state
-(`unitStateLabel`), a Fixing one saying whose (`unitFixing`: "In its batch’s session · batch
-<task>", `claimedBy`); **Also in N** where other repositories need the same fix, which shows its
-card by fix (`UnitSummary.card`) as a card asked for elsewhere is, the fix lens kept first and
-the card marked; and its oldest alert's age.
+Show, or the name, unfolds its fixes (`RepoUnits`) in the groups Go made and ordered (`groupsOf`),
+each under a heading in the prompt library's style (small capitals over a line in the border color,
+a step brighter than the lines' details) that counts its fixes and alerts; a group's first three,
+"and 6 more fixes here", then Show all. A fix's line (`unitWords`), its name a button that opens its
+page on GitHub (`UnitSummary.url`: its alert, the worst of its alerts, or the advisory of one the
+clones alone raise, `unitLinkWords` saying which), text where it has none, and, after its words on
+every fix with alerts, outside their clip, an always-shown disclosure, "6 alerts ▸"
+(`UnitAlertsToggle`, styled as Also in is, with `aria-expanded` and `aria-controls`), which unfolds
+a full-width row inside the line (`col-span-full`, `UnitAlertsList`) listing its alerts, worst
+first: each its severity's dot and word, its advisory's summary or the tool's message, and, quieter,
+its number, what tells it apart (`alertWhat`: a Dependabot alert's advisory, a code scanning alert's
+file and line), and its manifest (`alertMeta`), each opening its own page. They are read as the list
+first unfolds (`useUnitAlerts`, `securityUnitAlerts`, Go's `UnitAlerts`, a local read of the list
+the card is in), and again on a later unfold only after a failed read or once the fix's alert count
+changed, "Reading its alerts…" meanwhile, why it couldn't, with the worst alert to open, when it
+can't, and "None left in this list" when none is. The unfolded state is each line's own. A fix's
+words: a package's bump and the alerts it clears, counted as the strip counts them, one per manifest
+an advisory is in ("lodash → 4.17.21 · clears 6 alerts (2 high, 4 medium)", so two fixes' "3 alerts"
+add up to the strip's 6, where the Fixes view's "npm · 3 advisories · 6 alerts" counts the
+advisories apart), "No fix released yet", a dev tag), a rule's places, a secret's place and, in
+Open, **Fix alone…**, which opens its own Fix dialog (`onFixSecret`); its state (`unitStateLabel`),
+a Fixing one saying whose (`unitFixing`: "In its batch’s session · batch <task>", `claimedBy`);
+**Also in N** where other repositories need the same fix, which shows its card by fix
+(`UnitSummary.card`) as a card asked for elsewhere is, the fix lens kept first and the card marked;
+and its oldest alert's age.
 
 [Following a batch](security-following.md): a card and a row while a batch fixes them.
 

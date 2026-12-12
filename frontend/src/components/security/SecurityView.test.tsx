@@ -262,6 +262,9 @@ describe('SecurityView', () => {
     expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1')
     expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveTextContent('1')
     expect(screen.getByRole('tab', { name: /Snoozed/ }).querySelector('svg')).not.toBeNull()
+    // Each tab's tooltip names what its count counts: cards by fix here.
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveAttribute('title', '1 card by fix')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('title', 'Snoozed · 1 card by fix')
     expect(screen.getByRole('radiogroup', { name: 'Sort alerts by' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Level' })).toBeChecked()
     expect(cardNamed('golang.org/x/net')).toBeInTheDocument()
@@ -1745,7 +1748,7 @@ describe('SecurityView, by repository or by fix', () => {
     expect(cardNamed('acme-org/example-api')).toBeInTheDocument()
   })
 
-  it('counts each list’s repositories, and says what is set aside, in the repository lens', () => {
+  it('counts each list’s repositories, naming them and their alerts, and says what is set aside, in the repository lens', () => {
     const snoozed = securityRepoCard({ name: 'example-docs', edge: 'none', snoozedUntil: '2026-06-18T12:00:00Z' })
     const view = securityRepoView([web(), securityRepoCard()], {
       shown: {
@@ -1758,6 +1761,10 @@ describe('SecurityView, by repository or by fix', () => {
 
     expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('2')
     expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveTextContent('1')
+    // Each tab's tooltip names its unit: repositories, and the alerts they hold (web's one
+    // and lodash's two).
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveAttribute('title', '2 repositories · 3 alerts')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('title', 'Snoozed · 1 repository · 2 alerts')
   })
 
   it('narrows the repositories by the filter, each to the fixes and alerts it keeps, counting them', async () => {
@@ -1776,7 +1783,7 @@ describe('SecurityView, by repository or by fix', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Show' }))
 
     expect(card.querySelector('[data-unit="dependabot:npm:lodash:web/package.json"]')).toHaveTextContent(
-      'clears 3 advisories (3 medium) · 1 more not in view',
+      'clears 3 alerts (3 medium) · 1 more not in view',
     )
     expect(card.querySelector('[data-unit="dependabot:npm:qs:web/package.json"]')).toBeNull()
     expect(document.querySelector('[data-filter-hides]')).toHaveTextContent(
