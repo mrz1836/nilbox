@@ -299,11 +299,17 @@ repository could set a base branch (`workOnIssueBodyV1`, and `beforeBaseBranch`,
 fragments that now name `.DefaultBranch` back to the words they replaced). The Fix started reply
 has one (`replyFixStartedBodyV1`), from when its comment went out once the agent started fixing
 and said the fixes were listed in the description; it goes out as the review starts now. Review &
-fix has three: `fixPRBodyV1` left an issue for the author unrated and recommended no review,
-`fixPRBodyV2` left a description that needed changes to the author, and `fixPRBodyV3` never looked
+fix has four: `fixPRBodyV1` left an issue for the author unrated and recommended no review,
+`fixPRBodyV2` left a description that needed changes to the author, `fixPRBodyV3` never looked
 for conflicts with the base branch, which the text now lists first and resolves by merging the base
 in, never by a rebase, so its one push stays a plain one (`fixPRIntroV1` and `fixPRStepsV1` are the
-earlier texts' steps without them). Its first names are in `EarlierNames`.
+earlier texts' steps without them), and `fixPRBodyV4` never looked at the pull request's checks on
+GitHub, so a check only CI runs went unseen. The text now reads them with `gh pr checks` while it
+reviews, waits for any still running before its list, lists each that fails, waits after its push
+for the checks the push started (on its own commit, by `headRefOid`), fixes one its changes broke in
+a commit of its own pushed the same way, and never recommends an approval while a required check
+fails or still runs (`fixPRIntroV2` and `fixPRStepsV2` are V4's steps, without them). Its first
+names are in `EarlierNames`.
 `upToDate` gives a copy still holding one this build's text, leaving its title, nickname, and
 settings as the user made them; `Seed` does it to the stored copies, and an import to a file's.
 

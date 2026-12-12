@@ -44,40 +44,71 @@ const (
 // end, so the app can follow the pass from the agent's own files and count what was fixed
 // (see the fixlist package). Conflicts with the base branch are an issue too, the first it
 // fixes, by merging the base in: a merge adds a commit and rewrites none, so the push stays
-// a plain one. What it can't fix it leaves for the author, rated blocking or minor against
-// the threshold the text sets out, and it ends recommending the review those ratings call
-// for, which the app recommends from them too (fixlist.List.Verdict). The description is no
-// issue for the list: what it gets wrong or misses the agent writes under
-// fixlist.AmendMarker, which the app adds to its section under the author's own text. The
-// agent posts nothing on GitHub: telling the author is the app's, and only when the user
-// asks.
+// a plain one. So is each of the pull request's GitHub checks that fails, which the agent
+// waits for before it shows its list, and once it pushes it waits for the checks its push
+// started, fixing in a commit of its own, pushed the same way, one its changes broke. What
+// it can't fix it leaves for the author, rated blocking or minor against the threshold the
+// text sets out, and it ends recommending the review those ratings call for, never an
+// approval while a required check fails or still runs, which the app recommends from them
+// too (fixlist.List.Verdict). The description is no issue for the list: what it gets wrong
+// or misses the agent writes under fixlist.AmendMarker, which the app adds to its section
+// under the author's own text. The agent posts nothing on GitHub: telling the author is the
+// app's, and only when the user asks.
 //
 // The markers and the task list's lines are text, never a command in backticks, so no
 // command the agent is given holds anything but plain words. The base branch is named in
 // words alone, since the agent reads it from GitHub and no value the app has fills it in.
-const fixPRBody = fixPRIntro + fixPRNothing + fixPRSteps + fixPREnd + fixPRRules
+const fixPRBody = fixPRIntro + fixPRNothing + fixPRSteps + fixPREndCI + fixPRRules
 
 // The Fix starter's shared parts: fixPRIntro is what to read, where to work, the review (1),
-// with the check for conflicts (fixPRConflicts), and the list's first showing (2), which
-// fixPRNothing ends; fixPRSteps are its fixes (3), the conflicts' first (fixPRMerge), and
-// checks (4), which fixPRBotNote ends; fixPREnd is its last message (5); and fixPRRules end
-// the text.
+// with the check for conflicts (fixPRConflicts) and the pull request's checks
+// (fixPRChecks), and the list's first showing (2), which fixPRNothing ends; fixPRSteps are
+// its fixes (3), the conflicts' first (fixPRMerge), and checks (4), which fixPRBotNote and
+// the wait for the push's checks (fixPRWatch) end; fixPREndCI is its last message (5); and
+// fixPRRules end the text.
 const (
-	fixPRIntro = fixPRRead + fixPRConflicts + fixPRShow
+	fixPRIntro = fixPRRead + fixPRConflicts + fixPRChecks + fixPRShow
 
 	fixPRConflicts = ` Check too whether it merges cleanly: ` +
 		"`gh pr view {{.Number}} --repo {{.Repo}} --json mergeable,baseRefName`" +
 		` says CONFLICTING when it has conflicts with its base branch, and UNKNOWN while GitHub works that out, so ask again in a moment. Conflicts with the base branch are an issue for the list, the first.`
 
+	// fixPRChecks has the agent read the pull request's checks on GitHub while it reviews,
+	// since CI may run a check the repository's guides never ask for locally, and wait for
+	// those still running, so the list it shows holds every check that fails.
+	fixPRChecks = ` Then look at its checks on GitHub: ` +
+		"`gh pr checks {{.Number}} --repo {{.Repo}}`" + ` lists each and its state, and while any is still running, wait for them all to finish with ` +
+		"`gh pr checks {{.Number}} --repo {{.Repo}} --watch`" + ` before you show the list. Read each failed run's log with ` +
+		"`gh run view <run-id> --repo {{.Repo}} --log-failed`" + `, the run's ID being the number after /runs/ in the check's link. Each check that fails is an issue for the list: say which check fails and why, and whether this pull request's changes or its base branch cause it.`
+
 	fixPRNothing = `If nothing needs fixing, the message is that first line, then "Nothing to fix.", with what the description needs below it, as step 5 says: change nothing, push nothing, and stop.
 `
 
-	fixPRSteps = "\n3. " + fixPRMerge + fixPRFixes
+	fixPRSteps = "\n3. " + fixPRMerge + fixPRFix + fixPRRun + fixPRWatch + "\n"
+
+	// fixPRWatch ends step 4: once the agent pushed, it waits for the checks its push
+	// started, on its own commit rather than the head GitHub showed before the push.
+	fixPRWatch = ` If you pushed, wait for the checks your push started: once ` +
+		"`gh pr view {{.Number}} --repo {{.Repo}} --json headRefOid`" + ` shows your last commit, ` +
+		"`gh pr checks {{.Number}} --repo {{.Repo}} --watch`" + ` waits for them to finish, and if it says no checks are reported yet, ask again in a moment. Fix a check that fails because of your changes in a commit of its own, and push it the same way. One that fails for a reason you can't fix here goes on the list for the author, rated blocking.`
+
+	// fixPREndCI is step 5, which says where the checks stand, and never recommends an
+	// approval while a required one fails or still runs.
+	fixPREndCI = `
+5. End with one message: the list as it stands, starting with the same first line. The pull request's description is no issue for the list: if it is out of date, or misses what the repository's guides ask of a pull request, write below the list a line that is exactly this, alone:
+` + fixlist.AmendMarker + `
+then what the description should add or correct, each on a line of its own:
+- What it gets wrong or misses, and what is true now
+Those lines are added at the end of the description, under the author's own text, which stays as it is. Then write a short summary of what you fixed, what you left for the author, what you pushed, and where the pull request's checks stand on its head. Last, on a line of its own, recommend the review, with why in one sentence: "Recommendation: request changes" when anything you left is blocking, "Recommendation: approve with notes" when all you left is minor, or "Recommendation: approve" when you left nothing. Never recommend approving while a required check fails or is still running.
+
+`
 
 	fixPRMerge = `If the pull request has conflicts with its base branch, resolve them first: fetch the base branch from the clone's remote and merge it into the head, never rebasing, resolve each conflict so that both sides' changes still do what they meant, and commit the merge with nothing else in it. Then show the list again with the conflicts ticked and the merge's short SHA after them, as for each fix below. If a conflict needs a decision only the author can make, run ` +
 		"`git merge --abort`" + ` and leave the conflicts unticked for the author, rated blocking.
 `
 
+	// fixPREnd is step 5 in the texts before the checks on GitHub were an issue
+	// (fixPRBodyV3, fixPRBodyV4).
 	fixPREnd = `
 5. End with one message: the list as it stands, starting with the same first line. The pull request's description is no issue for the list: if it is out of date, or misses what the repository's guides ask of a pull request, write below the list a line that is exactly this, alone:
 ` + fixlist.AmendMarker + `
@@ -87,17 +118,21 @@ Those lines are added at the end of the description, under the author's own text
 
 `
 
-	// fixPRFixes is step 3 after the conflicts, and step 4: the whole of step 3 in the
-	// texts before conflicts were an issue (fixPRStepsV1).
-	fixPRFixes = `Fix the issues one at a time, here at the pull request's head: the least change that fixes each, with a test where one makes sense, each committed alone with a conventional message. After each, show the whole list again, starting with the same first line, with that issue ticked and its commit's short SHA after it:
+	// fixPRFixes is step 3 after the conflicts (fixPRFix), and step 4 up to the wait for the
+	// push's checks (fixPRRun), as the texts before the checks on GitHub were an issue had
+	// them: the whole of step 3 in the texts before conflicts were an issue (fixPRStepsV1).
+	fixPRFixes = fixPRFix + fixPRRun + "\n"
+
+	fixPRFix = `Fix the issues one at a time, here at the pull request's head: the least change that fixes each, with a test where one makes sense, each committed alone with a conventional message. After each, show the whole list again, starting with the same first line, with that issue ticked and its commit's short SHA after it:
 - [x] The issue (1a2b3c4)
 Fix every issue you can. Leave one unticked, changing nothing for it, only when it needs a decision only the author can make or a change beyond this pull request, and end its line with "— for the author, blocking: " or "— for the author, minor: " and why:
 - [ ] The issue — for the author, blocking: why
 - [ ] The issue — for the author, minor: why
 Rate it blocking only when you can say what goes wrong if the pull request merges as it is: a bug, a crash, lost or corrupted data, a security hole, a build, test, or required check that fails, a breaking change the pull request doesn't mean to make, or a change that doesn't do what the pull request says it does. Anything else is minor: a follow-up, a nice-to-have, a missing test for code that works, a gap in test coverage or documentation, or a question.
 
-4. Run the repository's own checks the way its CLAUDE.md, AGENTS.md, or contributing guide says, and fix what your changes broke in commits of their own. A check that fails for a reason you can't fix here goes on the list for the author, rated blocking. When the checks pass, or fail only for what you left for the author, ` + fixPush + fixPRBotNote + `
 `
+
+	fixPRRun = `4. Run the repository's own checks the way its CLAUDE.md, AGENTS.md, or contributing guide says, and fix what your changes broke in commits of their own. A check that fails for a reason you can't fix here goes on the list for the author, rated blocking. When the checks pass, or fail only for what you left for the author, ` + fixPush + fixPRBotNote
 )
 
 // fixPRRead is what to read, where to work, and the review (1), up to the check for
@@ -139,12 +174,20 @@ then each issue on a line of its own, as a GitHub task list item that says in on
 // for (Starter.Earlier): fixPRBodyV1, the first, which left an issue for the author without
 // rating it, pushed only once the checks passed, and ended without recommending a review;
 // fixPRBodyV2, which rated and recommended, but left a description that needed changes to
-// the author; and fixPRBodyV3, which amended the description, but never looked for
-// conflicts with the base branch. fixPRIntroV1 and fixPRStepsV1 are their steps 1 and 2,
-// and 3 and 4, without the conflicts.
+// the author; fixPRBodyV3, which amended the description, but never looked for conflicts
+// with the base branch; and fixPRBodyV4, which resolved conflicts, but never looked at the
+// pull request's checks on GitHub, so a check only CI runs went unseen, nor waited for the
+// checks its push started. fixPRIntroV1 and fixPRStepsV1 are their steps 1 and 2, and 3 and
+// 4, without the conflicts; fixPRIntroV2 and fixPRStepsV2 are V4's, with them but without
+// the checks.
 const (
 	fixPRIntroV1 = fixPRRead + fixPRShow
 	fixPRStepsV1 = "\n3. " + fixPRFixes
+
+	fixPRIntroV2 = fixPRRead + fixPRConflicts + fixPRShow
+	fixPRStepsV2 = "\n3. " + fixPRMerge + fixPRFixes
+
+	fixPRBodyV4 = fixPRIntroV2 + fixPRNothing + fixPRStepsV2 + fixPREnd + fixPRRules
 
 	fixPRBodyV3 = fixPRIntroV1 + fixPRNothing + fixPRStepsV1 + fixPREnd + fixPRRules
 

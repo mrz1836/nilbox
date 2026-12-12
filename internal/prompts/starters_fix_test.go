@@ -2,6 +2,7 @@ package prompts
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -315,6 +316,42 @@ func TestFixPRResolvesConflictsByMergingTheBase(t *testing.T) {
 		require.NotEqual(t, -1, merge, "it merges the base in:\n%s", out)
 		assert.Less(t, merge, strings.Index(out, "Fix the issues one at a time"), "before any other fix")
 		assert.Contains(t, out, "`git merge --abort` and leave the conflicts unticked for the author, rated blocking.")
+		assert.Contains(t, out, "Never force-push, and never rewrite a commit already on the branch.")
+	}
+}
+
+// TestFixPRWaitsForTheChecksOnGitHub checks the Review & fix starter, filled in for every
+// sample it launches on, has its agent read the pull request's checks on GitHub while it
+// reviews, waiting for those still running before its list, which lists each that fails;
+// wait after its push for the checks the push started, on its own commit; and never
+// recommend an approval while a required check fails or still runs.
+func TestFixPRWaitsForTheChecksOnGitHub(t *testing.T) {
+	t.Parallel()
+
+	tmpl := starterTemplate(t, StarterFixPR)
+
+	for _, data := range sampleVariants(item.KindPR) {
+		out, err := tmpl.Render(data)
+		require.NoError(t, err)
+
+		checks := "`gh pr checks " + strconv.Itoa(data.Number) + " --repo " + data.Repo
+		list := strings.Index(out, "\n"+fixlist.Marker+"\n")
+		read := strings.Index(out, checks+"`")
+		wait := strings.Index(out, checks+" --watch`")
+		head := strings.Index(out, " --json headRefOid` shows your last commit")
+
+		require.NotEqual(t, -1, read, "it reads the checks:\n%s", out)
+		assert.Less(t, read, list, "while it reviews, before its list")
+		require.NotEqual(t, -1, wait, "it waits for them:\n%s", out)
+		assert.Less(t, wait, list, "before its list")
+		assert.Contains(t, out, "`gh run view <run-id> --repo "+data.Repo+" --log-failed`")
+		assert.Contains(t, out, "Each check that fails is an issue for the list")
+
+		require.NotEqual(t, -1, head, "after its push, it waits for its own commit:\n%s", out)
+		assert.Less(t, strings.Index(out, "\n4. "), head, "in step 4")
+		assert.Less(t, head, strings.LastIndex(out, checks+" --watch`"), "then for its checks")
+		assert.Less(t, head, strings.Index(out, "\n5. "), "before its last message")
+		assert.Contains(t, out, "Never recommend approving while a required check fails or is still running.")
 		assert.Contains(t, out, "Never force-push, and never rewrite a commit already on the branch.")
 	}
 }

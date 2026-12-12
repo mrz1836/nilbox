@@ -948,12 +948,14 @@ func TestEarlierStarterTextsAreAsShipped(t *testing.T) {
 
 		// Review & fix's first text, which left an issue for the author unrated, pushed only
 		// once the checks passed, and recommended no review; its second, which left a
-		// description that needed changes to the author; and its third, which never looked
-		// for conflicts with the base branch.
+		// description that needed changes to the author; its third, which never looked for
+		// conflicts with the base branch; and its fourth, which never looked at the pull
+		// request's checks on GitHub, nor waited for the ones its push started.
 		StarterFixPR: {
 			"48460d0aa7f000e045d409aa903dfc520cd12ed9d634babdbe2bec201ab125f6",
 			"1a0e35bc80f05d702873977269c9ef7caeaeff34de928bd99709217c8e826c50",
 			"d7da11a43931ad214fbfdbf4b33ef39a9d4d60059a1f47e163a5a9d6aa90c48e",
+			"bdcd483552fc5219b6798df35576c2f68606bc9b84c601cf929f9d368dbdcad1",
 		},
 	}
 
