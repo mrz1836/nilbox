@@ -42,8 +42,7 @@ import { ThreadRow } from './ThreadRow'
 // showOptions and typeOptions are the tab's Show and Type, as the segmented controls offer
 // them.
 const showOptions: readonly { value: GitHubShow; label: string }[] = [
-  { value: 'unread', label: 'Unread' },
-  { value: 'all', label: 'All' },
+  { value: 'inbox', label: 'Inbox' },
   { value: 'cleared', label: 'Cleared' },
 ]
 
@@ -125,15 +124,16 @@ export interface GitHubNotificationsTabProps {
   onSettingsSaved: (settings: Settings) => void
 }
 
-// GitHubNotificationsTab is the Notifications page's tab of the user's GitHub
-// notifications, as the app mirrors them: every one, read and unread, grouped by item and
-// by day, narrowed by Show, Type, and the toolbar's field, with the counts, when GitHub was
-// last checked, and Check now. A line opens on GitHub and is marked read there; while the
-// pointer or the focus is on it, it offers Show in inbox (while the inbox lists its item),
-// Mark read, and Done. Cleared shows what clearing is about to do, with Undo, and what it
-// did. Every such mark goes to GitHub at once, one line at a time. Mark all done… marks a
-// backlog done in bulk, by age and repository (BulkDoneDialog), in the background, with a
-// band under the header that says how it goes, and Stop.
+// GitHubNotificationsTab is the Notifications page's tab of the user's GitHub notifications, as the
+// app mirrors them, grouped by item and by day, narrowed by Show, Type, and the toolbar's field,
+// with the counts, when GitHub was last checked, and Check now. Inbox lists every one still in the
+// GitHub inbox, read and unread, as the tab counts them: Done, not a read, takes one out. A line
+// opens on GitHub and is marked read there, and stays until Done; while the pointer or the focus is
+// on it, it offers ✓ Done first, then Show in inbox (while the inbox lists its item) and Mark read.
+// Cleared shows what clearing is about to do, with Undo, and what it did. Every such mark goes to
+// GitHub at once, one line at a time. Mark all done… marks a backlog done in bulk, by age and
+// repository (BulkDoneDialog), in the background, with a band under the header that says how it
+// goes, and Stop.
 export function GitHubNotificationsTab({
   threads,
   settings,
@@ -212,8 +212,8 @@ export function GitHubNotificationsTab({
     }
   }
 
-  // empty says why the list is empty: not read yet, a filter that matches nothing, nothing
-  // unread, or nothing of the type.
+  // empty says why the list is empty: not read yet, a filter that matches nothing, an empty
+  // GitHub inbox (the nil state), or nothing of the type.
   const empty = () => {
     if (status !== null && status.lastPassAt === '') {
       return (
@@ -230,8 +230,8 @@ export function GitHubNotificationsTab({
       return <NoMatches onClear={onClearQuery} />
     }
 
-    if (show === 'unread' && type === 'all') {
-      return <PageNote title="You’re all caught up">Show All to see what’s read in your GitHub inbox.</PageNote>
+    if (type === 'all') {
+      return <PageNote title="Your GitHub inbox is empty" />
     }
 
     return <PageNote title={githubTypes[type].none} />

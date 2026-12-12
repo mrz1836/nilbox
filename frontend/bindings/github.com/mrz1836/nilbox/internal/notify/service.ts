@@ -23,7 +23,8 @@ export function BannerStatus(): $CancellablePromise<$models.BannerStatus> {
 }
 
 /**
- * Clear forgets every notification.
+ * Clear forgets every read notification, which the history lists, and tells the window;
+ * the unread stay.
  */
 export function Clear(): $CancellablePromise<void> {
     return $Call.ByID(1704304716);

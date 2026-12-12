@@ -30,9 +30,9 @@ LIMIT sqlc.arg(row_limit);
 -- MarkAllRead marks every unread notification read at read_at.
 UPDATE notifications SET read_at = sqlc.arg(read_at) WHERE read_at IS NULL;
 
--- name: ClearNotifications :exec
--- ClearNotifications removes every notification.
-DELETE FROM notifications;
+-- name: ClearReadNotifications :exec
+-- ClearReadNotifications removes every read notification; the unread stay.
+DELETE FROM notifications WHERE read_at IS NOT NULL;
 
 -- name: MarkRead :execrows
 -- MarkRead marks the unread notifications among ids read at read_at, and returns how many it

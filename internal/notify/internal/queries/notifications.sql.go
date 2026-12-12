@@ -11,13 +11,13 @@ import (
 	"time"
 )
 
-const clearNotifications = `-- name: ClearNotifications :exec
-DELETE FROM notifications
+const clearReadNotifications = `-- name: ClearReadNotifications :exec
+DELETE FROM notifications WHERE read_at IS NOT NULL
 `
 
-// ClearNotifications removes every notification.
-func (q *Queries) ClearNotifications(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, clearNotifications)
+// ClearReadNotifications removes every read notification; the unread stay.
+func (q *Queries) ClearReadNotifications(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearReadNotifications)
 	return err
 }
 

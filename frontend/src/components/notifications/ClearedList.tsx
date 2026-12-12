@@ -13,7 +13,7 @@ import {
 import { formatAgo, formatFull } from '../../lib/time'
 import { useClock, useNowAs } from '../../lib/useNow'
 import { openExternal, type GitHubThreadsSnapshot, type QueuedClear, type SettledClear } from '../../platform'
-import { captionClass, quietButtonClass } from '../controls'
+import { captionClass, linkClass, quietButtonClass } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
 import { ExternalIcon, IssueIcon, PullRequestIcon } from '../icons'
 import { RelativeTime } from '../RelativeTime'
@@ -140,7 +140,8 @@ export interface ClearedListProps {
 // ClearedList is the GitHub tab's Cleared view: what automatic clearing, or the user's own
 // clear, is about to do, each with a countdown and Undo, and what it did lately, each with
 // how it ended. A skip the backend decided again says nothing that happened, so it isn't
-// listed. GitHub's Done view lists every notification marked done.
+// listed. A line's own Done isn't recorded here (the line just leaves the mirror), so the
+// view points to GitHub's Done list, which lists every notification marked done.
 export function ClearedList({ queued, recent, keep }: ClearedListProps) {
   const id = useId()
   const [keeping, setKeeping] = useState<ReadonlySet<number>>(new Set())
@@ -185,21 +186,22 @@ export function ClearedList({ queued, recent, keep }: ClearedListProps) {
         </section>
       )}
       <section aria-labelledby={`${id}-recent`}>
-        <div className="flex items-center justify-between gap-2 px-3 pb-1">
-          <h3 id={`${id}-recent`} className={captionClass}>
-            Recently cleared
-          </h3>
+        <h3 id={`${id}-recent`} className={`${captionClass} px-3`}>
+          Recently cleared
+        </h3>
+        <p className="px-3 pb-1 text-xs text-muted">
+          Notifications you mark done yourself are in{' '}
           <button
             type="button"
             onClick={() => {
               openExternal(doneURL)
             }}
-            className={quietButtonClass}
+            className={`inline-flex items-center gap-0.5 ${linkClass}`}
           >
-            <ExternalIcon className="size-3.5" />
-            GitHub’s Done view
+            GitHub’s Done list
+            <ExternalIcon className="size-3" />
           </button>
-        </div>
+        </p>
         {settled.length === 0 ? (
           <PageNote title="Nothing cleared lately">
             Notifications cleared once their work is done, or by your hand, show here.

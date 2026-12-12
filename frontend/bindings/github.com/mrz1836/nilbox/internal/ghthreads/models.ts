@@ -390,10 +390,10 @@ export interface Snapshot {
     "status": Status;
 
     /**
-     * Unread are the newest MaxUnread unread threads, whatever their subject, the newest
-     * first.
+     * Newest are the newest MaxNewest threads in the GitHub inbox, read or unread, whatever
+     * their subject, the newest first: Done, not a read, takes one out of the inbox.
      */
-    "unread": Thread[] | null;
+    "newest": Thread[] | null;
 
     /**
      * Queued are the clears waiting to be sent, the one due first first, each of which Keep

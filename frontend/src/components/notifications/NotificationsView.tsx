@@ -40,15 +40,17 @@ export interface NotificationsViewProps {
   onGitHubSettings: () => void
 }
 
-// countText is a tab's count of the unread, or '' for none.
+// countText is a tab's count, or '' for none.
 function countText(n: number): string {
   return n > 0 ? formatCount(n) : ''
 }
 
-// NotificationsView is the Notifications page: the app's own notifications, the whole
-// history the bell is a quick view of, and the user's GitHub notifications, every one the
-// app mirrors. Each tab counts its unread, and the page opens on the one last chosen
-// unless a quick view's View all asks for the other.
+// NotificationsView is the Notifications page: the app's own notifications, the new ones
+// the bell is a quick view of and their history, and the user's GitHub notifications,
+// every one the app mirrors. Each tab counts what its list starts on: the app's unread
+// (New), and every notification still in the GitHub inbox (Inbox), read or not, since Done
+// takes one out, not a read. The page opens on the tab last chosen unless a quick view's
+// View all asks for the other.
 export default function NotificationsView({
   tab,
   onTab,
@@ -80,7 +82,7 @@ export default function NotificationsView({
       value: 'github' as const,
       label: 'GitHub',
       icon: <GitHubMarkIcon className="size-4" />,
-      count: reading ? countText(status.unread) : '',
+      count: reading ? countText(status.count) : '',
     },
   ]
 

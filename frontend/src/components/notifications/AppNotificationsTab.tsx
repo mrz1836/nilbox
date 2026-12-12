@@ -7,20 +7,26 @@ import { useMutation } from '../../lib/useMutation'
 import type { NotificationsState } from '../../lib/useNotifications'
 import type { AppNotification } from '../../platform'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { quietButtonClass, Segmented } from '../controls'
+import { buttonClass, quietButtonClass, Segmented } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
 import { CheckIcon, SlidersIcon, TrashIcon } from '../icons'
 import { DayGroups } from './DayGroups'
 import { EntryRow } from './EntryRow'
-import { NoMatches, PageNote, Toolbar } from './parts'
+import { NoMatches, PageNote, Toolbar, type ElsewhereMatches } from './parts'
 
 // showOptions and typeOptions are the tab's Show and Type, as the segmented controls offer
 // them; Autopilot's type only while Autopilot (beta) is on, and the Security tab's only while
 // Security alerts (beta) is.
 const showOptions: readonly { value: NotificationShow; label: string }[] = [
-  { value: 'unread', label: 'Unread' },
-  { value: 'all', label: 'All' },
+  { value: 'new', label: 'New' },
+  { value: 'history', label: 'History' },
 ]
+
+// otherShow is the tab's other list, and what it is called.
+const otherShow: Readonly<Record<NotificationShow, { show: NotificationShow; label: string }>> = {
+  new: { show: 'history', label: 'History' },
+  history: { show: 'new', label: 'New' },
+}
 
 const typeOptions = appTypeOrder.map((id) => ({ value: id, label: appTypes[id].label }))
 
@@ -49,12 +55,14 @@ export interface AppNotificationsTabProps {
   security?: boolean
 }
 
-// AppNotificationsTab is the Notifications page's tab of the app's own notifications: the
-// whole history, newest first, under a heading for each day, narrowed by Show, Type, and
-// the toolbar's field. A row opens its entry and marks it read; while the pointer or the
-// focus is on it, an unread row offers Done and a read one Mark unread, which puts it back
-// on the bell. Mark all done marks every entry read; Clear history forgets them all, after
-// asking.
+// AppNotificationsTab is the Notifications page's tab of the app's own notifications,
+// newest first, under a heading for each day, narrowed by Show, Type, and the toolbar's
+// field. Show splits them in two, each entry in exactly one: New, the unread, which the bell
+// and the tab count, and History, the read. A row opens its entry and marks it read, which
+// moves it to History; while the pointer or the focus is on it, a row in New offers Done,
+// which does the same, and one in History Mark unread, which moves it back to New and the
+// bell. Mark all done (New) marks every entry read; Clear history (History) forgets every
+// read one, after asking. New with nothing in it is the nil state, with a way to History.
 export function AppNotificationsTab({
   notifications,
   show,
@@ -72,19 +80,42 @@ export function AppNotificationsTab({
   const { log, error, markRead, markUnread, markAllRead, markError, clear } = notifications
   const [asking, setAsking] = useState(false)
   const clearing = useMutation(clear)
+  const history = show === 'history'
   const listed = filterEntries(log.items, show, type)
   const matched = filterAppNotifications(listed, query)
   const shown = matched ?? listed
+  // read is how many entries History holds, of every type, which Clear history forgets.
+  const read = log.items.length - log.unread
 
   const clearHistory = () => {
     setAsking(false)
     void clearing.run()
   }
 
-  // empty says why the list is empty: no history at all, a filter that matches nothing,
-  // nothing unread, or nothing of the type.
+  // elsewhere is what the toolbar's field matches in the tab's other list, of the same type,
+  // when it matches nothing in this one, or undefined when it matches nothing there either.
+  const elsewhere = (): ElsewhereMatches | undefined => {
+    const other = otherShow[show]
+    const found = filterAppNotifications(filterEntries(log.items, other.show, type), query)?.length ?? 0
+
+    if (found === 0) {
+      return undefined
+    }
+
+    return {
+      text: `${formatCount(found)} in ${other.label}`,
+      label: found === 1 ? 'Show it' : 'Show them',
+      onShow: () => {
+        onShow(other.show)
+      },
+    }
+  }
+
+  // empty says why the list is empty: no notifications at all, a filter that matches
+  // nothing here (and what it matches in the other list), nothing new (the nil state), no
+  // history yet, or nothing of the type.
   const empty = () => {
-    if (log.items.length === 0) {
+    if (log.items.length === 0 && !history) {
       return (
         <PageNote title="No notifications yet">
           New review requests, assignments, snoozes that end early, releases, and failed runs show up here.
@@ -93,11 +124,27 @@ export function AppNotificationsTab({
     }
 
     if (matched !== null) {
-      return <NoMatches onClear={onClearQuery} />
+      return <NoMatches onClear={onClearQuery} elsewhere={elsewhere()} />
     }
 
-    if (show === 'unread' && type === 'all') {
-      return <PageNote title="You’re all caught up">Show All to see past notifications.</PageNote>
+    if (history && read === 0) {
+      return <PageNote title="No history yet">Notifications you open or mark done move here.</PageNote>
+    }
+
+    if (!history && type === 'all') {
+      return (
+        <PageNote title="You’re all caught up">
+          <button
+            type="button"
+            onClick={() => {
+              onShow('history')
+            }}
+            className={`mt-2 ${buttonClass}`}
+          >
+            Show history
+          </button>
+        </PageNote>
+      )
     }
 
     return <PageNote title={appTypes[type].none} />
@@ -109,23 +156,25 @@ export function AppNotificationsTab({
         <Segmented label="Show" size="sm" value={show} options={showOptions} onChange={onShow} />
         <Segmented label="Type" size="sm" value={type} options={offeredTypes(autopilot, security)} onChange={onType} />
         <span className="ml-auto flex items-center gap-1">
-          {log.unread > 0 && (
+          {!history && log.unread > 0 && (
             <button type="button" onClick={markAllRead} className={quietButtonClass}>
               <CheckIcon className="size-3.5" />
               Mark all done
             </button>
           )}
-          <button
-            type="button"
-            disabled={clearing.pending || log.items.length === 0}
-            onClick={() => {
-              setAsking(true)
-            }}
-            className={quietButtonClass}
-          >
-            <TrashIcon className="size-3.5" />
-            Clear history
-          </button>
+          {history && (
+            <button
+              type="button"
+              disabled={clearing.pending || read === 0}
+              onClick={() => {
+                setAsking(true)
+              }}
+              className={quietButtonClass}
+            >
+              <TrashIcon className="size-3.5" />
+              Clear history
+            </button>
+          )}
         </span>
       </Toolbar>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
@@ -158,8 +207,12 @@ export function AppNotificationsTab({
           />
         )}
         <p className="mt-4 flex items-center justify-center gap-2 px-3 text-xs text-muted">
-          Keeps your latest {formatCount(1000)} notifications
-          <span aria-hidden="true">·</span>
+          {history && (
+            <>
+              Keeps your latest {formatCount(1000)} notifications
+              <span aria-hidden="true">·</span>
+            </>
+          )}
           <button type="button" onClick={onSettings} className={quietButtonClass}>
             <SlidersIcon className="size-3.5" />
             Notification settings
@@ -175,7 +228,7 @@ export function AppNotificationsTab({
             setAsking(false)
           }}
         >
-          This forgets every notification. Banners and settings stay.
+          This forgets every read notification; unread ones, banners and settings stay.
         </ConfirmDialog>
       )}
     </div>

@@ -204,9 +204,10 @@ export function reposNamed(query: string, repos: readonly string[]): ReadonlySet
   return new Set(repos.filter((repo) => filters.every((f) => matchesFilter(f, [fold(repo)], known))))
 }
 
-// facets are what the field offers on an empty query, on each tab.
+// facets are what the field offers on an empty query, on each tab. The app tab offers no
+// Unread, since its New and History already split the unread from the read; is:unread and
+// is:read still narrow.
 const appFacets: readonly Facet[] = [
-  { label: 'Unread', key: 'is', value: 'unread', optional: true },
   { label: 'Type', key: 'type', noun: ['type', 'types'] },
   { label: 'Repository', key: 'repo', noun: ['repo', 'repos'] },
 ]
@@ -244,7 +245,7 @@ function suggestFor(entries: readonly Entry[], src: string, caret: number, facet
 }
 
 // appNotificationSuggestions offers what fits where the caret is in a query on the app
-// tab: the unread, the types, and the repositories on an empty query, or the values of
+// tab: the types and the repositories on an empty query, or the values of
 // the key being typed, each counted among the entries the rest of the query keeps.
 export function appNotificationSuggestions(items: readonly AppNotification[], src: string, caret: number): Suggestions {
   return suggestFor(items.map(appEntryOf), src, caret, appFacets)

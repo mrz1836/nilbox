@@ -15,18 +15,19 @@ filter gives way first.
 ## Tab counts
 
 **Inbox** counts the items in your lists, leaving out what is snoozed or dismissed. Each item is in
-one list, so the two lists' counts add up to it. **Notifications** counts what is unread: the app's
-own notifications, the bell's, and, while Nilbox reads them, your
-[GitHub notifications](github-notifications.md); hover it for each, as **3 unread in Nilbox · 12
-unread on GitHub**. **Autopilot** counts the agents its routines have working, with an amber dot
-while something waits for you and a red dot while a routine is broken or its search fails; a small
-dot before its name glows softly while Autopilot runs your routines and breathes while an agent
-works. **Security** counts the cards that ask something of you, leaving out what is snoozed or
-dismissed, low-severity alerts, and those on development dependencies. **Worktrees** counts the
-linked worktrees on disk across every clone in the repository locations, main worktrees aside,
-with an amber dot while some are done on GitHub but still on disk. **Scripts** counts the runs
-going, with a red dot after a run failed until you open it, and an amber dot while a tool that's
-on can't be used. Hover a tab for what its number or dot means. **Prompts** has no count.
+one list, so the two lists' counts add up to it. **Notifications** counts what its two tabs list
+first: the app's own unread notifications, the bell's, and, while Nilbox reads them, the [GitHub
+notifications](github-notifications.md) still in your GitHub inbox, read or not, until they're done;
+hover it for each, as **3 unread in Nilbox · 12 in your GitHub inbox**. **Autopilot** counts the
+agents its routines have working, with an amber dot while something waits for you and a red dot
+while a routine is broken or its search fails; a small dot before its name glows softly while
+Autopilot runs your routines and breathes while an agent works. **Security** counts the repositories
+with open alerts (hover it: *1 repository with open alerts*), not the alerts, leaving out what is
+snoozed or dismissed, low-severity alerts, and those on development dependencies. **Worktrees**
+counts the linked worktrees on disk across every clone in the repository locations, main worktrees
+aside, with an amber dot while some are done on GitHub but still on disk. **Scripts** counts the
+runs going, with a red dot after a run failed until you open it, and an amber dot while a tool
+that's on can't be used. Hover a tab for what its number or dot means. **Prompts** has no count.
 
 ## Pushed since your review
 

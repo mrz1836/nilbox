@@ -80,8 +80,9 @@ const (
 	// are kept, unseen, before a walk of every page drops them.
 	OtherAccountsKept = 30 * 24 * time.Hour
 
-	// MaxUnread is how many unread threads Snapshot lists, the newest first.
-	MaxUnread = 20
+	// MaxNewest is how many threads Snapshot lists, the newest first, read or unread: the
+	// toolbar panel's list of what is still in the GitHub inbox.
+	MaxNewest = 20
 
 	// MaxThreads is the most threads the mirror holds: every page a walk reads, full.
 	MaxThreads = github.MaxThreadPages * github.ThreadsPerPage

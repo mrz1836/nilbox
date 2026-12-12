@@ -51,17 +51,19 @@ one lists nothing), in its own select loop, recovering and logging a panic; its 
 
 The bound `Snapshot` reads the database alone, for the account the last pass read: the status
 (reading, the account, `Access`, the last pass and walk, the last error, when a refused listing is
-sent again, the count, the unread count, and `Truncated`), and the newest 20 `Unread`, none with a
-URL GitHub gave; with reading off, its lists are empty. The bound `List` reads every thread the
-mirror holds for that account, read and unread, each with its item's state as the last state check
-read it (`Thread.State`), for the Notifications page, with the same status: `snapshot` and `List`
-share one row walk (`listed`), so both count alike. The `Snapshot` also holds an unexported
-fingerprint of every listed thread (its id, unread, state, title, reason, and update time), which
-JSON and the bindings skip but `tell`'s comparison sees, so a pass that changes a thread past the
-newest unread still tells the window. `CheckNow` runs a pass once any running has ended, lifting the
-back-off and ignoring the poll interval, and returns the `Snapshot`, whose status tells a pass that
-failed. A pass that changes what `Snapshot` shows, the passes' times aside, emits
-`event.GHThreadsUpdated` (`ghthreads:updated`), but one whose caller gave up tells nothing.
+sent again, the count, the unread count, and `Truncated`), and the newest `MaxNewest` (20) threads
+still in the inbox, read or unread (`Newest`, for the toolbar button's panel, whose badge counts the
+inbox: Done, not a read, takes a thread out), none with a URL GitHub gave; with reading off, its
+lists are empty. The bound `List` reads every thread the mirror holds for that account, read and
+unread, each with its item's state as the last state check read it (`Thread.State`), for the
+Notifications page, with the same status: `snapshot` and `List` share one row walk (`listed`), so
+both count alike. The `Snapshot` also holds an unexported fingerprint of every listed thread (its
+id, unread, state, title, reason, and update time), which JSON and the bindings skip but `tell`'s
+comparison sees, so a pass that changes a thread past the newest 20 still tells the window.
+`CheckNow` runs a pass once any running has ended, lifting the back-off and ignoring the poll
+interval, and returns the `Snapshot`, whose status tells a pass that failed. A pass that changes
+what `Snapshot` shows, the passes' times aside, emits `event.GHThreadsUpdated`
+(`ghthreads:updated`), but one whose caller gave up tells nothing.
 
 It clears the threads by the user's rules (`clear.go`), and owns `gh_thread_moments` and
 `gh_thread_clears` for it. The inbox's `Config.Outcomes` is core's `outcomesFanOut`, which tells

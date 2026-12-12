@@ -118,7 +118,7 @@ describe('AppHeader', () => {
   it('opens the Notifications page on each quick view’s tab from its View all', async () => {
     const { onViewAll } = renderHeader({
       notifications: historyOf([notification()]),
-      githubThreads: threadsState(githubThreads({ status: { count: 1, unread: 1 }, unread: [githubThread()] })),
+      githubThreads: threadsState(githubThreads({ status: { count: 1, unread: 1 }, newest: [githubThread()] })),
       settings: settings(),
       onViewAll: vi.fn(),
     })
@@ -139,7 +139,7 @@ describe('AppHeader', () => {
     expect(screen.queryByRole('button', { name: 'View all' })).not.toBeInTheDocument()
   })
 
-  it('counts the unread notifications, the app’s own and GitHub’s, on the Notifications tab', () => {
+  it('counts the app’s unread and the GitHub inbox, read or not, on the Notifications tab', () => {
     renderHeader({
       notifications: historyOf([notification({ id: 1 }), notification({ id: 2 }), notification({ id: 3, read: true })]),
       githubThreads: threadsState(githubThreads({ status: { count: 30, unread: 12 } })),
@@ -148,12 +148,12 @@ describe('AppHeader', () => {
 
     const tab = screen.getByRole('button', { name: 'Notifications' })
 
-    expect(tab).toHaveTextContent('Notifications14')
-    expect(tab).toHaveAccessibleDescription(`2 unread in ${brand.name} · 12 unread on GitHub`)
-    expect(screen.getByTestId('notifications-count')).toHaveTextContent('14')
+    expect(tab).toHaveTextContent('Notifications32')
+    expect(tab).toHaveAccessibleDescription(`2 unread in ${brand.name} · 30 in your GitHub inbox`)
+    expect(screen.getByTestId('notifications-count')).toHaveTextContent('32')
   })
 
-  it('counts GitHub’s unread only while the app reads them', () => {
+  it('counts the GitHub inbox only while the app reads it', () => {
     const { rerender } = renderAt(
       <AppHeader
         view="inbox"
@@ -199,7 +199,7 @@ describe('AppHeader', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: 'Notifications' })).toHaveAccessibleDescription('12 unread on GitHub')
+    expect(screen.getByRole('button', { name: 'Notifications' })).toHaveAccessibleDescription('30 in your GitHub inbox')
   })
 
   it('shows no GitHub notifications button without them', () => {
@@ -208,7 +208,7 @@ describe('AppHeader', () => {
   })
 
   it('puts the GitHub notifications button between the bell and the budget gauge, and opens from it', async () => {
-    const threads = threadsState(githubThreads({ status: { count: 3, unread: 1 }, unread: [githubThread()] }))
+    const threads = threadsState(githubThreads({ status: { count: 3, unread: 1 }, newest: [githubThread()] }))
     const { onGitHubThreadsSettings } = renderHeader({
       notifications: historyOf(),
       githubThreads: threads,
@@ -220,14 +220,14 @@ describe('AppHeader', () => {
       .getAllByRole('button')
       .map((b) => b.getAttribute('aria-label') ?? '')
     const bell = names.indexOf('No unread notifications')
-    const github = names.indexOf('GitHub notifications, 1 unread, 3 in your inbox')
+    const github = names.indexOf('GitHub notifications, 3 in your inbox, 1 unread')
 
     expect(bell).toBeGreaterThan(-1)
     expect(github).toBe(bell + 1)
     expect(names[github + 1]).toMatch(/budget/i)
 
     await userEvent.click(screen.getByRole('button', { name: /^GitHub notifications/ }))
-    await userEvent.click(screen.getByRole('button', { name: /^Review requested.*Add the widget cache/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Unread:\s?Review requested.*Add the widget cache/ }))
     expect(threads.markRead).toHaveBeenCalledExactlyOnceWith([githubThread().id])
 
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
@@ -238,7 +238,7 @@ describe('AppHeader', () => {
     const checkNow = vi.fn()
     const { onOpenSettings } = renderHeader({
       githubThreads: threadsState(
-        githubThreads({ status: { count: 1, unread: 1 }, unread: [githubThread()] }),
+        githubThreads({ status: { count: 1, unread: 1 }, newest: [githubThread()] }),
         checkNow,
       ),
       settings: settings(),

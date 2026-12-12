@@ -230,8 +230,8 @@ describe('the history’s lists', () => {
   const status = notification({ id: 0, kind: 'service_status', itemId: 0, itemKind: '', read: true })
   const all = [review, assigned, woke, released, failed, unknown, status]
 
-  it('opens on every entry of every type, and quick views twenty', () => {
-    expect(startLists).toEqual({ app: { show: 'all', type: 'all' }, github: { show: 'all', type: 'all' } })
+  it('opens on New and the GitHub inbox, of every type, and quick views twenty', () => {
+    expect(startLists).toEqual({ app: { show: 'new', type: 'all' }, github: { show: 'inbox', type: 'all' } })
     expect(quickViewMax).toBe(20)
   })
 
@@ -292,13 +292,14 @@ describe('the history’s lists', () => {
     expect(appTypeOf(notification({ kind: 'update_ready' }))).toBe('update')
   })
 
-  it('shows the unread or all, of a type or of every type', () => {
-    expect(filterEntries(all, 'all', 'all')).toEqual(all)
-    expect(filterEntries(all, 'unread', 'all')).toEqual([review, woke, failed, unknown])
-    expect(filterEntries(all, 'all', 'release')).toEqual([released])
-    expect(filterEntries(all, 'unread', 'release')).toEqual([])
-    expect(filterEntries(all, 'unread', 'run')).toEqual([failed])
-    expect(filterEntries(all, 'all', 'status')).toEqual([status])
+  it('shows the unread in New and the read in History, each entry in one, of a type or of every type', () => {
+    expect(filterEntries(all, 'new', 'all')).toEqual([review, woke, failed, unknown])
+    expect(filterEntries(all, 'history', 'all')).toEqual([assigned, released, status])
+    expect(filterEntries(all, 'history', 'release')).toEqual([released])
+    expect(filterEntries(all, 'new', 'release')).toEqual([])
+    expect(filterEntries(all, 'new', 'run')).toEqual([failed])
+    expect(filterEntries(all, 'history', 'status')).toEqual([status])
+    expect([...filterEntries(all, 'new', 'all'), ...filterEntries(all, 'history', 'all')]).toHaveLength(all.length)
   })
 
   it('finds an item’s unread entries, and none for no item', () => {
@@ -375,7 +376,7 @@ describe('the history’s lists', () => {
     expect(bannerEntry(draining, { ...none, itemId: 1 })).toBe(false)
     expect(bannerOpens(draining, none, true)).toBe('budget')
     expect(appTypeOf(draining)).toBe('budget')
-    expect(filterEntries([draining, notification()], 'all', 'budget')).toEqual([draining])
+    expect(filterEntries([draining, notification()], 'new', 'budget')).toEqual([draining])
   })
 
   it('opens what a clicked banner names when the log doesn’t hold its entry, or holds another', () => {

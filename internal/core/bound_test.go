@@ -894,7 +894,7 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		},
 		"ghthreads.Service.Snapshot": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			got, err := c.GHThreads.Snapshot(ctx)
-			require.Len(t, got.Unread, 1, "the pull request's notification")
+			require.Len(t, got.Newest, 1, "the pull request's notification")
 
 			return got, err
 		},
@@ -902,7 +902,7 @@ func boundCalls(t *testing.T) map[string]boundCall {
 			// The fake runner lends no token, so the pass asks GitHub nothing and says why.
 			got, err := c.GHThreads.CheckNow(ctx)
 			require.NotEmpty(t, got.Status.LastError)
-			require.Len(t, got.Unread, 1, "what the last pass read stays")
+			require.Len(t, got.Newest, 1, "what the last pass read stays")
 
 			return got, err
 		},
@@ -932,13 +932,13 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		// borrows none, answers with the Snapshot as it stands.
 		"ghthreads.Service.MarkDone": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			got, err := c.GHThreads.MarkDone(ctx, []int64{1})
-			require.Len(t, got.Unread, 1, "nothing marked")
+			require.Len(t, got.Newest, 1, "nothing marked")
 
 			return got, err
 		},
 		"ghthreads.Service.MarkRead": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			got, err := c.GHThreads.MarkRead(ctx, []int64{1})
-			require.Len(t, got.Unread, 1, "nothing marked")
+			require.Len(t, got.Newest, 1, "nothing marked")
 
 			return got, err
 		},

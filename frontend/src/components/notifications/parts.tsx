@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { smallButtonClass } from '../controls'
+import { linkClass, smallButtonClass } from '../controls'
 
 // The small parts both tabs of the Notifications page share: the toolbar under the tabs,
 // a note where a list would be, and what a filter that matches nothing says.
@@ -26,9 +26,26 @@ export function PageNote({ title, children }: PageNoteProps) {
   )
 }
 
+// ElsewhereMatches is what a filter that matches nothing in the list shown matches in the
+// tab's other list: how many, the other list's name ("2 in History"), and the way to show
+// it.
+export interface ElsewhereMatches {
+  text: string
+  label: string
+  onShow: () => void
+}
+
+export interface NoMatchesProps {
+  onClear: () => void
+  // elsewhere, when given, says the filter matches entries in the tab's other list, and
+  // offers to show them.
+  elsewhere?: ElsewhereMatches | undefined
+}
+
 // NoMatches says the toolbar's filter matches nothing in the list, with a way to clear it,
-// as the inbox does.
-export function NoMatches({ onClear }: { onClear: () => void }) {
+// as the inbox does, and, when it matches entries in the tab's other list, says how many
+// and offers to show them.
+export function NoMatches({ onClear, elsewhere }: NoMatchesProps) {
   return (
     <div className="mx-2 mt-3 flex items-start gap-4 rounded-lg border border-border bg-surface px-4 py-3">
       <div className="min-w-0 flex-1">
@@ -36,6 +53,15 @@ export function NoMatches({ onClear }: { onClear: () => void }) {
         <p className="mt-0.5 text-xs text-muted">
           The filter looks at what this list shows: titles, repositories, numbers, and what happened.
         </p>
+        {elsewhere !== undefined && (
+          <p className="mt-1.5 text-xs">
+            {elsewhere.text}
+            <span aria-hidden="true"> · </span>
+            <button type="button" onClick={elsewhere.onShow} className={linkClass}>
+              {elsewhere.label}
+            </button>
+          </p>
+        )}
       </div>
       <button type="button" onClick={onClear} className={`${smallButtonClass} shrink-0`}>
         Clear the filter

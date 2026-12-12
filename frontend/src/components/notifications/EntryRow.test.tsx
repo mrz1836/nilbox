@@ -52,3 +52,35 @@ describe('EntryRow’s tone', () => {
     expect(screen.getByRole('listitem')).not.toHaveAttribute('data-tone')
   })
 })
+
+describe('EntryRow’s actions', () => {
+  it('offers a labelled Done on an unread entry, which moves it to History, and Mark unread on a read one', () => {
+    const onDone = vi.fn()
+    const { rerender } = render(
+      <ul>
+        <EntryRow entry={notification()} onOpen={vi.fn()} onDone={onDone} onUnread={vi.fn()} />
+      </ul>,
+      { wrapper: at() },
+    )
+
+    const done = screen.getByRole('button', { name: 'Done: Add the widget cache' })
+
+    expect(done).toHaveTextContent('Done')
+    expect(done).toHaveAttribute('title', 'Done · moves it to History')
+    expect(screen.queryByRole('button', { name: /^Mark unread: / })).not.toBeInTheDocument()
+    done.click()
+    expect(onDone).toHaveBeenCalledOnce()
+
+    rerender(
+      <ul>
+        <EntryRow entry={notification({ read: true })} onOpen={vi.fn()} onDone={vi.fn()} onUnread={vi.fn()} />
+      </ul>,
+    )
+
+    expect(screen.queryByRole('button', { name: /^Done: / })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mark unread: Add the widget cache' })).toHaveAttribute(
+      'title',
+      'Mark unread · moves it back to New and the bell',
+    )
+  })
+})

@@ -21,9 +21,9 @@ type Snapshot struct {
 	// Status is how reading the notifications goes, and how many there are.
 	Status Status `json:"status"`
 
-	// Unread are the newest MaxUnread unread threads, whatever their subject, the newest
-	// first.
-	Unread []Thread `json:"unread"`
+	// Newest are the newest MaxNewest threads in the GitHub inbox, read or unread, whatever
+	// their subject, the newest first: Done, not a read, takes one out of the inbox.
+	Newest []Thread `json:"newest"`
 
 	// Queued are the clears waiting to be sent, the one due first first, each of which Keep
 	// takes back.
@@ -42,7 +42,7 @@ type Snapshot struct {
 
 	// listed is a fingerprint of every thread the mirror lists for the account (its id,
 	// unread, state, title, reason, and update time), read and unread, past the newest
-	// MaxUnread too: List shows them all, so a pass that changes any of them differs from
+	// MaxNewest too: List shows them all, so a pass that changes any of them differs from
 	// the Snapshot told before, and tells the window. Unexported, it never reaches the
 	// window, which compares nothing with it.
 	listed uint64
@@ -236,7 +236,7 @@ func (s *Service) snapshot(ctx context.Context, reading bool, st syncState) (Sna
 	}
 
 	out := Snapshot{
-		Status: status, Unread: []Thread{}, Queued: []QueuedClear{}, Recent: []SettledClear{}, BulkDone: bulk,
+		Status: status, Newest: []Thread{}, Queued: []QueuedClear{}, Recent: []SettledClear{}, BulkDone: bulk,
 	}
 
 	if !reading || st.Account == "" {
@@ -249,8 +249,8 @@ func (s *Service) snapshot(ctx context.Context, reading bool, st syncState) (Sna
 		r := &rows[i]
 		printThread(h, r)
 
-		if r.Unread && len(out.Unread) < MaxUnread {
-			out.Unread = append(out.Unread, shownThread(r))
+		if len(out.Newest) < MaxNewest {
+			out.Newest = append(out.Newest, shownThread(r))
 		}
 	}
 

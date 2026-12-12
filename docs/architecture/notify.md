@@ -64,15 +64,16 @@ Two calls record:
   `notifications_once_key` (`WHERE once_key <> ''`) and is refused with `ErrAlreadyTold`; an entry
   with no key is never refused.
 
-Each write ends with `TrimNotifications`, which deletes every row but the newest `Keep` (1,000),
-by `created_at` and then `id`, so of entries recorded at the same time the last recorded stay
-(`TestTheLogKeepsTheLastRecordedOfTheSameTime`); a trim that fails rolls back the rows it
-followed. `Log` reads at most `Keep` rows, newest first (`ListNotifications`), into a `Log`:
-`Items`, never nil, and `Unread`. A kind this build doesn't know, as another build may have
-written, is left out, and not counted. `MarkAllRead` stamps `read_at` on the unread alone;
-`MarkRead` marks read those of the ids given that are unread, and `MarkUnread` unread those that
-are read, each returning how many it changed (an empty list does nothing); `Clear` deletes every
-row. The table also has an index on `created_at` (`notifications_created_at`).
+Each write ends with `TrimNotifications`, which deletes every row but the newest `Keep` (1,000), by
+`created_at` and then `id`, so of entries recorded at the same time the last recorded stay
+(`TestTheLogKeepsTheLastRecordedOfTheSameTime`); a trim that fails rolls back the rows it followed.
+`Log` reads at most `Keep` rows, newest first (`ListNotifications`), into a `Log`: `Items`, never
+nil, and `Unread`. A kind this build doesn't know, as another build may have written, is left out,
+and not counted. `MarkAllRead` stamps `read_at` on the unread alone; `MarkRead` marks read those of
+the ids given that are unread, and `MarkUnread` unread those that are read, each returning how many
+it changed (an empty list does nothing); `Clear` forgets every read notification
+(`ClearReadNotifications`, the rows with a `read_at`), and the unread stay, on the bell and in the
+page's New. The table also has an index on `created_at` (`notifications_created_at`).
 
 `KeptItems` lists each `item_id` the history names, once (`ListNotifiedItems`). Core hands a
 `notify.NewStore` to the inbox among its `inbox.Keepers` (`itemKeepers`,
@@ -189,14 +190,16 @@ measurement.
 
 `Service` (`NewService`, over the same `Config`) is what the window binds, through
 `frontend/src/platform/`: `List` (the `Log`), `MarkAllRead` (**Mark all done**), `MarkRead`,
-`MarkUnread`, and `Clear` (**Clear history**), `MarkAllRead` and `Clear` emitting
-`event.NotificationsUpdated` after every call that succeeds, and `MarkRead` and `MarkUnread` only
-when one changed; `BannerStatus`, which is `StatusUnavailable` with no `Poster`; and `SendTest`,
-which refuses with `ErrBannersUnavailable` when the build can't show banners, asks `Authorize`,
-refuses with `ErrBannersOff` when the answer is no, and posts `TestBanner`. Opening the history
-marks nothing: an entry is marked read when the user opens it, clicks its banner, opens its item's
-sheet, or marks it done, and unread again only by the user (**Mark unread**, which puts it back on
-the bell; [Read without asking](../guide/menu-bar.md#read-without-asking)).
+`MarkUnread`, and `Clear` (**Clear history**, which forgets every read notification, the page's
+History, and keeps the unread), `MarkAllRead` and `Clear` emitting `event.NotificationsUpdated`
+after every call that succeeds, and `MarkRead` and `MarkUnread` only when one changed;
+`BannerStatus`, which is `StatusUnavailable` with no `Poster`; and `SendTest`, which refuses with
+`ErrBannersUnavailable` when the build can't show banners, asks `Authorize`, refuses with
+`ErrBannersOff` when the answer is no, and posts `TestBanner`. Opening the history marks nothing: an
+entry is marked read when the user opens it, clicks its banner, opens its item's sheet, or marks it
+done, which moves it to the page's History, and unread again only by the user (**Mark unread**,
+which moves it back to New and the bell; [Read without
+asking](../guide/menu-bar.md#read-without-asking)).
 
 ## The session banners (`sessions.go`)
 

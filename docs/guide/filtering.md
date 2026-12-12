@@ -100,7 +100,10 @@ The field filters the tab that shows, within its **Show** and **Type**, and coun
 then shows: on the GitHub tab, each item's line once, however many of its notifications match. Words
 match an entry's title, its repository, its number, and what happened (the kind, such as **Back from
 snooze**, or GitHub's reason, such as **Mentioned**), and an entry's detail. The suggestions are the
-tab's own. When nothing matches, the list says so and offers **Clear the filter**. **Cleared** isn't
+tab's own; on an empty field the Nilbox tab offers no **Unread**, since **New** and **History**
+already split the unread from the read (`is:unread` and `is:read` still narrow). When nothing
+matches, the list says so and offers **Clear the filter**, and on the Nilbox tab, when the other
+list holds matches, says how many (*2 in History*) with a button that shows them. **Cleared** isn't
 filtered.
 
 ## The Worktrees view while filtered

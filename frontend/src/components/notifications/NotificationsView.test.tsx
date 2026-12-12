@@ -175,7 +175,7 @@ describe('NotificationsView', () => {
   const entries = [review, woke, released, failed]
 
   describe('tabs', () => {
-    it('counts each tab’s unread, and switches between them', async () => {
+    it('counts what each tab’s list starts on, the app’s unread and the GitHub inbox, and switches between them', async () => {
       renderPage({
         notifications: history(entries),
         threads: mirror([githubThread()], githubThreads({ status: { count: 9, unread: 4 } })),
@@ -184,12 +184,12 @@ describe('NotificationsView', () => {
       const tabs = within(screen.getByRole('tablist', { name: 'Notifications' }))
 
       expect(tabs.getByRole('tab', { name: `${brand.name} 2` })).toHaveAttribute('aria-selected', 'true')
-      expect(tabs.getByRole('tab', { name: 'GitHub 4' })).toHaveAttribute('aria-selected', 'false')
+      expect(tabs.getByRole('tab', { name: 'GitHub 9' })).toHaveAttribute('aria-selected', 'false')
 
-      await userEvent.click(tabs.getByRole('tab', { name: 'GitHub 4' }))
+      await userEvent.click(tabs.getByRole('tab', { name: 'GitHub 9' }))
 
       expect(onTab).toHaveBeenCalledExactlyOnceWith('github')
-      expect(tabs.getByRole('tab', { name: 'GitHub 4' })).toHaveAttribute('aria-selected', 'true')
+      expect(tabs.getByRole('tab', { name: 'GitHub 9' })).toHaveAttribute('aria-selected', 'true')
       expect(screen.getByRole('radiogroup', { name: 'Show' })).toHaveTextContent('Cleared')
     })
 
@@ -205,49 +205,61 @@ describe('NotificationsView', () => {
   })
 
   describe(`the ${brand.name} tab`, () => {
-    it('lists the whole history under a heading for each day', () => {
+    it('lists New, the unread, and History, the read, each under a heading for each day', async () => {
       renderPage({ notifications: history(entries) })
 
+      expect(screen.getByRole('radio', { name: 'New' })).toBeChecked()
       expect(screen.getByRole('list', { name: 'Today' })).toHaveTextContent('Add the widget cache')
-      expect(screen.getByRole('list', { name: 'Yesterday' })).toHaveTextContent('Bump the parser')
       expect(screen.getByRole('list', { name: 'Wednesday' })).toHaveTextContent('v1.4.3 is on GitHub')
+      expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Today', 'Wednesday'])
+
+      await userEvent.click(screen.getByRole('radio', { name: 'History' }))
+
+      expect(screen.getByRole('list', { name: 'Yesterday' })).toHaveTextContent('Bump the parser')
       expect(screen.getByRole('list', { name: 'Dec 30, 2025' })).toHaveTextContent('Checks failed: lint')
       expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
-        'Today',
         'Yesterday',
-        'Wednesday',
         'Dec 30, 2025',
       ])
     })
 
-    it('styles the unread apart from the read', () => {
+    it('styles the unread apart from the read', async () => {
       renderPage({ notifications: history(entries) })
 
       const unread = screen.getByRole('button', { name: own('Add the widget cache') })
-      const read = screen.getByRole('button', { name: own('Bump the parser') })
 
       expect(unread).toHaveTextContent('Unread: Review requested')
       expect(within(unread).getByText('Add the widget cache')).toHaveClass('font-semibold')
       expect(within(unread).getByTestId('notification-unread')).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('radio', { name: 'History' }))
+      const read = screen.getByRole('button', { name: own('Bump the parser') })
+
       expect(read).not.toHaveTextContent('Unread')
       expect(within(read).getByText('Bump the parser')).toHaveClass('font-normal')
     })
 
-    it('opens an entry, marks one done, and puts a read one back on the bell', async () => {
+    it('opens an entry, moves one to History with its labelled Done, and one back to New', async () => {
       const notifications = history(entries)
       renderPage({ notifications })
 
       await userEvent.click(screen.getByRole('button', { name: own('Add the widget cache') }))
       expect(onOpen).toHaveBeenCalledExactlyOnceWith(review)
 
-      await userEvent.click(screen.getByRole('button', { name: 'Done: Add the widget cache' }))
+      const done = screen.getByRole('button', { name: 'Done: Add the widget cache' })
+
+      expect(done).toHaveTextContent('Done')
+      expect(done).toHaveAttribute('title', 'Done · moves it to History')
+      expect(screen.queryByRole('button', { name: /^Mark unread: / })).not.toBeInTheDocument()
+      await userEvent.click(done)
       expect(notifications.markRead).toHaveBeenCalledExactlyOnceWith([5])
 
+      await userEvent.click(screen.getByRole('radio', { name: 'History' }))
       expect(screen.queryByRole('button', { name: 'Done: Bump the parser' })).not.toBeInTheDocument()
 
       const unread = screen.getByRole('button', { name: 'Mark unread: Bump the parser' })
 
-      expect(unread).toHaveAttribute('title', 'Mark unread · it goes back on the bell')
+      expect(unread).toHaveAttribute('title', 'Mark unread · moves it back to New and the bell')
       await userEvent.click(unread)
       expect(notifications.markUnread).toHaveBeenCalledExactlyOnceWith([4])
     })
@@ -255,7 +267,7 @@ describe('NotificationsView', () => {
     it('narrows by Show and by Type', async () => {
       renderPage({ notifications: history(entries) })
 
-      await userEvent.click(screen.getByRole('radio', { name: 'Unread' }))
+      // New lists the unread alone.
       expect(screen.queryByText('Bump the parser')).not.toBeInTheDocument()
       expect(screen.getByText('Add the widget cache')).toBeInTheDocument()
       expect(screen.getByText('v1.4.3 is on GitHub')).toBeInTheDocument()
@@ -267,15 +279,15 @@ describe('NotificationsView', () => {
       await userEvent.click(screen.getByRole('radio', { name: 'Runs' }))
       expect(screen.getByText('No failed runs.')).toBeInTheDocument()
 
+      // History lists the read alone, of the type chosen.
+      await userEvent.click(screen.getByRole('radio', { name: 'History' }))
+      expect(screen.getByText('Checks failed: lint')).toBeInTheDocument()
+
       await userEvent.click(
         within(screen.getByRole('radiogroup', { name: 'Type' })).getByRole('radio', { name: 'All' }),
       )
-      expect(screen.queryByText('Checks failed: lint')).not.toBeInTheDocument()
-
-      await userEvent.click(
-        within(screen.getByRole('radiogroup', { name: 'Show' })).getByRole('radio', { name: 'All' }),
-      )
-      expect(screen.getByText('Checks failed: lint')).toBeInTheDocument()
+      expect(screen.getByText('Bump the parser')).toBeInTheDocument()
+      expect(screen.queryByText('Add the widget cache')).not.toBeInTheDocument()
     })
 
     it('offers the Autopilot type, which lists Autopilot’s entries alone', async () => {
@@ -296,7 +308,7 @@ describe('NotificationsView', () => {
         title: 'GitHub Personal Access Token',
         securityCard: 'secret-scanning:acme-org/example-repo#3',
       })
-      const lists: NotificationLists = { ...startLists, app: { show: 'all', type: 'security' } }
+      const lists: NotificationLists = { ...startLists, app: { show: 'new', type: 'security' } }
 
       const { unmount } = renderPage({ notifications: history([...entries, leaked]), lists })
 
@@ -326,19 +338,28 @@ describe('NotificationsView', () => {
       expect(screen.getByText('Bump golang.org/x/net')).toBeInTheDocument()
     })
 
-    it('says when everything is read, and when there is nothing yet', () => {
-      const { unmount } = renderPage({
-        notifications: history([woke]),
-        lists: { ...startLists, app: { show: 'unread', type: 'all' } },
-      })
+    it('shows the nil state once nothing is new, with a way to History, and says when there is nothing yet', async () => {
+      const { unmount } = renderPage({ notifications: history([woke]) })
 
       expect(screen.getByText('You’re all caught up')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Mark all done' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Show history' }))
+      expect(screen.getByRole('radio', { name: 'History' })).toBeChecked()
+      expect(screen.getByText('Bump the parser')).toBeInTheDocument()
       unmount()
+
+      const { unmount: unmountNew } = renderPage({ notifications: history([review]) })
+
+      await userEvent.click(screen.getByRole('radio', { name: 'History' }))
+      expect(screen.getByText('No history yet')).toBeInTheDocument()
+      expect(screen.getByText('Notifications you open or mark done move here.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled()
+      unmountNew()
 
       renderPage()
 
       expect(screen.getByText('No notifications yet')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled()
+      expect(screen.queryByRole('button', { name: 'Clear history' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Mark all done' })).not.toBeInTheDocument()
     })
 
@@ -349,11 +370,22 @@ describe('NotificationsView', () => {
       expect(screen.queryByText('Add the widget cache')).not.toBeInTheDocument()
       unmount()
 
-      renderPage({ notifications: history(entries), query: 'nothing-like-it' })
+      const { unmount: unmountNone } = renderPage({ notifications: history(entries), query: 'nothing-like-it' })
 
       expect(screen.getByText('No notifications match')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Show (it|them)$/ })).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Clear the filter' }))
       expect(onClearQuery).toHaveBeenCalledOnce()
+      unmountNone()
+
+      // A filter that matches nothing new says what it matches in History, and shows it.
+      renderPage({ notifications: history(entries), query: 'parser' })
+
+      expect(screen.getByText('No notifications match')).toBeInTheDocument()
+      expect(screen.getByText(/1 in History/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Show it' }))
+      expect(screen.getByRole('radio', { name: 'History' })).toBeChecked()
+      expect(screen.getByText('Bump the parser')).toBeInTheDocument()
     })
 
     it('marks them all done', async () => {
@@ -365,15 +397,18 @@ describe('NotificationsView', () => {
       expect(notifications.markAllRead).toHaveBeenCalledOnce()
     })
 
-    it('clears the history only once asked, and says when it could not', async () => {
+    it('clears the history from History alone, only once asked, and says when it could not', async () => {
       const notifications = history(entries)
       renderPage({ notifications })
 
+      expect(screen.queryByRole('button', { name: 'Clear history' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('radio', { name: 'History' }))
+      expect(screen.queryByRole('button', { name: 'Mark all done' })).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Clear history' }))
 
       const dialog = screen.getByRole('dialog', { name: 'Clear the notification history?' })
 
-      expect(dialog).toHaveTextContent('This forgets every notification. Banners and settings stay.')
+      expect(dialog).toHaveTextContent('This forgets every read notification; unread ones, banners and settings stay.')
       await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
       expect(notifications.clear).not.toHaveBeenCalled()
 
@@ -400,10 +435,15 @@ describe('NotificationsView', () => {
 
       expect(screen.getByText('Could not load the notifications: database is locked')).toBeInTheDocument()
       expect(screen.getByText('Could not mark them: busy')).toBeInTheDocument()
-      expect(screen.getByText(/Keeps your latest 1,000 notifications/)).toBeInTheDocument()
+      expect(screen.queryByText(/Keeps your latest 1,000 notifications/)).not.toBeInTheDocument()
 
       await userEvent.click(screen.getByRole('button', { name: 'Notification settings' }))
       expect(onNotificationSettings).toHaveBeenCalledOnce()
+
+      await userEvent.click(screen.getByRole('radio', { name: 'History' }))
+      expect(screen.getByText(/Keeps your latest 1,000 notifications/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Notification settings' }))
+      expect(onNotificationSettings).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -446,7 +486,7 @@ describe('NotificationsView', () => {
       const threads = mirror(all, githubThreads({ status: { count: 5, unread: 3 } }))
       renderPage({ tab: 'github', threads })
 
-      expect(screen.getByText('3 unread · 5 in your GitHub inbox · checked 1m ago')).toBeInTheDocument()
+      expect(screen.getByText('5 in your GitHub inbox · 3 unread · checked 1m ago')).toBeInTheDocument()
 
       await userEvent.click(screen.getByRole('button', { name: 'Check GitHub now' }))
       expect(threads.checkNow).toHaveBeenCalledOnce()
@@ -458,8 +498,10 @@ describe('NotificationsView', () => {
       expect(onGitHubSettings).toHaveBeenCalledOnce()
     })
 
-    it('lists every notification by item and by day, read and unread, with its item’s state', () => {
+    it('lists every notification in the inbox by item and by day, read and unread, with its item’s state', () => {
       renderPage({ tab: 'github', threads: mirror(all), inbox })
+
+      expect(screen.getByRole('radio', { name: 'Inbox' })).toBeChecked()
 
       expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
         'Today',
@@ -497,7 +539,14 @@ describe('NotificationsView', () => {
       expect(threads.markRead).toHaveBeenLastCalledWith([4])
       expect(screen.queryByRole('button', { name: 'Mark read: Fix the parser' })).not.toBeInTheDocument()
 
-      await userEvent.click(screen.getByRole('button', { name: 'Done: Add the widget cache' }))
+      // Done is the labelled action, first; read lines stay until it.
+      const done = screen.getByRole('button', { name: 'Done: Add the widget cache' })
+      const actions = within(done.parentElement as HTMLElement).getAllByRole('button')
+
+      expect(done).toHaveTextContent('Done')
+      expect(actions[0]).toBe(done)
+      expect(screen.getByRole('button', { name: own('Fix the parser') })).toBeInTheDocument()
+      await userEvent.click(done)
       expect(threads.markDone).toHaveBeenCalledExactlyOnceWith([1, 2])
     })
 
@@ -527,11 +576,16 @@ describe('NotificationsView', () => {
     it('narrows by Show and by Type, and hides Type on Cleared', async () => {
       renderPage({ tab: 'github', threads: mirror(all) })
 
+      const show = within(screen.getByRole('radiogroup', { name: 'Show' }))
+
+      expect(show.getAllByRole('radio')).toHaveLength(2)
+      expect(show.getByRole('radio', { name: 'Inbox' })).toBeChecked()
+      expect(show.getByRole('radio', { name: 'Cleared' })).not.toBeChecked()
+
       await userEvent.click(screen.getByRole('radio', { name: 'Issues' }))
       expect(screen.getByText('Crash on start')).toBeInTheDocument()
       expect(screen.queryByText('Fix the parser')).not.toBeInTheDocument()
 
-      await userEvent.click(screen.getByRole('radio', { name: 'Unread' }))
       await userEvent.click(screen.getByRole('radio', { name: 'Releases' }))
       expect(screen.getByText('v1.4.3')).toBeInTheDocument()
 
@@ -543,15 +597,16 @@ describe('NotificationsView', () => {
       expect(screen.getByText('Nothing cleared lately')).toBeInTheDocument()
     })
 
-    it('says when nothing is unread, filters by the toolbar’s field, and offers to clear it', async () => {
-      const { unmount } = renderPage({
-        tab: 'github',
-        threads: mirror([merged]),
-        lists: { ...startLists, github: { show: 'unread', type: 'all' } },
-      })
+    it('lists a read line until Done, shows the nil state once the inbox is empty, and filters', async () => {
+      const { unmount } = renderPage({ tab: 'github', threads: mirror([merged]) })
 
-      expect(screen.getByText('You’re all caught up')).toBeInTheDocument()
+      expect(screen.getByText('Fix the parser')).toBeInTheDocument()
       unmount()
+
+      const { unmount: unmountEmpty } = renderPage({ tab: 'github', threads: mirror([]) })
+
+      expect(screen.getByText('Your GitHub inbox is empty')).toBeInTheDocument()
+      unmountEmpty()
 
       renderPage({ tab: 'github', threads: mirror(all), query: 'is:merged' })
       expect(screen.getByText('Fix the parser')).toBeInTheDocument()
@@ -936,8 +991,9 @@ describe('NotificationsView', () => {
       await userEvent.click(rows[0] as HTMLElement)
       expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/acme-org/example-repo/pull/7')
 
-      await userEvent.click(screen.getByRole('button', { name: 'GitHub’s Done view' }))
-      expect(platform.openExternal).toHaveBeenLastCalledWith('https://github.com/notifications?query=is%3Adone')
+      expect(screen.getByText(/^Notifications you mark done yourself are in/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'GitHub’s Done list' }))
+      expect(platform.openExternal).toHaveBeenLastCalledWith(doneURL)
     })
 
     it('offers to clear on its own while that is off', async () => {

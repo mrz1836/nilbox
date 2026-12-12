@@ -93,17 +93,18 @@ release, names its repository alone, and a click opens its page on GitHub; a rel
 failed is marked with a red cross, and opens the failed run there. A failed run's entry, marked the
 same way, opens Scripts → Runs with the run in its panel; a toast says why it can't when the run is
 no longer in the history, or the Scripts tab is gone (*Turn on an integration in Settings to see
-your runs.*). Point at an entry, or move the focus to it, and **✓** takes the place of its time: it
-marks the entry done, which takes it off the bell and keeps it in the history. **Mark all done**
-does that to them all. **View all** opens the [Notifications page](notifications-page.md), and
-**Notification settings** their settings.
+your runs.*). Point at an entry, or move the focus to it, and **✓ Done** takes the place of its
+time: it marks the entry done, which takes it off the bell and moves it to the page's History.
+**Mark all done** does that to them all. **View all** opens the [Notifications
+page](notifications-page.md) on **New**, the list the bell counts, and **Notification settings**
+their settings.
 
 ## Read without asking
 
 An entry is also marked read when you click its banner, and when you open its item's review or issue
-sheet, however you open it; it stays read until you mark it unread on the page. A banner left from
-before the history was cleared marks nothing, since its entry's number may belong to another by
-then.
+sheet, however you open it; it stays read, in History, until you mark it unread on the page. A
+banner left from before the history was cleared marks nothing, since its entry's number may belong
+to another by then.
 
 ## Banners
 

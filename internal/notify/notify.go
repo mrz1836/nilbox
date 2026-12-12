@@ -419,9 +419,9 @@ func (s *Store) MarkUnread(ctx context.Context, ids []int64) (int64, error) {
 	return n, nil
 }
 
-// Clear forgets every notification.
+// Clear forgets every read notification; the unread stay, on the bell and in the list.
 func (s *Store) Clear(ctx context.Context) error {
-	if err := s.q.ClearNotifications(ctx); err != nil {
+	if err := s.q.ClearReadNotifications(ctx); err != nil {
 		return fmt.Errorf("clear the notifications: %w", err)
 	}
 

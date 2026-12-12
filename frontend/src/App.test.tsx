@@ -1454,7 +1454,7 @@ describe('App’s GitHub notifications', () => {
   const unread = () =>
     githubThreads({
       status: { count: 5, unread: 2 },
-      unread: [githubThread(), githubThread({ id: 1002, number: 9, title: 'Bump the parser' })],
+      newest: [githubThread(), githubThread({ id: 1002, number: 9, title: 'Bump the parser' })],
     })
 
   // toolbar is the window's toolbar, the first banner: a page that shows may hold another.
@@ -1489,7 +1489,7 @@ describe('App’s GitHub notifications', () => {
     platform.markGitHubThreadsRead.mockResolvedValueOnce(
       githubThreads({
         status: { count: 5, unread: 1 },
-        unread: [githubThread({ id: 1002, number: 9, title: 'Bump the parser' })],
+        newest: [githubThread({ id: 1002, number: 9, title: 'Bump the parser' })],
       }),
     )
     await renderApp()
@@ -1497,14 +1497,14 @@ describe('App’s GitHub notifications', () => {
 
     const panel = await openButton()
 
-    await userEvent.click(panel.getByRole('button', { name: /^Review requested.*Add the widget cache/ }))
+    await userEvent.click(panel.getByRole('button', { name: /^Unread:\s?Review requested.*Add the widget cache/ }))
 
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/acme-org/example-repo/pull/7')
     await waitFor(() => {
       expect(platform.markGitHubThreadsRead).toHaveBeenCalledExactlyOnceWith([githubThread().id])
     })
 
-    await userEvent.click(panel.getByRole('button', { name: /^Review requested.*Bump the parser/ }))
+    await userEvent.click(panel.getByRole('button', { name: /^Unread:\s?Review requested.*Bump the parser/ }))
 
     expect(platform.openExternal).toHaveBeenLastCalledWith('https://github.com/acme-org/example-repo/pull/9')
     await waitFor(() => {
@@ -1518,7 +1518,7 @@ describe('App’s GitHub notifications', () => {
     platform.markGitHubThreadsDone.mockImplementation(() => {
       const left = githubThreads({
         status: { count: 4, unread: 1 },
-        unread: [githubThread({ id: 1002, number: 9, title: 'Bump the parser' })],
+        newest: [githubThread({ id: 1002, number: 9, title: 'Bump the parser' })],
       })
 
       platform.githubThreadsSnapshot.mockResolvedValue(left)
@@ -1536,7 +1536,7 @@ describe('App’s GitHub notifications', () => {
     await waitFor(() => {
       expect(panel.queryByText('Add the widget cache')).not.toBeInTheDocument()
     })
-    expect(within(toolbar()).getByTestId('github-threads-count')).toHaveTextContent('1')
+    expect(within(toolbar()).getByTestId('github-threads-count')).toHaveTextContent('4')
     expect(platform.openExternal).not.toHaveBeenCalled()
   })
 
@@ -1562,14 +1562,14 @@ describe('App’s GitHub notifications', () => {
     expect(called).toEqual(['githubThreadsSnapshot'])
   })
 
-  it('leaves the cards out of it: only the toolbar’s button shows the unread notifications', async () => {
+  it('leaves the cards out of it: only the toolbar’s button counts the GitHub inbox', async () => {
     platform.githubThreadsSnapshot.mockResolvedValue(unread())
     await renderApp()
 
     const card = await row('Add the widget cache')
 
     await waitFor(() => {
-      expect(within(toolbar()).getByTestId('github-threads-count')).toHaveTextContent('2')
+      expect(within(toolbar()).getByTestId('github-threads-count')).toHaveTextContent('5')
     })
     expect(card).not.toHaveTextContent(/on GitHub/)
   })
@@ -1636,7 +1636,7 @@ describe('App’s GitHub notifications', () => {
     platform.githubThreadsSnapshot.mockResolvedValue(unread())
     await renderApp()
     await waitFor(() => {
-      expect(toolbarButton()).toHaveAccessibleName('GitHub notifications, 2 unread, 5 in your inbox')
+      expect(toolbarButton()).toHaveAccessibleName('GitHub notifications, 5 in your inbox, 2 unread')
     })
     await openGitHubSettings()
     const reads = platform.githubThreadsSnapshot.mock.calls.length
@@ -1666,7 +1666,7 @@ describe('App’s GitHub notifications', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check again' }))
 
     expect(await screen.findByText(/^5 in your GitHub inbox · checked/)).toBeInTheDocument()
-    expect(toolbarButton()).toHaveAccessibleName('GitHub notifications, 2 unread, 5 in your inbox')
+    expect(toolbarButton()).toHaveAccessibleName('GitHub notifications, 5 in your inbox, 2 unread')
     expect(platform.checkGitHubThreadsNow).toHaveBeenCalledOnce()
     // Opening the settings read the mirror once, as the button's opening did; nothing else.
     expect(platform.githubThreadsSnapshot).toHaveBeenCalledTimes(2)
@@ -2473,7 +2473,9 @@ describe('the Notifications page', () => {
     await userEvent.click(tabs.getByRole('tab', { name: `${brand.name} 1` }))
 
     expect(platform.setNotificationsTab).toHaveBeenCalledExactlyOnceWith('app')
-    expect(await screen.findByRole('list', { name: 'Yesterday' })).toHaveTextContent('Bump the parser')
+    // It opens on New: the unread alone, as its tab counts them.
+    expect(await screen.findByRole('list', { name: 'Today' })).toHaveTextContent('Add the widget cache')
+    expect(screen.queryByText('Bump the parser')).not.toBeInTheDocument()
   })
 
   it('lists every GitHub notification only while its GitHub tab shows', async () => {
@@ -2486,10 +2488,10 @@ describe('the Notifications page', () => {
     expect(platform.githubThreadsList).not.toHaveBeenCalled()
   })
 
-  it('opens on each quick view’s tab from its View all', async () => {
+  it('opens on each quick view’s tab from its View all, at the list the quick view counts', async () => {
     platform.listNotifications.mockResolvedValue({ items: [review()], unread: 1 })
     platform.githubThreadsSnapshot.mockResolvedValue(
-      githubThreads({ status: { count: 1, unread: 1 }, unread: [githubThread()] }),
+      githubThreads({ status: { count: 1, unread: 1 }, newest: [githubThread()] }),
     )
     platform.githubThreadsList.mockResolvedValue(githubThreadList({ threads: [githubThread()] }))
     await renderApp()
@@ -2502,12 +2504,28 @@ describe('the Notifications page', () => {
     expect(views().getByRole('button', { name: 'Notifications' })).toHaveAttribute('aria-pressed', 'true')
     expect(tabs.getByRole('tab', { name: 'GitHub 1' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByRole('list', { name: 'Today' })).toHaveTextContent('Add the widget cache')
+    expect(screen.getByRole('radio', { name: 'Inbox' })).toBeChecked()
+    await userEvent.click(screen.getByRole('radio', { name: 'Cleared' }))
 
     await userEvent.click(screen.getByRole('button', { name: '1 unread notifications' }))
     await userEvent.click(screen.getByRole('button', { name: 'View all' }))
 
     expect(tabs.getByRole('tab', { name: `${brand.name} 1` })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('radio', { name: 'New' })).toBeChecked()
     expect(platform.setNotificationsTab).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('radio', { name: 'History' }))
+
+    // Choosing a tab leaves its Show as it was; View all sets it back.
+    await userEvent.click(tabs.getByRole('tab', { name: 'GitHub 1' }))
+    expect(screen.getByRole('radio', { name: 'Cleared' })).toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: /^GitHub notifications/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'View all' }))
+    expect(screen.getByRole('radio', { name: 'Inbox' })).toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: '1 unread notifications' }))
+    await userEvent.click(screen.getByRole('button', { name: 'View all' }))
+    expect(screen.getByRole('radio', { name: 'New' })).toBeChecked()
   })
 
   it('filters with the toolbar’s field, which ⌘F focuses, counting what the list shows', async () => {
@@ -2526,6 +2544,13 @@ describe('the Notifications page', () => {
 
     const header = within(field.closest('header') as HTMLElement)
 
+    // New lists the unread alone; what the field matches is in History, which it offers.
+    await waitFor(() => {
+      expect(header.getByRole('status')).toHaveTextContent('No matches')
+    })
+    expect(await screen.findByText('No notifications match')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show it' }))
+
     await waitFor(() => {
       expect(header.getByRole('status')).toHaveTextContent('1 match')
     })
@@ -2534,7 +2559,7 @@ describe('the Notifications page', () => {
     expect(page.queryByText('Add the widget cache')).not.toBeInTheDocument()
     expect(page.getByText('Bump the parser')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('radio', { name: 'Unread' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'New' }))
 
     expect(await screen.findByText('No notifications match')).toBeInTheDocument()
     expect(header.getByRole('status')).toHaveTextContent('No matches')

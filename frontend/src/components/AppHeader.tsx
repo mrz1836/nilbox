@@ -124,36 +124,37 @@ function worktreesTitle(count: number, attention: number): string {
   return attention > 0 ? `${worktrees}, ${formatCount(attention)} done on GitHub but still on disk` : worktrees
 }
 
-// githubUnread is how many of the user's GitHub notifications are unread, counted only
-// while the app reads them, as the settings say before the mirror does.
-function githubUnread(props: AppHeaderProps): number {
+// githubInbox is how many notifications the user's GitHub inbox holds, read or unread, as
+// the GitHub tab's Inbox lists them: Done, not a read, takes one out. Counted only while
+// the app reads them, as the settings say before the mirror does.
+function githubInbox(props: AppHeaderProps): number {
   const status = props.githubThreads?.snapshot?.status
 
   if (props.settings?.githubNotifications.read === false || status?.reading !== true) {
     return 0
   }
 
-  return status.unread
+  return status.count
 }
 
-// notificationsTitle explains the Notifications tab's count: "3 unread in <app> · 12
-// unread on GitHub", each part only when it counts something.
+// notificationsTitle explains the Notifications tab's count: "3 unread in <app> · 12 in
+// your GitHub inbox", each part only when it counts something.
 function notificationsTitle(own: number, github: number): string {
   return [
     own > 0 ? `${formatCount(own)} unread in ${brand.name}` : '',
-    github > 0 ? `${formatCount(github)} unread on GitHub` : '',
+    github > 0 ? `${formatCount(github)} in your GitHub inbox` : '',
   ]
     .filter((part) => part !== '')
     .join(' · ')
 }
 
-// tabCount is the count a tab shows; Prompts and Settings show none. Notifications counts
-// the unread, the app's own and GitHub's together. Autopilot counts the agents working,
-// with an amber dot while something waits for the user and a red one while a routine is
-// broken or can't run, and says whether it runs now (live). Security counts its open cards,
-// with an amber dot while one asks something of the user. Scripts counts the runs going,
-// with a red dot after a run failed until it is opened, and an amber one while a tool
-// that's on can't be used.
+// tabCount is the count a tab shows; Prompts and Settings show none. Notifications counts what its
+// tabs list first: the app's own unread and the GitHub inbox, together. Autopilot counts the agents
+// working, with an amber dot while something waits for the user and a red one while a routine is
+// broken or can't run, and says whether it runs now (live). Security counts the repositories with
+// open alerts (its open repository cards), with an amber dot while one asks something of the user.
+// Scripts counts the runs going, with a red dot after a run failed until it is opened, and an amber
+// one while a tool that's on can't be used.
 function tabCount(id: View, props: AppHeaderProps): TabCount {
   const { inboxCount = 0, worktreeCount = 0, worktreeAttention = 0, scripts = null, autopilot = null } = props
 
@@ -176,7 +177,7 @@ function tabCount(id: View, props: AppHeaderProps): TabCount {
       }
     case 'notifications': {
       const own = props.notifications?.log.unread ?? 0
-      const github = githubUnread(props)
+      const github = githubInbox(props)
 
       return { count: own + github, title: notificationsTitle(own, github), attention: false }
     }
