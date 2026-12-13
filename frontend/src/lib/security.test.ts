@@ -675,9 +675,9 @@ describe('the Security tab’s words', () => {
       'Secret scanning alerts are shown only to the repository’s admins, so what is open there isn’t known.',
     )
     expect(badgeTitle(0, 0)).toBe('Nothing open')
-    expect(badgeTitle(4, 0)).toBe('4 open cards')
-    expect(badgeTitle(1, 1)).toBe('1 open card · 1 needs you')
-    expect(badgeTitle(3, 2)).toBe('3 open cards · 2 need you')
+    expect(badgeTitle(4, 0)).toBe('4 repositories with open alerts')
+    expect(badgeTitle(1, 1)).toBe('1 repository with open alerts · 1 needs you')
+    expect(badgeTitle(3, 2)).toBe('3 repositories with open alerts · 2 need you')
   })
 })
 

@@ -1,5 +1,5 @@
 // The user's GitHub notifications as the window shows them: the toolbar button's badge and
-// counts, the newest unread grouped by the item each is about, and the words for GitHub's
+// counts, the newest in the inbox grouped by the item each is about, and the words for GitHub's
 // reasons. The backend mirrors them (internal/ghthreads) and gives
 // no URL GitHub returned: every link here is built from an item's repository, kind, and
 // number, with fixed strings.
@@ -108,9 +108,9 @@ export function reasonsText(reasons: readonly string[]): string {
   return [...new Set(reasons.filter((r) => r !== '').map(reasonText))].join(', ')
 }
 
-// countsText says what the user's GitHub inbox holds, the unread first, as the toolbar's
-// badge counts them: "5 unread · 38 in your GitHub inbox", or that it is empty, or that it
-// hasn't been read yet.
+// countsText says what the user's GitHub inbox holds, the inbox first, as the toolbar's
+// badge and the tab count it, then how many of it are unread: "38 in your GitHub inbox · 5
+// unread", or that it is empty, or that it hasn't been read yet.
 export function countsText(status: GitHubThreadsStatus): string {
   if (status.lastPassAt === '') {
     return 'Not read from GitHub yet'
@@ -122,12 +122,12 @@ export function countsText(status: GitHubThreadsStatus): string {
 
   const inbox = `${formatCount(status.count)} in your GitHub inbox`
 
-  return status.unread > 0 ? `${formatCount(status.unread)} unread · ${inbox}` : inbox
+  return status.unread > 0 ? `${inbox} · ${formatCount(status.unread)} unread` : inbox
 }
 
-// summaryText is the panel's line under its title: the counts, the unread first as the
-// badge counts them, then when GitHub was last checked, or that a check is under way: "5
-// unread · 38 in your GitHub inbox · checked 2m ago".
+// summaryText is the panel's line under its title: the counts, the inbox first as the badge
+// counts it, then when GitHub was last checked, or that a check is under way: "38 in your
+// GitHub inbox · 5 unread · checked 2m ago".
 export function summaryText(now: Date, status: GitHubThreadsStatus, checking: boolean): string {
   const counts = countsText(status)
 
@@ -150,7 +150,8 @@ export function checkedText(now: Date, status: GitHubThreadsStatus): string {
   return ago === '' ? inbox : `${inbox} · checked ${ago}`
 }
 
-// buttonLabel names the toolbar button with what its badge or dot says, the unread first.
+// buttonLabel names the toolbar button with what its badge or dot says, the inbox first, as
+// the badge counts it.
 export function buttonLabel(status: GitHubThreadsStatus): string {
   if (status.access === 'refused') {
     return 'GitHub notifications, can’t be read'
@@ -160,9 +161,9 @@ export function buttonLabel(status: GitHubThreadsStatus): string {
     return 'GitHub notifications'
   }
 
-  const unread = status.unread > 0 ? `${formatCount(status.unread)} unread, ` : ''
+  const unread = status.unread > 0 ? `, ${formatCount(status.unread)} unread` : ''
 
-  return `GitHub notifications, ${unread}${formatCount(status.count)} in your inbox`
+  return `GitHub notifications, ${formatCount(status.count)} in your inbox${unread}`
 }
 
 // refusal is why GitHub refuses the notifications, as the status words it.
@@ -183,8 +184,8 @@ export function askAgainText(now: Date, status: GitHubThreadsStatus): string {
 }
 
 // ThreadGroup is one line of a list of notifications: every notification about one item,
-// or one about no item. The toolbar's panel lists the unread alone; the Notifications page
-// lists the read too.
+// or one about no item. The toolbar's panel lists the newest in the inbox, read and unread;
+// the Notifications page lists every one.
 export interface ThreadGroup {
   key: string
   // item is the item the notifications are about, or null for one about no item.
@@ -278,9 +279,10 @@ export function stateWords(state: GitHubThreadState): string {
   }
 }
 
-// GitHubShow is what the page's GitHub tab shows: the unread notifications, every one, or
+// GitHubShow is what the page's GitHub tab shows: Inbox, every notification still in the
+// GitHub inbox, read and unread, since Done, not a read, takes one out of it; or Cleared,
 // what clearing did.
-export type GitHubShow = 'unread' | 'all' | 'cleared'
+export type GitHubShow = 'inbox' | 'cleared'
 
 // GitHubTypeID is one of the GitHub tab's types, as its Type control offers it and type:
 // names it in the toolbar's field.
@@ -349,15 +351,15 @@ export function threadTone(group: Pick<ThreadGroup, 'subjectType' | 'title'>): R
   return alertSubjects.has(group.subjectType) ? 'warning' : null
 }
 
-// filterThreads picks the notifications a list shows, in their order: the unread alone or
-// all of them, of one type or every type. Cleared lists the clears instead, and no
-// notification.
+// filterThreads picks the notifications a list shows, in their order: every one still in
+// the inbox (Inbox), read and unread, of one type or every type. Cleared lists the clears
+// instead, and no notification.
 export function filterThreads(threads: readonly GitHubThread[], show: GitHubShow, type: GitHubTypeID): GitHubThread[] {
   if (show === 'cleared') {
     return []
   }
 
-  return threads.filter((t) => (show === 'all' || t.unread) && (type === 'all' || githubTypeOf(t) === type))
+  return threads.filter((t) => type === 'all' || githubTypeOf(t) === type)
 }
 
 // ClearTrigger is a moment the work behind a notification is finished, which clears it

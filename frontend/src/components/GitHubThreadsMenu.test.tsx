@@ -92,20 +92,20 @@ function calledPlatform(): string[] {
 }
 
 describe('GitHubThreadsMenu', () => {
-  it('counts the unread on its badge, as the panel lists them', () => {
+  it('counts the GitHub inbox on its badge, read and unread, as the panel lists them', () => {
     renderMenu(state(githubThreads({ status: { count: 38, unread: 5 } })))
 
-    expect(button()).toHaveAccessibleName('GitHub notifications, 5 unread, 38 in your inbox')
+    expect(button()).toHaveAccessibleName('GitHub notifications, 38 in your inbox, 5 unread')
 
     const badge = screen.getByTestId('github-threads-count')
-    expect(badge).toHaveTextContent('5')
+    expect(badge).toHaveTextContent('38')
     expect(badge).toHaveClass('bg-accent')
   })
 
-  it('shows no count once none are unread, read ones in the inbox or not', () => {
+  it('still counts the read ones in the inbox once none are unread: only Done takes one out', () => {
     renderMenu(state(githubThreads({ status: { count: 38 } })))
 
-    expect(screen.queryByTestId('github-threads-count')).not.toBeInTheDocument()
+    expect(screen.getByTestId('github-threads-count')).toHaveTextContent('38')
     expect(button()).toHaveAccessibleName('GitHub notifications, 38 in your inbox')
   })
 
@@ -190,39 +190,40 @@ describe('GitHubThreadsMenu', () => {
 
   it('reads the mirror again as it opens, and sends GitHub nothing and marks nothing read', async () => {
     const threads = state(
-      githubThreads({ status: { count: 38, unread: 2 }, unread: [githubThread(), githubThread({ id: 2, number: 9 })] }),
+      githubThreads({ status: { count: 38, unread: 2 }, newest: [githubThread(), githubThread({ id: 2, number: 9 })] }),
     )
     renderMenu(threads, false)
 
     const panel = await open()
 
     expect(panel.getByRole('heading', { name: 'GitHub notifications' })).toBeInTheDocument()
-    expect(panel.getByText(/^2 unread · 38 in your GitHub inbox · checked /)).toBeInTheDocument()
+    expect(panel.getByText(/^38 in your GitHub inbox · 2 unread · checked /)).toBeInTheDocument()
     expect(threads.reload).toHaveBeenCalledOnce()
     expect(threads.checkNow).not.toHaveBeenCalled()
     expect(threads.markRead).not.toHaveBeenCalled()
     expect(calledPlatform()).toEqual([])
-    // The badge still counts what it counted: nothing was marked read.
-    expect(screen.getByTestId('github-threads-count')).toHaveTextContent('2')
+    // The badge still counts what it counted.
+    expect(screen.getByTestId('github-threads-count')).toHaveTextContent('38')
   })
 
-  it('lists the newest unread grouped by item, and opens a line on GitHub, marking it read', async () => {
+  it('lists the newest in the inbox, read or unread, grouped by item, and opens a line on GitHub, marking it read', async () => {
     const threads = state(
       githubThreads({
         status: { count: 5, unread: 3 },
-        unread: [
+        newest: [
           githubThread({ id: 1, reason: 'mention', updatedAt: '2026-06-15T11:58:00Z' }),
           githubThread({ id: 2, kind: 'issue', number: 9, subjectType: 'Issue', title: 'Fix the parser' }),
           githubThread({ id: 3, reason: 'review_requested' }),
+          githubThread({ id: 4, number: 11, title: 'Drop the old cache', unread: false }),
         ],
       }),
     )
     renderMenu(threads)
 
     const panel = await open()
-    const lines = within(panel.getByRole('list', { name: 'Unread on GitHub' })).getAllByRole('listitem')
+    const lines = within(panel.getByRole('list', { name: 'In your GitHub inbox' })).getAllByRole('listitem')
 
-    expect(lines).toHaveLength(2)
+    expect(lines).toHaveLength(3)
     expect(lines[0]).toHaveTextContent('Mentioned, Review requested · 2 unread')
     expect(lines[0]).toHaveTextContent('2m ago')
     expect(lines[0]).toHaveTextContent('Add the widget cache')
@@ -241,13 +242,20 @@ describe('GitHubThreadsMenu', () => {
 
     await userEvent.click(panel.getByRole('button', { name: line('Add the widget cache') }))
     expect(threads.markRead).toHaveBeenLastCalledWith([1, 3])
+
+    // A read line tells it is read, and opening it marks nothing: it stays until Done.
+    expect(lines[2]?.querySelector('[data-testid="thread-unread"]')).toBeNull()
+    expect(lines[0]?.querySelector('[data-testid="thread-unread"]')).not.toBeNull()
+    await userEvent.click(panel.getByRole('button', { name: line('Drop the old cache') }))
+    expect(platform.openExternal).toHaveBeenLastCalledWith('https://github.com/acme-org/example-repo/pull/11')
+    expect(threads.markRead).toHaveBeenCalledTimes(2)
   })
 
   it('opens a notification about no item on its repository’s page, and every title as text', async () => {
     const threads = state(
       githubThreads({
         status: { count: 3, unread: 3 },
-        unread: [
+        newest: [
           githubThread({ id: 5, kind: '', number: 0, subjectType: 'Release', title: 'v1.4.3', reason: 'subscribed' }),
           githubThread({
             id: 7,
@@ -284,7 +292,7 @@ describe('GitHubThreadsMenu', () => {
     const threads = state(
       githubThreads({
         status: { count: 2, unread: 2 },
-        unread: [githubThread({ id: 1 }), githubThread({ id: 3, reason: 'mention' })],
+        newest: [githubThread({ id: 1 }), githubThread({ id: 3, reason: 'mention' })],
       }),
     )
     renderMenu(threads)
@@ -303,14 +311,14 @@ describe('GitHubThreadsMenu', () => {
       state(
         githubThreads({
           status: { count: 2, unread: 2 },
-          unread: [githubThread({ id: 1 }), githubThread({ id: 2, number: 9, title: 'Fix the parser' })],
+          newest: [githubThread({ id: 1 }), githubThread({ id: 2, number: 9, title: 'Fix the parser' })],
         }),
         { finishing: new Set([1]), reading: new Set([2]) },
       ),
     )
 
     const panel = await open()
-    const lines = within(panel.getByRole('list', { name: 'Unread on GitHub' })).getAllByRole('listitem')
+    const lines = within(panel.getByRole('list', { name: 'In your GitHub inbox' })).getAllByRole('listitem')
     const done = panel.getByRole('button', { name: 'Marking done: Add the widget cache' })
 
     expect(lines[0]).toHaveAttribute('aria-busy', 'true')
@@ -323,7 +331,7 @@ describe('GitHubThreadsMenu', () => {
   })
 
   it('says why a mark failed, until it is dismissed', async () => {
-    const threads = state(githubThreads({ status: { count: 1, unread: 1 }, unread: [githubThread()] }), {
+    const threads = state(githubThreads({ status: { count: 1, unread: 1 }, newest: [githubThread()] }), {
       markError: 'GitHub asked for a pause before the next change. Try again in a minute.',
     })
     renderMenu(threads)
@@ -353,12 +361,12 @@ describe('GitHubThreadsMenu', () => {
     expect(panel.getByText(/· checking…$/)).toBeInTheDocument()
   })
 
-  it('says when nothing is unread', async () => {
-    renderMenu(state(githubThreads({ status: { count: 4 } })))
+  it('says when the GitHub inbox is empty', async () => {
+    renderMenu(state(githubThreads()))
 
     const panel = await open()
 
-    expect(panel.getByText('Nothing unread')).toBeInTheDocument()
+    expect(panel.getByText('Your GitHub inbox is empty')).toBeInTheDocument()
     expect(panel.queryByRole('list')).not.toBeInTheDocument()
   })
 

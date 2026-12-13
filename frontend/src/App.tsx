@@ -549,7 +549,7 @@ type NavAction =
   | { type: 'search'; view: SearchView; query: string }
   | { type: 'filterBy'; view: 'inbox' | 'security'; key: string; value: string }
   | { type: 'setFilter'; view: 'inbox' | 'security'; key: string; value: string; negated: boolean }
-  | { type: 'notifications'; tab: NotificationsTab }
+  | { type: 'notifications'; tab: NotificationsTab; viewAll?: boolean }
   | { type: 'notificationLists'; lists: NotificationLists }
 
 const startNav: Nav = {
@@ -587,10 +587,11 @@ function search(nav: Nav, view: SearchView, query: string): Nav {
 // is surely in it; search sets a page's query; filterBy adds a filter to the inbox's or
 // the Security tab's query, or takes it away; setFilter adds one value to a key's filters
 // there (excluding ones with negated), or takes it out where the query has it, as the
-// Security tab's tiles and switches do; notifications opens the Notifications page on a tab, as View
-// all does and as choosing a tab there does; and notificationLists sets its tabs' Show and
-// Type. filterBy and setFilter edit the query as typed, never the page's deferred one, so no
-// keystroke is lost.
+// Security tab's tiles and switches do; notifications opens the Notifications page on a tab, as
+// choosing a tab there does, or as View all does (viewAll), which also sets that tab's Show
+// back to where it starts, so the list shown is the one the quick view's count counts; and
+// notificationLists sets its tabs' Show and Type. filterBy and setFilter edit the query as
+// typed, never the page's deferred one, so no keystroke is lost.
 function navigate(nav: Nav, action: NavAction): Nav {
   const specOf = (view: 'inbox' | 'security'): QuerySpec => (view === 'inbox' ? inboxSpec : securitySpec)
 
@@ -629,10 +630,22 @@ function navigate(nav: Nav, action: NavAction): Nav {
       return search(nav, view, write(src, key, value, specOf(view), negated))
     }
     case 'notifications':
-      return visit(nav, 'notifications', { notificationsTab: action.tab, historyFocus: false })
+      return visit(nav, 'notifications', {
+        notificationsTab: action.tab,
+        historyFocus: false,
+        ...(action.viewAll === true && { notificationLists: startShow(nav.notificationLists, action.tab) }),
+      })
     case 'notificationLists':
       return { ...nav, notificationLists: action.lists }
   }
+}
+
+// startShow is lists with tab's Show back to where the window starts it (New, or Inbox),
+// its Type as it was.
+function startShow(lists: NotificationLists, tab: NotificationsTab): NotificationLists {
+  return tab === 'app'
+    ? { ...lists, app: { ...lists.app, show: startLists.app.show } }
+    : { ...lists, github: { ...lists.github, show: startLists.github.show } }
 }
 
 // useQueryOf is a page's query as its page filters by it: a step behind while the window
@@ -1090,10 +1103,10 @@ export function App() {
   }
 
   // viewNotifications opens the Notifications page on a tab, as each quick view's View all
-  // does.
+  // does, at the list the quick view counts: New, or Inbox.
   const viewNotifications = (tab: NotificationsTab) => {
     clearReveal()
-    go({ type: 'notifications', tab })
+    go({ type: 'notifications', tab, viewAll: true })
   }
 
   const { closeToast: closeSweepToast } = sweeps

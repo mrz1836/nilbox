@@ -38,13 +38,14 @@ export interface GitHubThreadsMenuProps {
 }
 
 // GitHubThreadsMenu is the toolbar's GitHub notifications button, beside the bell: the
-// mark, with the count of the unread notifications in the user's GitHub inbox up to 99+,
-// none at none, or a warning dot while GitHub refuses the token them. It isn't there while
+// mark, with the count of the notifications in the user's GitHub inbox, read or unread, up
+// to 99+, none at none, or a warning dot while GitHub refuses the token them. It isn't there while
 // the app doesn't read them, as the settings say before the mirror does, and its panel
 // closes as it goes. A click opens the counts and when GitHub was last checked, with a
 // button that checks it now; why they can't be read; the offer to clear them on their own;
-// and the newest unread, grouped by item. A line opens on GitHub and is marked read there,
-// as GitHub's own inbox does, and its Done marks it done. While a bulk mark runs (Mark all
+// and the newest still in the inbox, read or unread, grouped by item. A line opens on
+// GitHub and is marked read there, as GitHub's own inbox does, and stays until its Done
+// marks it done, which takes it out of the inbox. While a bulk mark runs (Mark all
 // done), its progress shows at the top, from any page. View all opens the Notifications
 // page's GitHub tab, which lists every notification. Opening the panel reads the app's own
 // mirror again, from the database: it sends GitHub nothing and marks nothing read.
@@ -78,7 +79,7 @@ export function GitHubThreadsMenu({
 
   const { status } = snapshot
   const refused = status.access === 'refused'
-  const groups = threadGroups(snapshot.unread)
+  const groups = threadGroups(snapshot.newest)
   const label = buttonLabel(status)
 
   const onToggle = () => {
@@ -93,11 +94,14 @@ export function GitHubThreadsMenu({
     void checkNow()
   }
 
-  // openLine opens a line on GitHub, at a link built from its parts, and marks its
+  // openLine opens a line on GitHub, at a link built from its parts, and marks its unread
   // notifications read there, as GitHub's own inbox does.
   const openLine = (group: ThreadGroup) => {
     openExternal(groupURL(group))
-    void markRead(group.ids)
+
+    if (group.unreadIds.length > 0) {
+      void markRead(group.unreadIds)
+    }
   }
 
   const holds = (set: ReadonlySet<number>, group: ThreadGroup) => group.ids.some((threadID) => set.has(threadID))
@@ -113,7 +117,7 @@ export function GitHubThreadsMenu({
             className="absolute top-1 right-1 size-2 rounded-full bg-warning ring-2 ring-surface"
           />
         ) : (
-          <CountDot count={status.unread} testId="github-threads-count" />
+          <CountDot count={status.count} testId="github-threads-count" />
         )}
       </ToolbarPopoverButton>
       <PopoverPanel
@@ -172,9 +176,9 @@ export function GitHubThreadsMenu({
           <TurnOnClearing settings={settings} onSaved={onSettingsSaved} onTurnedOn={check} />
         )}
         {groups.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-muted">Nothing unread</p>
+          <p className="px-4 py-6 text-center text-sm text-muted">Your GitHub inbox is empty</p>
         ) : (
-          <ul aria-label="Unread on GitHub" className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+          <ul aria-label="In your GitHub inbox" className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
             {groups.map((group) => (
               <ThreadRow
                 key={group.key}

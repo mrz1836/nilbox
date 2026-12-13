@@ -29,7 +29,8 @@ export interface NotificationsState {
   markAllRead: () => void
   markItemRead: (itemId: number) => void
   markError: string
-  // clear forgets the history, and rejects with the reason it could not.
+  // clear forgets the history, every read entry, keeping the unread, and rejects with the
+  // reason it could not.
   clear: () => Promise<void>
 }
 
@@ -37,6 +38,13 @@ export interface NotificationsState {
 type Mark = { type: 'read'; ids: readonly number[] } | { type: 'unread'; ids: readonly number[] } | { type: 'all' }
 
 const emptyLog: NotificationLog = { items: [], unread: 0 }
+
+// unreadLog is log with its read entries forgotten, as Clear history leaves it.
+function unreadLog(log: NotificationLog): NotificationLog {
+  const items = log.items.filter((n) => !n.read)
+
+  return { items, unread: items.length }
+}
 
 // marked is a log with mark made.
 function marked(log: NotificationLog, mark: Mark): NotificationLog {
@@ -100,7 +108,7 @@ export function useNotifications(): NotificationsState {
 
   const clear = () =>
     clearNotifications().then(() => {
-      history.set(() => emptyLog)
+      history.set((was) => unreadLog(was ?? emptyLog))
     })
 
   return {

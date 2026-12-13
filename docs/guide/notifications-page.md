@@ -4,9 +4,13 @@
 
 The **Notifications** tab, beside **Inbox**, holds everything the bell and the GitHub button
 are quick views of, on two tabs: **Nilbox**, the app's own notifications, and **GitHub**, your
-[GitHub notifications](github-notifications.md). Each tab counts its unread. The page opens on
-the tab you chose last, unless a quick view's **View all** asks for the other; the choice is
-the window's memory, which a [backup](backing-up.md) never holds.
+[GitHub notifications](github-notifications.md). Each tab counts what its list opens on, so
+reaching zero empties it: the Nilbox tab its unread (**New**), and the GitHub tab every
+notification still in your GitHub inbox, read or not (**Inbox**), since on GitHub it's **Done**,
+not a read, that takes one out. The **Notifications** tab in the window's header adds the two.
+The page opens on the tab you chose last, unless a quick view's **View all** asks for the other,
+which also opens that tab on the list its quick view counts (**New**, or **Inbox**); the choice
+is the window's memory, which a [backup](backing-up.md) never holds.
 
 Each tab lists what it holds newest first, under a heading for each day (**Today**,
 **Yesterday**, the weekday within the week, then the date), which stays at the top as its day
@@ -14,34 +18,47 @@ scrolls past. An unread entry carries a dot and a bolder title. One that tells o
 wrong (a failed run or release, a workflow run GitHub says failed, a leaked secret) stands out in red,
 with a faint red wash and a bar at its edge, and one that wants a look (a security alert, the API
 budget draining, a routine waiting on you) in amber; the bell's and the GitHub button's quick views
-show them the same way. **Show** picks **Unread** or
-**All** (the default), and **Type** what kind; the toolbar's field [filters](filtering.md) the
-list too. Long lists stay quick: only the rows near the screen are drawn.
+show them the same way. **Show** picks the tab's list, and **Type** what kind; the toolbar's
+field [filters](filtering.md) the list too. Long lists stay quick: only the rows near the screen
+are drawn.
 
 ## Nilbox
 
-The whole history, up to the latest 1,000, in the local database (the `notifications` table),
-whether or not a banner was shown. **Type** is **Reviews**, **Assigned**, **Snoozes**, **Releases**,
-**Runs**, **Status**, **API budget**, **Updates**, **Autopilot** (its five kinds together,
-offered while Autopilot (beta) is on), or **Security** (the [Security tab](security-alerts.md)'s
-four kinds together, offered while Security alerts (beta) is on, whose entries open their card in
-the tab). Click an entry to open it as the bell does, which marks
-it read. Point at one: an unread entry offers **✓ Done**, and a read one **Mark unread**, which
-puts it back on the bell. **Mark all done** marks them all read, and **Clear history** forgets every
-notification, after asking; banners and settings stay.
+Up to the latest 1,000 notifications, in the local database (the `notifications` table), whether
+or not a banner was shown, in two lists, each entry in exactly one:
+
+- **New** (where the tab opens) lists the unread, which the bell and the tab count. **Mark all
+  done** marks them all read. With nothing new, it says *You're all caught up*, with **Show
+  history**.
+- **History** lists the read: what you opened or marked done. **Clear history** forgets every
+  read notification, after asking; unread ones, banners, and settings stay. With nothing read yet,
+  it says *No history yet*.
+
+**Type** is **Reviews**, **Assigned**, **Snoozes**, **Releases**, **Runs**, **Status**, **API
+budget**, **Updates**, **Autopilot** (its five kinds together, offered while Autopilot (beta) is
+on), or **Security** (the [Security tab](security-alerts.md)'s four kinds together, offered while
+Security alerts (beta) is on, whose entries open their card in the tab). Click an entry to open it
+as the bell does, which marks it read and moves it to History. Point at one: an entry in New offers
+**✓ Done**, which moves it to History, and one in History **Mark unread**, which moves it back to
+New and the bell. When the toolbar's field matches nothing in the list shown but does in the other,
+the note says so (*2 in History*) with a button that shows them.
 
 ## GitHub
 
-Every notification Nilbox keeps a copy of, read and unread, grouped by the pull request or issue
-each is about, with the counts and when GitHub was last checked, a refresh button that checks it
-now, **Open on GitHub**, and **Settings**. It says why GitHub refuses the token, why the last check
-failed, and when GitHub holds more than the newest 1,000. **Type** is **Pull requests**, **Issues**,
-**Releases**, **Actions** (workflow runs), or **Other**. A line whose item is merged or closed says
-so. Click a line to open it on GitHub, which marks its unread notifications read there; point at it
-for **Show in inbox** (while the inbox lists its item), **Mark read**, and **Done**. Each goes to
-GitHub at once, one line at a time, through the same paced lane as clearing; [Mark all
-done](#mark-all-done) clears a backlog. While Nilbox doesn't read your GitHub notifications, the tab
-says so and offers **Turn on**, which checks GitHub straight after.
+**Inbox** (where the tab opens) lists every notification Nilbox keeps a copy of, the ones still in
+your GitHub inbox, read and unread, grouped by the pull request or issue each is about, with the
+counts and when GitHub was last checked, a refresh button that checks it now, **Open on GitHub**,
+and **Settings**. It says why GitHub refuses the token, why the last check failed, and when GitHub
+holds more than the newest 1,000. **Type** is **Pull requests**, **Issues**, **Releases**,
+**Actions** (workflow runs), or **Other**. A line whose item is merged or closed says so. Click a
+line to open it on GitHub, which marks its unread notifications read there, as GitHub does; the line
+stays in Inbox until it's done. Point at it for **✓ Done**, the labelled action, first, which takes
+it out of your GitHub inbox, then the quieter **Show in inbox** (while the inbox lists its item) and
+**Mark read**. With nothing left, it says *Your GitHub inbox is empty*. A large backlog of read
+notifications counts until it's done: [Mark all done](#mark-all-done) clears it. Each mark goes to
+GitHub at once, one line at a time, through the same paced lane as clearing. While Nilbox doesn't
+read your GitHub notifications, the tab says so and offers **Turn on**, which checks GitHub straight
+after.
 
 ## Mark all done
 
@@ -87,6 +104,7 @@ GitHub inbox isn't empty, and no bulk mark is running.
 **Show → Cleared** shows what clearing did. **Clearing soon** lists each clear waiting to be sent,
 why it clears, and when it goes (*in 12s*), with **Undo**, which keeps the notification. **Recently
 cleared** lists the last 50 that settled and how: **Marked done**, **Marked read**, **Kept**,
-**Couldn't clear**, or **Skipped**, with why; a click opens the item on GitHub. **GitHub's Done
-view** opens GitHub's own list of what was marked done. While automatic clearing is off, it offers
-to turn it on.
+**Couldn't clear**, or **Skipped**, with why; a click opens the item on GitHub. A line you mark
+done yourself isn't recorded here, since it just leaves the copy Nilbox keeps: *Notifications you
+mark done yourself are in GitHub's Done list*, whose link opens GitHub's own list of what was
+marked done. While automatic clearing is off, it offers to turn it on.

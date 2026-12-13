@@ -595,7 +595,7 @@ func TestTheLogKeepsOnlyTheNewest(t *testing.T) {
 func TestMarkAllReadAndClear(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t, 1)
+	f := newFixture(t, 2)
 	s := NewStore(f.pool)
 
 	_, err := s.Record(t.Context(), testNow, []inbox.Arrival{f.arrival(0, KindReviewRequested)})
@@ -608,11 +608,24 @@ func TestMarkAllReadAndClear(t *testing.T) {
 	assert.Zero(t, log.Unread)
 	assert.True(t, log.Items[0].Read)
 
+	rows, err := s.Record(t.Context(), testNow.Add(time.Minute), []inbox.Arrival{f.arrival(1, KindAssigned)})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+
 	require.NoError(t, s.Clear(t.Context()))
 
 	log, err = s.Log(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, log.Items)
+	require.Len(t, log.Items, 1, "the read entry is forgotten")
+	assert.Equal(t, rows[0].ID, log.Items[0].ID, "the unread entry stays")
+	assert.False(t, log.Items[0].Read)
+	assert.Equal(t, 1, log.Unread)
+
+	require.NoError(t, s.Clear(t.Context()))
+
+	log, err = s.Log(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, log.Items, 1, "a clear with nothing read forgets nothing")
 }
 
 func TestAnEntryOutlivesItsItem(t *testing.T) {
@@ -1338,12 +1351,16 @@ func TestTheServiceServesTheLog(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, log.Unread)
 
+	_, err = NewStore(f.pool).Record(t.Context(), testNow, []inbox.Arrival{f.arrival(0, KindAssigned)})
+	require.NoError(t, err)
+
 	require.NoError(t, svc.Clear(t.Context()))
 	assert.Equal(t, 2, f.events.Count())
 
 	log, err = svc.List(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, log.Items)
+	require.Len(t, log.Items, 1, "the read entry is forgotten, the unread one stays")
+	assert.Equal(t, 1, log.Unread)
 
 	require.NoError(t, f.pool.Close())
 	require.Error(t, svc.MarkAllRead(t.Context()))

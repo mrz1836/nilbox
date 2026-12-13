@@ -9,23 +9,26 @@ is on by default.
 
 ## The button
 
-Beside the bell, GitHub's mark counts the unread notifications in your GitHub inbox, up to **99+**,
-and shows nothing while none are unread. While GitHub refuses your token the notifications, it shows
-an amber dot instead. Click it for the counts and when GitHub was last checked (*5 unread · 38 in
-your GitHub inbox · checked 2m ago*), with a refresh button that checks GitHub now and turns while
-it does; why they can't be read and when Nilbox asks again (the refresh button asks now); and the
-newest 20 unread, grouped by the pull request or issue each is about. Opening the panel reads
+Beside the bell, GitHub's mark counts the notifications in your GitHub inbox, read and unread, up to
+**99+**, and shows nothing while the inbox is empty: on GitHub it's **Done**, not reading one, that
+takes a notification out, so a read one counts until it's done. While GitHub refuses your token the
+notifications, it shows an amber dot instead. Click it for the counts and when GitHub was last
+checked (*38 in your GitHub inbox · 5 unread · checked 2m ago*), with a refresh button that checks
+GitHub now and turns while it does; why they can't be read and when Nilbox asks again (the refresh
+button asks now); and the newest 20 in your inbox, read or unread (an unread one carries a dot),
+grouped by the pull request or issue each is about. Opening the panel reads
 Nilbox's own copy: it asks GitHub nothing and marks nothing read. While automatic clearing is off,
 it offers **Turn on automatic clearing**. **View all** opens the [Notifications
-page](notifications-page.md)'s GitHub tab, which lists every notification, read ones too, and what
-clearing did. **Open on GitHub** opens your GitHub inbox, and **Settings** its settings.
+page](notifications-page.md)'s GitHub tab on **Inbox**, which lists every notification in it, and
+what clearing did. **Open on GitHub** opens your GitHub inbox, and **Settings** its settings.
 
 ## Opening and Done
 
 Click a notification to open it on GitHub, as GitHub's own inbox does, which marks it read there
-too: a pull request or an issue on its page, a workflow run on its repository's Actions page, a
-release on its Releases page, and anything else on its repository. Point at one, or move the focus
-to it, and **Done** takes the place of its time: click it to mark the notification done on GitHub,
+too, and leaves it in your inbox, and in the list, until it's done: a pull request or an issue on
+its page, a workflow run on its repository's Actions page, a release on its Releases page, and
+anything else on its repository. Point at one, or move the focus to it, and **✓ Done**, a labelled
+button, takes the place of its time: click it to mark the notification done on GitHub,
 which takes it out of your GitHub inbox, whatever it is about and whatever **What clearing does**
 says; Nilbox drops it at once. A notification on its way dims, and its **Done** turns until GitHub
 has taken it; if GitHub refuses, the panel says why. Each goes through the same paced lane as
@@ -44,8 +47,8 @@ reading off hides the button at once, and turning reading or clearing on checks 
 **Clear them automatically**, off by default and only while reading is on, clears a notification on
 GitHub once the work behind it is done. Until you turn it on, Nilbox changes nothing in your GitHub
 inbox. **What clearing does** chooses **Mark done**, which takes the notification out of your GitHub
-inbox, or **Mark read**, which leaves it there, read, so the button's count stays and only its
-accent goes; with **Mark read**, one you already read is left alone.
+inbox, or **Mark read**, which leaves it there, read, so it still counts on the button and
+only its dot goes; with **Mark read**, one you already read is left alone.
 
 - **When.** Each moment under **When to clear** is on by default: a pull request merged, or
   closed without merging, and an issue closed, in Nilbox or anywhere else; a review of yours

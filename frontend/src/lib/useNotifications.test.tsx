@@ -223,15 +223,17 @@ describe('useNotifications', () => {
     expect(platform.markNotificationsRead).toHaveBeenCalledOnce()
   })
 
-  it('clears the history', async () => {
+  it('clears the history, every read entry, and keeps the unread', async () => {
+    const unread = notification({ id: 2 })
+    platform.listNotifications.mockResolvedValue({ items: [unread, notification({ read: true })], unread: 1 })
     const { result } = renderHook(() => useNotifications())
     await waitFor(() => {
-      expect(result.current.log.unread).toBe(1)
+      expect(result.current.log.items).toHaveLength(2)
     })
 
     await act(() => result.current.clear())
 
-    expect(result.current.log).toEqual({ items: [], unread: 0 })
+    expect(result.current.log).toEqual({ items: [unread], unread: 1 })
 
     platform.clearNotifications.mockRejectedValue(new Error('busy'))
     await expect(result.current.clear()).rejects.toThrow('busy')

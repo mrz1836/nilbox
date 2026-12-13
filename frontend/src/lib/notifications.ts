@@ -313,9 +313,10 @@ export function entryTitle(entry: AppNotification): string | undefined {
 // the Notifications page.
 export const quickViewMax = 20
 
-// NotificationShow is what a list of the Notifications page shows: the unread alone, or
-// every entry, the read too.
-export type NotificationShow = 'unread' | 'all'
+// NotificationShow is what the app tab of the Notifications page shows: New, the unread
+// entries, which the bell and the tab count, or History, the read ones. Each entry is in
+// exactly one of the two: Done (or opening it) moves it to History, Mark unread back.
+export type NotificationShow = 'new' | 'history'
 
 // NotificationLists are the Notifications page's Show and Type on each tab, which the
 // window holds, so the toolbar's field counts what the list shows.
@@ -324,11 +325,12 @@ export interface NotificationLists {
   github: { show: GitHubShow; type: GitHubTypeID }
 }
 
-// startLists are the page's lists as the window opens: every entry, of every type, since
-// the page is the history.
+// startLists are the page's lists as the window opens: of every type, the app tab's New,
+// whose rows the tab counts, and the GitHub tab's Inbox, every notification still in the
+// GitHub inbox, which its tab counts.
 export const startLists: NotificationLists = {
-  app: { show: 'all', type: 'all' },
-  github: { show: 'all', type: 'all' },
+  app: { show: 'new', type: 'all' },
+  github: { show: 'inbox', type: 'all' },
 }
 
 // AppTypeID is one of the app tab's types, as its Type control offers it and type: names
@@ -408,8 +410,8 @@ export function appTypeOf(entry: AppNotification): Exclude<AppTypeID, 'all'> | '
   return ''
 }
 
-// filterEntries picks the entries a list shows, in their order: the unread alone or all of
-// them, of one type or every type.
+// filterEntries picks the entries a list shows, in their order: the unread (New) or the read
+// (History), of one type or every type.
 export function filterEntries(
   items: readonly AppNotification[],
   show: NotificationShow,
@@ -417,7 +419,7 @@ export function filterEntries(
 ): AppNotification[] {
   const { kinds } = appTypes[type]
 
-  return items.filter((n) => (show === 'all' || !n.read) && (kinds.length === 0 || kinds.includes(n.kind)))
+  return items.filter((n) => n.read === (show === 'history') && (kinds.length === 0 || kinds.includes(n.kind)))
 }
 
 // unreadOf is the ids of the unread entries about an item, which opening the item marks

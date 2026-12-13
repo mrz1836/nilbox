@@ -65,8 +65,9 @@ sheet or onto GitHub, Waiting for GitHub, Unsnooze and Restore), the whole repos
 ✦ Fix N in one session… and its ▾'s scopes, counted, only once the tab hands a fix and never for
 a secret, and, unfolded, the groups under their headings, each group's first three and Show
 all, each fix's words and state, Also in N from the list it is in, its name opening its alert,
-and its ▾ reading its alerts in the card's list as it opens, each opening its own page, saying
-why it couldn't, and none for a fix of one; the card's ↗, ⌘ on its title, and its ⋯ (Open on
+and its always-shown "N alerts ▸" unfolding its alerts under its line, read once in the card's
+list, each with its summary and GHSA and opening its own page, saying why it couldn't or that
+none is left, and one for a fix of one too; the card's ↗, ⌘ on its title, and its ⋯ (Open on
 GitHub, Copy link, Alert actions in each list); `SecurityView.test.tsx`
 the lens switch kept by Go, going back to the lens left at once while no view taken since changed
 and waiting for Go once one did, a screenful of the other lens drawn first and the rest of its

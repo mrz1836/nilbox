@@ -152,7 +152,7 @@ describe('NotificationsMenu', () => {
     const panel = await open()
     const done = panel.getByRole('button', { name: 'Done: Add the widget cache' })
 
-    expect(done).toHaveAttribute('title', 'Done · it stays in your history')
+    expect(done).toHaveAttribute('title', 'Done · moves it to History')
 
     await userEvent.click(done)
 

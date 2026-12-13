@@ -507,8 +507,8 @@ func TestReadingOffSendsNothing(t *testing.T) {
 	assert.False(t, snap.Status.Reading)
 	assert.Zero(t, snap.Status.Count)
 	assert.Zero(t, snap.Status.Unread)
-	assert.NotNil(t, snap.Unread)
-	assert.Empty(t, snap.Unread)
+	assert.NotNil(t, snap.Newest)
+	assert.Empty(t, snap.Newest)
 
 	assertNoRequests(t, r.mustPass(), "nor on the next pass")
 	assert.Equal(t, told+1, r.events.Count(), "which changed nothing")

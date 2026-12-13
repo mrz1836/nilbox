@@ -67,8 +67,16 @@ notifications (`GitHubNotificationsTab`, with the Cleared view, `ClearedList`), 
 (`DayGroups`); the toolbar's bell and GitHub button are quick views of it and share its rows
 (`EntryRow`, `ThreadRow`), so a row is never copied. Its tab is the window's memory
 (`ui.notificationsTab`); each tab's Show and Type live in App's `Nav`, so the toolbar's field
-(`lib/notificationFilter.ts`) counts what the list shows. Opening the bell marks nothing: an entry
-is marked read when opened, by its ✓, by a click on its banner (`event.RevealItem.NotificationID`,
+(`lib/notificationFilter.ts`) counts what the list shows. Each tab's count is what its default view
+lists (`startLists`): the app tab's **New** (`filterEntries`, the unread; **History** is the read,
+each entry in exactly one, and Clear history forgets the read alone), and the GitHub tab's **Inbox**
+(`filterThreads`, every mirrored thread, read or unread, since Done takes one out of the GitHub
+inbox and a read doesn't; `status.count`, which the toolbar's GitHub button and the header's
+Notifications total count too, the button's panel listing `Snapshot.newest`). **Cleared** points to
+GitHub's Done list for a line's own Done, which leaves no local record. A quick view's View all
+(`navigate`'s `viewAll`) sets its tab's Show back to the start, so the list shown is the one its
+count counts; choosing a tab leaves Show alone. Opening the bell marks nothing: an entry is marked
+read when opened, by its ✓ Done, by a click on its banner (`event.RevealItem.NotificationID`,
 checked against the entry's item, page, or run, since Clear history hands ids out again), or when
 its item's sheet opens (`InboxView`'s `onItemOpened`, once per opening).
 

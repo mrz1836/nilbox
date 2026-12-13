@@ -72,6 +72,11 @@ export const kindTones: Readonly<Partial<Record<NotificationKind, RowTone>>> = {
 export const rowActionClass =
   'flex size-7 items-center justify-center rounded-md text-muted transition hover:bg-surface hover:text-text focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:cursor-default'
 
+// rowDoneClass is a row's Done: a labelled pill, the row's prominent action, beside its
+// quieter icons.
+export const rowDoneClass =
+  'inline-flex h-7 items-center gap-1 rounded-full border border-border bg-surface pr-2.5 pl-2 text-xs font-medium text-text transition hover:border-accent/45 hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:cursor-default'
+
 // rowActionsClass shows a row's actions only while the pointer or the focus is on it.
 const rowActionsClass =
   'absolute top-1.5 right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'
@@ -79,7 +84,8 @@ const rowActionsClass =
 export interface EntryRowProps {
   entry: AppNotification
   // onOpen opens the entry and marks it read; onDone marks it read, which takes it off the
-  // bell; onUnread, on the page, marks a read entry unread, which puts it back there.
+  // bell and moves it to History; onUnread, on the page, marks a read entry unread, which
+  // moves it back to New and the bell.
   onOpen: () => void
   onDone: () => void
   onUnread?: () => void
@@ -90,9 +96,9 @@ export interface EntryRowProps {
 
 // EntryRow is one notification of the app's own: what happened, to which item, and when.
 // A click opens it, which marks it read. While the pointer or the focus is on it, its time
-// gives way to Done (✓, which marks it read and keeps it in the history), or, on the page,
-// for a read entry, Mark unread. An unread entry carries a dot, and on the page a bolder
-// title.
+// gives way to ✓ Done, a labelled pill, which marks it read and moves it to History, or, on
+// the page, for a read entry, Mark unread, which moves it back to New. An unread entry
+// carries a dot, and on the page a bolder title.
 export function EntryRow({ entry, onOpen, onDone, onUnread, compact = false }: EntryRowProps) {
   const Icon = kindIcons[entry.kind] ?? BellIcon
   const tone = kindTones[entry.kind] ?? null
@@ -143,10 +149,11 @@ export function EntryRow({ entry, onOpen, onDone, onUnread, compact = false }: E
             type="button"
             onClick={onDone}
             aria-label={`Done: ${entry.title}`}
-            title="Done · it stays in your history"
-            className={rowActionClass}
+            title="Done · moves it to History"
+            className={rowDoneClass}
           >
-            <CheckIcon className="size-4" />
+            <CheckIcon className="size-3.5" />
+            <span aria-hidden="true">Done</span>
           </button>
         ) : (
           onUnread !== undefined && (
@@ -154,7 +161,7 @@ export function EntryRow({ entry, onOpen, onDone, onUnread, compact = false }: E
               type="button"
               onClick={onUnread}
               aria-label={`Mark unread: ${entry.title}`}
-              title="Mark unread · it goes back on the bell"
+              title="Mark unread · moves it back to New and the bell"
               className={rowActionClass}
             >
               <DotIcon className="size-4" />

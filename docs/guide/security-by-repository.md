@@ -48,12 +48,19 @@ npm · web/package.json · 9 fixes · 35 alerts*), code scanning's by tool (*Cod
 CodeQL*), and the leaked secrets last. Each group shows its three worst, then *and 6 more fixes
 here*, and **Show all 24** shows every one. One line a fix:
 
-- **A bump:** *lodash → 4.17.21 · clears 6 advisories (2 high, 4 medium)*, *→ at least 1.2.0
-  and 1.0.post1* where the versions don't compare, *2 raised by the clones* when your clones add
-  to it, a **dev** tag when only development needs it, or *No fix released yet*.
+- **A bump:** *lodash → 4.17.21 · clears 6 alerts (2 high, 4 medium)*, counted as the strip counts
+  them, one an advisory in each manifest (3 advisories in two lockfiles are 6 alerts), *→ at
+  least 1.2.0 and 1.0.post1* where the versions don't compare, *2 raised by the clones* when your
+  clones add to it, a **dev** tag when only development needs it, or *No fix released yet*.
 - **A rule:** *go/sql-injection · 14 places in 6 files*, then the rule's name.
 - **A leaked secret:** its type, *deploy/staging.env:4 · revoke, then fix alone*, and **Fix
   alone…**, which opens its own Fix dialog ([A leaked secret](security-alerts.md#a-leaked-secret)).
+
+After its words, **6 alerts ▸**, always shown, unfolds the fix's alerts under its line, worst first:
+each one's severity, its advisory's summary or the tool's words, and, quieter, its number, its GHSA
+ID or place, and its manifest (*#3 · GHSA-… · web/package-lock.json*), each opening its page on
+GitHub. They're read from Nilbox's own copy as the list first unfolds, asking GitHub nothing; the
+fixes' lists add up to the strip's count.
 
 Then its state: **To do**, **Fixing** (with whose session or batch), **Done in session**, **PR
 #88 open**, **Dependabot #12**, **Still waiting** a day after its merge, or another of the
@@ -62,7 +69,7 @@ needed elsewhere; and its oldest alert's age. **Also in** switches the tab to **
 keeps as your choice, and shows that package's or rule's card there, marked.
 
 Under a filter, a card keeps the fixes that match, each counting only the alerts the filter keeps
-(*clears 2 advisories (2 high) · 4 more not in view*), and its counts, edge, and pull requests
+(*clears 2 alerts (2 high) · 4 more not in view*), and its counts, edge, and pull requests
 follow, so the strip's tiles add up to the cards in either view. Words match names and IDs here
 alone: a repository, a package, a rule, a secret's type, a manifest, or a GHSA or CVE ID
 ([Filtering](security-alerts.md#filtering)).

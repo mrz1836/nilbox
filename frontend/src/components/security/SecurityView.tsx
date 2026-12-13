@@ -31,6 +31,7 @@ import { narrowPackage } from '../../lib/securityPackage'
 import {
   lensChoices,
   listCount,
+  listTabTitle,
   repoCardsOf,
   scopeUnits,
   sortChoicesOf,
@@ -1512,18 +1513,23 @@ export default function SecurityView({
     .filter((l) => l.tab.id !== tab && (l.filtered?.matches ?? 0) > 0)
     .map((l) => ({ tab: l.tab.id, name: l.tab.label, count: l.filtered?.matches ?? 0 }))
   const perRepo = view.order === 'repo' || view.order === 'org'
+  // Each tab's tooltip names what its count counts (listTabTitle): repositories, and their
+  // alerts, or cards by fix.
   const tabs = lists.map((l) => {
     const count = l.filtered?.matches ?? l.n
+    const title = listTabTitle(view, l.tab.id)
+    const label = l.tab.id === 'snoozed' ? 'Snoozed' : 'Dismissed'
 
     return l.tab.id === 'open'
       ? {
           value: l.tab.id,
           label: l.tab.label,
           count: filtering ? `${formatCount(count)} of ${formatCount(l.n)}` : String(l.n),
+          title,
           strong: true,
           filtered: filtering,
         }
-      : setAsideTab<SecurityTab>(l.tab.id, l.tab.id === 'snoozed' ? 'Snoozed' : 'Dismissed', count, filtering)
+      : setAsideTab<SecurityTab>(l.tab.id, label, count, filtering, `${label} · ${title}`)
   })
 
   return (

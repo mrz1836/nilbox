@@ -58,3 +58,57 @@ describe('ThreadRow', () => {
     expect(row.querySelector('button')).toHaveClass('hover:bg-raised')
   })
 })
+
+describe('ThreadRow’s actions', () => {
+  it('offers a labelled Done first, then the quieter Show in inbox and Mark read', () => {
+    const [group] = threadGroups([githubThread()])
+
+    if (group === undefined) {
+      throw new Error('no line')
+    }
+
+    render(
+      <ul>
+        <ThreadRow
+          group={group}
+          finishing={false}
+          reading={false}
+          onOpen={vi.fn()}
+          onDone={vi.fn()}
+          onRead={vi.fn()}
+          onShowInInbox={vi.fn()}
+        />
+      </ul>,
+      { wrapper: at() },
+    )
+
+    const done = screen.getByRole('button', { name: 'Done: Add the widget cache' })
+    const actions = (done.parentElement as HTMLElement).querySelectorAll('button')
+
+    expect(done).toHaveTextContent('Done')
+    expect(done).toHaveClass('rounded-full')
+    expect([...actions].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Done: Add the widget cache',
+      'Show in inbox: Add the widget cache',
+      'Mark read: Add the widget cache',
+    ])
+  })
+
+  it('tells a read line from an unread one in the toolbar panel too, which lists both', () => {
+    const [group] = threadGroups([githubThread({ unread: false })])
+
+    if (group === undefined) {
+      throw new Error('no line')
+    }
+
+    render(
+      <ul>
+        <ThreadRow group={group} compact finishing={false} reading={false} onOpen={vi.fn()} onDone={vi.fn()} />
+      </ul>,
+      { wrapper: at() },
+    )
+
+    expect(screen.queryByTestId('thread-unread')).not.toBeInTheDocument()
+    expect(screen.getByText('Add the widget cache')).toHaveClass('font-normal')
+  })
+})

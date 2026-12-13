@@ -266,7 +266,8 @@ func (s *Service) MarkUnread(ctx context.Context, ids []int64) error {
 	return nil
 }
 
-// Clear forgets every notification.
+// Clear forgets every read notification, which the history lists, and tells the window;
+// the unread stay.
 func (s *Service) Clear(ctx context.Context) error {
 	if err := s.store.Clear(ctx); err != nil {
 		return err

@@ -91,7 +91,7 @@ func TestMarkDoneTakesAnyThreadOutOfGitHubAndTheMirror(t *testing.T) {
 		"a check suite, a release, and a pull request, each once")
 	assert.Empty(t, ofKind(got, kindRead))
 	assert.Zero(t, snap.Status.Count, "each leaves the mirror")
-	assert.Empty(t, snap.Unread)
+	assert.Empty(t, snap.Newest)
 	assert.Empty(t, r.ledger(), "a Done is no clear of the rules'")
 	assert.Equal(t, []event.Event{event.GHThreadsUpdated{}}, r.events.All(), "the window hears it once")
 
@@ -114,7 +114,7 @@ func TestMarkReadKeepsTheThreadsRead(t *testing.T) {
 		"only the unread ones, a release among them")
 	assert.Equal(t, 3, snap.Status.Count, "read, they stay in the inbox")
 	assert.Zero(t, snap.Status.Unread)
-	assert.Empty(t, snap.Unread)
+	assert.Len(t, snap.Newest, 3, "read, they are still listed: they are still in the inbox")
 	assert.Len(t, r.events.All(), 1)
 }
 

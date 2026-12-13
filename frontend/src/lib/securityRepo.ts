@@ -50,6 +50,21 @@ export function listCount(view: SecurityView, tab: SecurityTab): number {
   return view.lens === 'repo' ? view.shown[tab].reduce((n, s) => n + s.repos.length, 0) : view[tab].length
 }
 
+// listTabTitle names what a list's tab counts, for its tooltip, since the small count alone
+// doesn't say: in the Repositories view its repositories and the alerts they hold, "1
+// repository · 6 alerts", alerts as the strip counts them; in the Fixes view its cards by
+// fix, "3 cards by fix".
+export function listTabTitle(view: SecurityView, tab: SecurityTab): string {
+  if (view.lens === 'repo') {
+    const cards = repoCardsOf(view.shown[tab])
+    const alerts = cards.reduce((n, c) => n + c.alerts, 0)
+
+    return `${counted(cards.length, 'repository', 'repositories')} · ${counted(alerts, 'alert', 'alerts')}`
+  }
+
+  return counted(view[tab].length, 'card by fix', 'cards by fix')
+}
+
 // repoCardsOf are the repositories' cards of sections, in order.
 export function repoCardsOf(sections: readonly SecuritySection[]): SecurityRepoCard[] {
   return sections.flatMap((s) => s.repos)
@@ -211,10 +226,11 @@ function bumpTo(unit: SecurityUnit): string {
   return unit.atLeast.length > 0 ? `→ at least ${joinList(unit.atLeast)}` : ''
 }
 
-// unitWords word a unit's line: a package's bump and the advisories it clears, by
-// severity ("lodash → 4.17.21 · clears 6 advisories (2 high, 4 medium)"), and those the
-// clones alone raise; a rule's places ("go/sql-injection · 14 places in 6 files · SQL
-// query built from user-controlled sources"); a secret's place, and that it is fixed alone.
+// unitWords word a unit's line: a package's bump and the alerts it clears, by severity
+// ("lodash → 4.17.21 · clears 6 alerts (2 high, 4 medium)"), counted as the strip counts
+// them, one per manifest an advisory is in, and the advisories the clones alone raise; a
+// rule's places ("go/sql-injection · 14 places in 6 files · SQL query built from
+// user-controlled sources"); a secret's place, and that it is fixed alone.
 // Under a filter, it says what the filter keeps and how many more it hides ("4 more not in
 // view").
 export function unitWords(unit: ShownUnit): UnitWords {
@@ -226,7 +242,7 @@ export function unitWords(unit: ShownUnit): UnitWords {
       const severity = severityWords(unit.counts)
       const clears =
         unit.alertCount > 0
-          ? `clears ${counted(unit.alertCount, 'advisory', 'advisories')}${severity === '' ? '' : ` (${severity})`}`
+          ? `clears ${counted(unit.alertCount, 'alert', 'alerts')}${severity === '' ? '' : ` (${severity})`}`
           : ''
       const clones = unit.cloneCount > 0 ? `${formatCount(unit.cloneCount)} raised by the clones` : ''
 

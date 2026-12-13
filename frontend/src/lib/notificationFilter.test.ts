@@ -99,12 +99,11 @@ describe('the app’s own history', () => {
     expect(ids(query)).toEqual(want)
   })
 
-  it('offers the unread, the types, and the repositories on an empty query', () => {
+  it('offers the types and the repositories on an empty query, no Unread, which New and History split', () => {
     const list = appNotificationSuggestions(all, '', 0)
 
     expect(list).toMatchObject({ label: 'Filters', auto: true, hint: notificationHint })
     expect(list.options.map((o) => [o.label, o.detail, o.count])).toEqual([
-      ['Unread', 'is:unread', '3'],
       ['Type', 'type:', '4 types'],
       ['Repository', 'repo:', '2 repos'],
     ])

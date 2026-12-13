@@ -18,7 +18,7 @@ import {
 } from '../icons'
 import { RelativeTime } from '../RelativeTime'
 import { Spinner } from '../Spinner'
-import { rowActionClass } from './EntryRow'
+import { rowActionClass, rowDoneClass } from './EntryRow'
 
 type IconComponent = (props: { className?: string }) => ReactNode
 
@@ -70,17 +70,18 @@ export interface ThreadRowProps {
   onDone: () => void
   onRead?: () => void
   onShowInInbox?: (() => void) | undefined
-  // compact is the toolbar panel's line, which lists only the unread; the page's line
-  // tells read from unread and chips its item's state.
+  // compact is the toolbar panel's line, which chips no state; both tell read from unread,
+  // since both list every line still in the GitHub inbox.
   compact?: boolean
 }
 
 // ThreadRow is one line of a list of GitHub notifications: why GitHub notified the user,
 // when, the title, and where. A workflow run that failed stands out in red, and a security
 // alert in amber (threadTone). A click opens it on GitHub, as GitHub's own inbox does, which
-// marks it read; its actions, which take the time's place while the pointer or the focus
-// is on the line, mark it done, and on the page also mark it read or show its item in the
-// inbox. A line on its way dims, and the action it waits on turns while it goes.
+// marks it read; it stays in the GitHub inbox, and in the list, until Done. Its actions,
+// which take the time's place while the pointer or the focus is on the line, are ✓ Done, a
+// labelled pill, first, which takes it out of the inbox, and on the page, quieter, Mark read
+// and Show in inbox. A line on its way dims, and the action it waits on turns while it goes.
 export function ThreadRow({
   group,
   finishing,
@@ -96,7 +97,7 @@ export function ThreadRow({
   const busy = finishing || reading
   const unread = group.unread > 0
   const state = compact ? '' : stateWords(group.state)
-  const weight = compact ? 'font-medium' : unread ? 'font-semibold' : 'font-normal'
+  const weight = unread ? (compact ? 'font-medium' : 'font-semibold') : 'font-normal'
   const tone = threadTone(group)
 
   return (
@@ -115,7 +116,7 @@ export function ThreadRow({
       >
         <span className={`relative mt-0.5 shrink-0 ${tone === null ? 'text-muted' : rowToneClasses[tone].icon}`}>
           <GroupIcon group={group} />
-          {!compact && unread && (
+          {unread && (
             <span
               data-testid="thread-unread"
               aria-hidden="true"
@@ -126,7 +127,7 @@ export function ThreadRow({
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-3">
             <span className="truncate text-xs font-medium text-muted">
-              {!compact && unread && <span className="sr-only">Unread: </span>}
+              {unread && <span className="sr-only">Unread: </span>}
               {reasons}
               {group.unread > 1 && `${reasons === '' ? '' : ' · '}${formatCount(group.unread)} unread`}
             </span>
@@ -154,6 +155,17 @@ export function ThreadRow({
       <span
         className={`absolute top-1.5 right-2 flex items-center gap-0.5 transition-opacity ${busy ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'}`}
       >
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onDone}
+          aria-label={finishing ? `Marking done: ${group.title}` : `Done: ${group.title}`}
+          title="Done: clears it from your GitHub inbox"
+          className={rowDoneClass}
+        >
+          {finishing ? <Spinner className="size-3.5" /> : <CheckIcon className="size-3.5" />}
+          <span aria-hidden="true">Done</span>
+        </button>
         {onShowInInbox !== undefined && (
           <button
             type="button"
@@ -178,16 +190,6 @@ export function ThreadRow({
             {reading ? <Spinner className="size-4" /> : <EyeIcon className="size-4" />}
           </button>
         )}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onDone}
-          aria-label={finishing ? `Marking done: ${group.title}` : `Done: ${group.title}`}
-          title="Done: clears it from your GitHub inbox"
-          className={rowActionClass}
-        >
-          {finishing ? <Spinner className="size-4" /> : <CheckIcon className="size-4" />}
-        </button>
       </span>
     </li>
   )

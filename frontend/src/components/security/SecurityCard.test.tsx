@@ -228,7 +228,7 @@ describe('SecurityCardView', () => {
     pills[0]?.focus()
     await userEvent.keyboard('{Enter}')
     const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
-    expect(within(panel).getByText('Fix security alert prompt')).toBeInTheDocument()
+    expect(await within(panel).findByText('Fix security alert prompt')).toBeInTheDocument()
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Show in terminal' }))
     expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('s1')

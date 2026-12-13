@@ -97,10 +97,10 @@ describe('reasonText', () => {
 })
 
 describe('the counts', () => {
-  it('says what the GitHub inbox holds, the unread first, as the badge counts them', () => {
-    expect(countsText(threadsStatus({ count: 38, unread: 5 }))).toBe('5 unread · 38 in your GitHub inbox')
+  it('says what the GitHub inbox holds, the inbox first, as the badge counts it, then the unread', () => {
+    expect(countsText(threadsStatus({ count: 38, unread: 5 }))).toBe('38 in your GitHub inbox · 5 unread')
     expect(countsText(threadsStatus({ count: 38 }))).toBe('38 in your GitHub inbox')
-    expect(countsText(threadsStatus({ count: 1234, unread: 1000 }))).toBe('1,000 unread · 1,234 in your GitHub inbox')
+    expect(countsText(threadsStatus({ count: 1234, unread: 1000 }))).toBe('1,234 in your GitHub inbox · 1,000 unread')
     expect(countsText(threadsStatus())).toBe('Nothing in your GitHub inbox')
     expect(countsText(threadsStatus({ lastPassAt: '' }))).toBe('Not read from GitHub yet')
   })
@@ -109,7 +109,7 @@ describe('the counts', () => {
     expect(buttonLabel(threadsStatus())).toBe('GitHub notifications')
     expect(buttonLabel(threadsStatus({ count: 38 }))).toBe('GitHub notifications, 38 in your inbox')
     expect(buttonLabel(threadsStatus({ count: 38, unread: 5 }))).toBe(
-      'GitHub notifications, 5 unread, 38 in your inbox',
+      'GitHub notifications, 38 in your inbox, 5 unread',
     )
     expect(buttonLabel(threadsStatus({ access: 'refused', count: 38 }))).toBe('GitHub notifications, can’t be read')
   })
@@ -117,8 +117,8 @@ describe('the counts', () => {
   it('sums the panel up: the counts, then when GitHub was checked, or that it is being checked', () => {
     const status = threadsStatus({ count: 38, unread: 5, lastPassAt: '2026-06-15T11:58:00Z' })
 
-    expect(summaryText(FIXED_NOW, status, false)).toBe('5 unread · 38 in your GitHub inbox · checked 2m ago')
-    expect(summaryText(FIXED_NOW, status, true)).toBe('5 unread · 38 in your GitHub inbox · checking…')
+    expect(summaryText(FIXED_NOW, status, false)).toBe('38 in your GitHub inbox · 5 unread · checked 2m ago')
+    expect(summaryText(FIXED_NOW, status, true)).toBe('38 in your GitHub inbox · 5 unread · checking…')
     expect(summaryText(FIXED_NOW, threadsStatus({ lastPassAt: '' }), false)).toBe('Not read from GitHub yet')
   })
 
@@ -274,16 +274,15 @@ describe('the GitHub tab’s types', () => {
     expect(githubTypeOf(thread)).toBe(want)
   })
 
-  it('shows the unread or all, of a type or of every type, and no notification while Cleared shows', () => {
+  it('shows every one in the inbox, read and unread, of a type or of every type, and none while Cleared shows', () => {
     const pr = githubThread({ id: 1 })
     const readIssue = githubThread({ id: 2, kind: 'issue', subjectType: 'Issue', unread: false })
     const release = githubThread({ id: 3, kind: '', number: 0, subjectType: 'Release' })
     const all = [pr, readIssue, release]
 
-    expect(filterThreads(all, 'all', 'all')).toEqual(all)
-    expect(filterThreads(all, 'unread', 'all')).toEqual([pr, release])
-    expect(filterThreads(all, 'all', 'issue')).toEqual([readIssue])
-    expect(filterThreads(all, 'unread', 'issue')).toEqual([])
+    expect(filterThreads(all, 'inbox', 'all')).toEqual(all)
+    expect(filterThreads(all, 'inbox', 'issue')).toEqual([readIssue])
+    expect(filterThreads(all, 'inbox', 'release')).toEqual([release])
     expect(filterThreads(all, 'cleared', 'all')).toEqual([])
   })
 })

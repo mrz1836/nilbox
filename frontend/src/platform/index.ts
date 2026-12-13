@@ -124,11 +124,11 @@ export type BudgetRefresh = NonNullLists<budget.Refresh>
 export type BudgetWrites = NonNullLists<budget.Writes>
 
 // The user's GitHub notifications as the app mirrors them: the status of reading them, the
-// threads about each pull request or issue, and the newest unread. A thread about no item
-// (a release, a check suite, ...) has '' for its kind, which the generated type, a union of
-// the item kinds alone, leaves out. No URL GitHub gave is in any of them: the window
-// builds an item's link from its repository, kind, and number.
-export type GitHubThreadsSnapshot = Omit<NonNullLists<ghthreads.Snapshot>, 'unread'> & { unread: GitHubThread[] }
+// threads about each pull request or issue, and the newest still in the inbox, read or
+// unread. A thread about no item (a release, a check suite, ...) has '' for its kind, which
+// the generated type, a union of the item kinds alone, leaves out. No URL GitHub gave is in
+// any of them: the window builds an item's link from its repository, kind, and number.
+export type GitHubThreadsSnapshot = Omit<NonNullLists<ghthreads.Snapshot>, 'newest'> & { newest: GitHubThread[] }
 export type GitHubThreadsStatus = NonNullLists<ghthreads.Status>
 export type GitHubThreadsAccess = ghthreads.Access
 export type GitHubThread = Omit<NonNullLists<ghthreads.Thread>, 'kind'> & { kind: item.Kind | '' }

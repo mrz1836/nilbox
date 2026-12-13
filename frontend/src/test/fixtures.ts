@@ -4214,7 +4214,7 @@ export function githubThreads(
   const { status, ...rest } = overrides
 
   return {
-    unread: [],
+    newest: [],
     queued: [],
     backlog: 0,
     recent: [],

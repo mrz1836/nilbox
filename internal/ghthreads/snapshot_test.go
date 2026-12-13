@@ -1,6 +1,7 @@
 package ghthreads
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func TestSnapshotBeforeAnyPass(t *testing.T) {
 
 	assert.Equal(t, Snapshot{
 		Status:   Status{Reading: true, Access: AccessUnchecked},
-		Unread:   []Thread{},
+		Newest:   []Thread{},
 		Queued:   []QueuedClear{},
 		Recent:   []SettledClear{},
 		BulkDone: noBulkDone(),
@@ -35,9 +36,10 @@ func TestSnapshotCountsGroupsAndCaps(t *testing.T) {
 
 	r := newRig(t)
 
-	// Twenty-five unread pull requests, the newest first; a second, read, thread about the
-	// first of them; an unread release; and a read issue.
+	// Twenty-five pull requests, the newest first, the fourth of them read; a second, read,
+	// thread about the first of them; an unread release; and a read issue.
 	threads := prThreads(25, start)
+	threads[3].unread = false
 
 	mention := prThread(firstID+100, 1, start.Add(-time.Hour))
 	mention.unread, mention.reason = false, "mention"
@@ -62,17 +64,18 @@ func TestSnapshotCountsGroupsAndCaps(t *testing.T) {
 
 	assert.Equal(t, Status{
 		Reading: true, Account: viewerLogin, Access: AccessOK, LastPassAt: clock.Format(start),
-		LastFullWalkAt: clock.Format(start), Count: 28, Unread: 26,
+		LastFullWalkAt: clock.Format(start), Count: 28, Unread: 25,
 	}, snap.Status)
 
-	require.Len(t, snap.Unread, MaxUnread, "the newest 20 unread")
+	require.Len(t, snap.Newest, MaxNewest, "the newest 20, read or unread")
 	assert.Equal(t, Thread{
 		ID: firstID, Owner: owner, Name: exampleRepo, Kind: item.KindPR, Number: 1, SubjectType: "PullRequest",
 		Title: "Retry the sync worker 1", Reason: "review_requested", UpdatedAt: clock.Format(start), Unread: true,
 		State: threadrules.StateUnknown,
-	}, snap.Unread[0], "a state GitHub didn't report stays unknown")
+	}, snap.Newest[0], "a state GitHub didn't report stays unknown")
+	assert.False(t, snap.Newest[3].Unread, "a read thread still in the inbox is listed too")
 
-	for i, thread := range snap.Unread {
+	for i, thread := range snap.Newest {
 		assert.Equal(t, firstID+int64(i), thread.ID, "newest first")
 	}
 }
@@ -89,14 +92,24 @@ func TestSnapshotOfReleasesAndChecks(t *testing.T) {
 
 	snap := r.snapshot()
 	assert.Equal(t, 1, snap.Status.Count, "counted")
-	require.Len(t, snap.Unread, 1)
+	require.Len(t, snap.Newest, 1)
 	assert.Equal(t, Thread{
 		ID: firstID, Owner: owner, Name: exampleRepo, SubjectType: "CheckSuite", Title: "CI failed", Reason: "ci_activity",
 		UpdatedAt: clock.Format(start), Unread: true,
-	}, snap.Unread[0])
+	}, snap.Newest[0])
 }
 
 // list reads the List.
+// threadIDs are the ids of threads, in their order.
+func threadIDs(threads []Thread) []int64 {
+	out := make([]int64, 0, len(threads))
+	for _, th := range threads {
+		out = append(out, th.ID)
+	}
+
+	return out
+}
+
 func (r *rig) list() ThreadList {
 	r.t.Helper()
 
@@ -190,32 +203,37 @@ func TestListFailsWhenTheMirrorCantBeRead(t *testing.T) {
 	require.Error(t, err, "nor the state of the passes")
 }
 
-func TestAChangeToAReadThreadIsTold(t *testing.T) {
+func TestAChangeToAThreadPastTheNewestIsTold(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t)
 
-	read := prThread(firstID, 1, start)
-	read.unread = false
-	r.gh.set([]fakeThread{read})
+	// The newest MaxNewest threads, and one older, read, past them.
+	threads := prThreads(MaxNewest, start)
+	older := prThread(firstID+MaxNewest, MaxNewest+1, start.Add(-time.Hour))
+	older.unread = false
+	r.gh.set(append(threads, older))
 
 	r.mustPass()
-	assert.Equal(t, []event.Event{event.GHThreadsUpdated{}}, r.events.All(), "the first pass found a thread")
+	assert.Equal(t, []event.Event{event.GHThreadsUpdated{}}, r.events.All(), "the first pass found the threads")
 
 	before := r.snapshot()
-	assert.Empty(t, before.Unread, "nothing the Snapshot lists")
+	require.Len(t, before.Newest, MaxNewest)
+	assert.NotContains(t, threadIDs(before.Newest), older.id, "the older one is past the Snapshot's list")
 
-	// GitHub merges its pull request; the thread doesn't move, so only the state recheck
-	// sees it.
-	r.gh.configure(func(f *fakeGitHub) { f.states[exampleRef("1")] = github.StateMerged })
+	// GitHub merges the older one's pull request; the thread doesn't move, so only the
+	// state recheck sees it.
+	r.gh.configure(func(f *fakeGitHub) { f.states[exampleRef(strconv.Itoa(MaxNewest+1))] = github.StateMerged })
 	r.clock.Advance(StateRecheck + time.Minute)
 	r.mustPass()
 
 	after := r.snapshot()
 	assert.Equal(t, before.Status.Count, after.Status.Count)
-	assert.Equal(t, before.Unread, after.Unread, "nothing the window sees in the Snapshot changed")
+	assert.Equal(t, before.Newest, after.Newest, "nothing the window sees in the Snapshot changed")
 	assert.Equal(t, 2, r.events.Count(), "but the page's list did, so the window hears it")
-	assert.Equal(t, threadrules.StateMerged, r.list().Threads[0].State)
+	listed := r.list().Threads
+	require.Equal(t, older.id, listed[len(listed)-1].ID, "the oldest, last")
+	assert.Equal(t, threadrules.StateMerged, listed[len(listed)-1].State)
 
 	r.clock.Advance(5 * time.Minute)
 	r.mustPass()
