@@ -157,7 +157,7 @@ func reviewingLine(s settings.Settings) string {
 		nudge = fmt.Sprintf("nudge after %d h", s.NudgeAfterHours)
 	}
 
-	return pageLine("Reviewing", "merge method "+string(s.MergeMethod), "merge own past the rules "+onOff(s.BypassOwn),
+	return pageLine("Reviewing", "merge method "+string(s.MergeMethod), "merge own & bots' past the rules "+onOff(s.BypassOwn),
 		nudge, "snooze after a nudge "+onOff(s.NudgeSnooze), "tell the author of a fix "+onOff(s.FixTellAuthor),
 		"confirm before posting "+onOff(s.ConfirmPosts),
 		fmt.Sprintf("ignored workflows %d", len(s.IgnoredWorkflows)),

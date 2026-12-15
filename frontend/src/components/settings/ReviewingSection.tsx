@@ -273,9 +273,10 @@ export interface ReviewingSectionProps extends SectionProps {
 }
 
 // ReviewingSection holds how the review sheet merges a pull request and whether its button
-// merges the user's own pull request past the rules when an approval from someone else is
-// all it lacks, when a pull request waiting on its author offers a nudge and whether a
-// nudge snoozes it, each saved as soon as it is chosen, the workflows whose held runs never
+// merges past the rules the user's own pull request when an approval from someone else is
+// all it lacks, and a bot's the rules still hold back once the user approved it, when a
+// pull request waiting on its author offers a nudge and whether a nudge snoozes it, each
+// saved as soon as it is chosen, the workflows whose held runs never
 // count (Ignored workflows), each change stored as it is made, the auto-merge bots whose
 // approval a card names, the people the app learned, which it forgets on request, and
 // points at where the review replies are kept.
@@ -283,8 +284,8 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
   const id = useId()
   const { settings, save } = useSettingsSave(stored, onSaved)
   // error is why the last choice of a merge method was refused, bypassError why the last
-  // change of Merge your own pull requests past the rules was, nudgeError and snoozeError
-  // why the last change of Offer a nudge after and of Snooze after a nudge was, and
+  // change of Merge your own and bots’ pull requests past the rules was, nudgeError and
+  // snoozeError why the last change of Offer a nudge after and of Snooze after a nudge was, and
   // tellError why the last change of Tell the author when a fix starts was, and
   // confirmError why the last change of Confirm before posting to GitHub was; a refused
   // ignored workflow shows its own.
@@ -414,9 +415,9 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
         </Note>
         <Group>
           <SwitchRow
-            label="Merge your own pull requests past the rules"
+            label="Merge your own and bots’ pull requests past the rules"
             controlId={`${id}-bypass-own`}
-            description="When an approval from someone else is all your pull request lacks, and GitHub lets you merge past the branch’s rules, the review sheet’s button does that instead of Merge when ready. You still confirm each rule it skips."
+            description="When an approval from someone else is all your pull request lacks, or the rules still hold back a bot’s pull request you approved, and GitHub lets you merge past the branch’s rules, the review sheet’s button does that. You still confirm each rule it skips."
             error={bypassError}
             checked={settings.bypassOwn}
             onChange={(on) => {

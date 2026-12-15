@@ -51,9 +51,13 @@ the head first, since GitHub takes a review of an older commit), and a merge fir
 past branch protection on its own: only `merge_bypass` ("merge past the rules") does, offered when
 GitHub sets `viewerCanMergeAsAdmin`, with each rule it skips to accept, and never the sheet's button
 unless the user turns on `review.bypassOwn` (`Prefs.BypassOwn`, which `Decide` takes with the merge
-method): then `primary` puts it first on the user's own pull request that waits only on an approval
-(`waitsOnReview`: BLOCKED, an approval required, no required check failing or pending, no changes
-requested), and it still asks first.
+method): then `primary` puts it first (`bypassFirst`) on the user's own pull request that waits only
+on an approval (`waitsOnReview`: BLOCKED, an approval required, no required check failing or
+pending, no changes requested), and on a bot's (`Facts.Bot`, the author's type) that the user
+approved at the head and the rules still hold back (`heldAfterApproval`: BLOCKED, no required check
+failing or pending, no counted run awaiting approval, no changes requested), as a required check
+nothing posts holds one for good, with its auto-merge waiting on it; and it still asks first. The
+setting is **Merge your own and bots' pull requests past the rules**; its key keeps its old name.
 
 `approve_merge_bypass` ("approve & merge past the rules") is `merge_bypass` after an approval, for a
 user GitHub lets bypass on a pull request they haven't approved at the head: offered, never the

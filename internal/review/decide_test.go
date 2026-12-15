@@ -549,6 +549,8 @@ func FuzzDecide(f *testing.F) {
 			Pending: int(pending % 5), Methods: []MergeMethod{MethodSquash},
 		}
 
+		fa.Bot = fa.Dependabot || bits&(1<<31) != 0
+
 		if bits&128 != 0 {
 			fa.AutoMerge = MethodSquash
 		}
@@ -670,17 +672,31 @@ func checkClose(t *testing.T, fa Facts, p Plan) {
 	}
 }
 
+// passesFirst reports a pull request whose merge past the rules the switch makes the
+// button: the user's own waiting only on an approval, or a bot's the user approved at its
+// head that the rules hold back with no required check failing or running, no counted run
+// held, and no request for changes standing.
+func passesFirst(fa Facts) bool {
+	if fa.Mine && waitsOnReview(fa) {
+		return true
+	}
+
+	return fa.Bot && fa.ApprovedAtHead && fa.MergeState == github.MergeStateBlocked && fa.RequiredFailing == 0 &&
+		fa.RequiredPending == 0 && fa.AwaitingApproval == fa.Ignored && !fa.ChangesRequested
+}
+
 // checkPrimary checks that the primary is an enabled offer, or none, and that with none,
 // only actions the button never runs on its own are enabled: the sheet's button then only
 // opens the menu. Going past the rules is the button exactly when the user turned that on,
-// it is their own pull request waiting only on an approval, and it is enabled; and it still
-// asks first.
+// it is enabled, and it is their own pull request waiting only on an approval or a bot's
+// they approved that the rules hold back (passesFirst); and it still asks first.
 func checkPrimary(t *testing.T, fa Facts, prefs Prefs, p Plan, on []Action) {
 	t.Helper()
 
-	ownWaiting := prefs.BypassOwn && fa.Mine && waitsOnReview(fa) && slices.Contains(on, ActionMergeBypass)
-	assert.Equal(t, ownWaiting, p.Primary == ActionMergeBypass,
-		"going past the rules is the button only on your own pull request waiting on an approval, once turned on")
+	first := prefs.BypassOwn && passesFirst(fa) && slices.Contains(on, ActionMergeBypass)
+	assert.Equal(t, first, p.Primary == ActionMergeBypass,
+		"going past the rules is the button only on your own pull request waiting on an approval, or a bot's "+
+			"you approved that the rules hold back, once turned on")
 
 	if past, ok := p.offer(ActionMergeBypass); ok && p.Primary == ActionMergeBypass {
 		assert.True(t, past.Confirm && len(past.Warnings) > 0, "the button still asks first, naming each rule it skips")
@@ -908,6 +924,75 @@ func TestDecideMergesYourOwnPastTheRulesWhenTurnedOn(t *testing.T) {
 			assert.True(t, past.Enabled)
 			assert.True(t, past.Confirm)
 			assert.Equal(t, []string{"It needs an approval from someone else."}, past.Warnings)
+			assert.Equal(t, "Squash-merge past the rules", past.Label)
+		})
+	}
+}
+
+func TestDecideMergesABotsPastTheRulesOnceYouApprovedIt(t *testing.T) {
+	t.Parallel()
+
+	on, off := Prefs{Method: PrefRepo, BypassOwn: true}, Prefs{Method: PrefRepo}
+
+	for _, c := range []struct {
+		name  string
+		edit  func(f *Facts)
+		prefs Prefs
+		want  Action
+	}{
+		{"a bot's you approved, held back by a rule nothing shows", func(*Facts) {}, on, ActionMergeBypass},
+		{"turned off", func(*Facts) {}, off, ActionAutoMerge},
+		{
+			"Dependabot's, its auto-merge on and waiting for good",
+			func(f *Facts) { f.Dependabot, f.AutoMerge, f.BehindBy = true, MethodSquash, 1 }, on, ActionMergeBypass,
+		},
+		{
+			"Dependabot's, its auto-merge on, turned off",
+			func(f *Facts) { f.Dependabot, f.AutoMerge = true, MethodSquash }, off, ActionComment,
+		},
+		{"a person's you approved", func(f *Facts) { f.Bot = false }, on, ActionAutoMerge},
+		{
+			"not approved yet", func(f *Facts) { f.ApprovedAtHead, f.ReviewRequired = false, true }, on,
+			ActionApproveMerge,
+		},
+		{"approved before a push", func(f *Facts) { f.ApprovedAtHead = false }, on, ActionApproveAutoMerge},
+		{"required checks running", func(f *Facts) { f.RequiredPending = 1 }, on, ActionAutoMerge},
+		{"a required check failing", func(f *Facts) { f.RequiredFailing = 1 }, on, ActionComment},
+		{"changes requested", func(f *Facts) { f.ChangesRequested = true }, on, ActionAutoMerge},
+		{"a run waiting for approval", func(f *Facts) { f.AwaitingApproval = 1 }, on, ActionAutoMerge},
+		{
+			"only a run that doesn't count waiting", func(f *Facts) { f.AwaitingApproval, f.Ignored = 1, 1 }, on,
+			ActionMergeBypass,
+		},
+		{
+			"behind", func(f *Facts) { f.MergeState, f.CanUpdateBranch = github.MergeStateBehind, true }, on,
+			ActionUpdateBranch,
+		},
+		{"GitHub doesn't let you", func(f *Facts) { f.CanBypass = false }, on, ActionAutoMerge},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := facts(github.MergeStateBlocked)
+			f.Bot, f.ApprovedAtHead, f.CanBypass = true, true, true
+			c.edit(&f)
+
+			p := Decide(f, c.prefs)
+			assert.Equal(t, c.want, p.Primary)
+			assert.Equal(t, Decide(f, off).Offers, p.Offers, "the switch changes only the button")
+
+			if c.want != ActionMergeBypass {
+				assert.Equal(t, Decide(f, off).Primary, p.Primary, "the button as it is with the switch off")
+
+				return
+			}
+
+			// The button still asks first, naming what holds it back.
+			past, ok := p.offer(ActionMergeBypass)
+			require.True(t, ok)
+			assert.True(t, past.Enabled)
+			assert.True(t, past.Confirm)
+			assert.Equal(t, []string{"Branch protection blocks it."}, past.Warnings)
 			assert.Equal(t, "Squash-merge past the rules", past.Label)
 		})
 	}

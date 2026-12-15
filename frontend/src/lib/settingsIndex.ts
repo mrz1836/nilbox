@@ -135,7 +135,7 @@ export const sectionInfo: Readonly<Record<SettingsSection, { label: string; desc
   reviewing: {
     label: 'Reviewing',
     description:
-      'How the review sheet merges a pull request, and whether it merges your own past the rules, the workflows whose held runs never count, the people the pickers suggest, and where its replies are kept.',
+      'How the review sheet merges a pull request, and whether it merges your own and bots’ past the rules, the workflows whose held runs never count, the people the pickers suggest, and where its replies are kept.',
   },
   contacts: {
     label: 'Contacts',
@@ -391,7 +391,7 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       keywords: ['squash', 'merge commit', 'rebase', 'approve and merge', 'merge button', 'review sheet'],
     },
     {
-      label: 'Merge your own pull requests past the rules',
+      label: 'Merge your own and bots’ pull requests past the rules',
       keywords: [
         'bypass',
         'admin',
@@ -402,6 +402,9 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
         'merge when ready',
         'my own',
         'self-merge',
+        'bot',
+        'dependabot',
+        'renovate',
       ],
     },
     {

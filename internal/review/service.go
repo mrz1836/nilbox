@@ -1016,6 +1016,7 @@ func patchOf(f cachedFile, patches map[int]string) (string, PatchState) {
 func factsOf(pull StoredPull, c *cached, r Review) Facts {
 	f := Facts{
 		Mine: r.Mine, Draft: pull.IsDraft, CanWrite: github.CanWrite(pull.ViewerPermission),
+		Bot:            r.IsBot,
 		Dependabot:     r.IsBot && strings.HasPrefix(strings.ToLower(pull.AuthorLogin), "dependabot"),
 		ReviewRequired: pull.ReviewDecision == "REVIEW_REQUIRED", ChangesRequested: pull.ReviewDecision == "CHANGES_REQUESTED",
 		Base: r.BaseRef, Methods: methodsOf(pull), ViewerMethod: MergeMethod(pull.ViewerMergeMethod),

@@ -142,8 +142,9 @@ const (
 )
 
 // Prefs are the user's settings that Decide follows: how to merge, and whether the sheet's
-// button merges the user's own pull request past the rules when an approval from someone
-// else is all it lacks (the review.bypassOwn setting).
+// button merges past the rules the user's own pull request when an approval from someone
+// else is all it lacks, and a bot's the rules still hold back once the user approved it
+// (the review.bypassOwn setting, bypassFirst).
 type Prefs struct {
 	Method    MethodPref
 	BypassOwn bool

@@ -41,6 +41,26 @@ func TestFactsCountTheChecks(t *testing.T) {
 	assert.False(t, factsOf(pull, c, Review{}).CanAutoMerge, "the repository doesn't allow auto-merge")
 }
 
+func TestFactsTellABotsPullRequest(t *testing.T) {
+	t.Parallel()
+
+	pull := storedPull()
+	pull.AuthorLogin = "dependabot[bot]"
+	f := factsOf(pull, nil, Review{IsBot: true})
+	assert.True(t, f.Bot)
+	assert.True(t, f.Dependabot)
+
+	pull.AuthorLogin = "renovate[bot]"
+	f = factsOf(pull, nil, Review{IsBot: true})
+	assert.True(t, f.Bot)
+	assert.False(t, f.Dependabot, "a bot, but not Dependabot")
+
+	pull.AuthorLogin = "dependabot-fan"
+	f = factsOf(pull, nil, Review{})
+	assert.False(t, f.Bot, "a person, whatever their name")
+	assert.False(t, f.Dependabot)
+}
+
 func TestFactsCountTheWorkflowRunsThatRanNoCheck(t *testing.T) {
 	t.Parallel()
 

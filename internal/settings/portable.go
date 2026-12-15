@@ -522,7 +522,7 @@ func (s *Service) portableFields() []portableField {
 		pointerField("Merge method", tellsNothing, func(p Portable) *MergeMethod { return p.MergeMethod },
 			func(_ context.Context, m MergeMethod) (map[string]string, error) { return checkMergeMethod(m) },
 			func(m MergeMethod) string { return string(m) }),
-		boolField("Merge your own pull requests past the rules", tellsNothing, KeyBypassOwn,
+		boolField("Merge your own and bots' pull requests past the rules", tellsNothing, KeyBypassOwn,
 			func(p Portable) *bool { return p.BypassOwn }),
 		pointerField("Offer a nudge after", tellsNothing, func(p Portable) *int { return p.NudgeAfterHours },
 			func(_ context.Context, n int) (map[string]string, error) { return checkNudgeAfterHours(n) }, nudgeHours),

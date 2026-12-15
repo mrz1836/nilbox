@@ -54,7 +54,7 @@ done, or read, when the work behind it is finished.
 | Approve (with line comments) | The review sheet | 1 GraphQL point to check nothing was pushed, then 1 REST point |
 | Request changes, Comment (with line comments) | The review sheet | 1 REST point |
 | Merge | The review sheet, after you confirm | 1–3 GraphQL points to read the merge state, then 1 REST point |
-| Merge past the rules | The review sheet's menu, or its button on your own pull request when you turn that on, when GitHub lets you, after you confirm each rule it skips | 1–3 GraphQL points to read the merge state, then 1 REST point |
+| Merge past the rules | The review sheet's menu, or its button on your own pull request, or a bot's you approved, when you turn that on, when GitHub lets you, after you confirm each rule it skips | 1–3 GraphQL points to read the merge state, then 1 REST point |
 | Turn on auto-merge | The review sheet, after you confirm | 1 GraphQL point |
 | Update branch | The review sheet | 1 REST point |
 | Ask Dependabot to rebase (a `@dependabot rebase` comment) | The review sheet | 1 REST point |

@@ -77,9 +77,10 @@ export function AddCloneLocations(dirs: string[] | null): $CancellablePromise<$m
 }
 
 /**
- * BypassOwn returns whether the review sheet's button merges the user's own pull request
- * past the rules when it waits only on an approval: the stored setting, or
- * DefaultBypassOwn when none is stored or it cannot be read.
+ * BypassOwn returns whether the review sheet's button merges past the rules the user's own
+ * pull request when it waits only on an approval, and a bot's the user approved that the
+ * rules still hold back: the stored setting, or DefaultBypassOwn when none is stored or it
+ * cannot be read.
  */
 export function BypassOwn(): $CancellablePromise<boolean> {
     return $Call.ByID(2400320601);
@@ -343,9 +344,9 @@ export function SetBranchRules(rules: branchrules$0.Rules): $CancellablePromise<
 }
 
 /**
- * SetBypassOwn stores whether the review sheet's button merges the user's own pull request
- * past the rules when an approval from someone else is all it lacks, and returns the
- * settings with it.
+ * SetBypassOwn stores whether the review sheet's button merges past the rules the user's
+ * own pull request when an approval from someone else is all it lacks, and a bot's the
+ * user approved that the rules still hold back, and returns the settings with it.
  */
 export function SetBypassOwn(on: boolean): $CancellablePromise<$models.Settings> {
     return $Call.ByID(3312003099, on);

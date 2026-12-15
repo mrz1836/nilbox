@@ -691,8 +691,8 @@ export interface Settings {
 
     /**
      * MergeMethod is how the review sheet merges a pull request, and BypassOwn whether its
-     * button merges the user's own pull request past the rules when an approval from
-     * someone else is all it lacks (see KeyBypassOwn).
+     * button merges past the rules the user's own pull request when an approval from
+     * someone else is all it lacks, and a bot's they approved (see KeyBypassOwn).
      */
     "mergeMethod": MergeMethod;
     "bypassOwn": boolean;

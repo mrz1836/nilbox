@@ -224,11 +224,11 @@ describe('ReviewingSection', () => {
 
   it('saves whether your own pull requests merge past the rules, off at first', async () => {
     const { onSaved } = renderSection()
-    const bypass = screen.getByRole('switch', { name: 'Merge your own pull requests past the rules' })
+    const bypass = screen.getByRole('switch', { name: 'Merge your own and bots’ pull requests past the rules' })
 
     expect(bypass).not.toBeChecked()
     expect(bypass).toHaveAccessibleDescription(
-      'When an approval from someone else is all your pull request lacks, and GitHub lets you merge past the branch’s rules, the review sheet’s button does that instead of Merge when ready. You still confirm each rule it skips.',
+      'When an approval from someone else is all your pull request lacks, or the rules still hold back a bot’s pull request you approved, and GitHub lets you merge past the branch’s rules, the review sheet’s button does that. You still confirm each rule it skips.',
     )
 
     await userEvent.click(bypass)
@@ -242,7 +242,7 @@ describe('ReviewingSection', () => {
   it('shows a change of merging past the rules the backend refused, and goes back to the stored one', async () => {
     platform.setBypassOwn.mockRejectedValue(new Error('the settings could not be saved'))
     const { onSaved } = renderSection()
-    const bypass = screen.getByRole('switch', { name: 'Merge your own pull requests past the rules' })
+    const bypass = screen.getByRole('switch', { name: 'Merge your own and bots’ pull requests past the rules' })
 
     await userEvent.click(bypass)
 

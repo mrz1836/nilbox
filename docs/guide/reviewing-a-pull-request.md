@@ -315,10 +315,11 @@ auto-merge's method instead, so merging it now, past the rules or not, merges as
 repository that doesn't allow the one you chose starts on the one it offers first. Every label names
 its method, **Squash-merge**, **Rebase-merge**, or **Merge-commit** (as in **Approve &
 merge-commit**), and the confirmation's button follows the method you pick there, as in
-**Merge-commit past the rules**. Beneath it, **Merge your own pull requests past the rules** (off by
-default) makes the button **Squash-merge past the rules** (or your method) on a pull request of
-yours that only an approval from someone else holds back, where GitHub lets you merge past the
-rules; see **Merge past the rules, only on purpose** below.
+**Merge-commit past the rules**. Beneath it, **Merge your own and bots' pull requests past the
+rules** (off by default) makes the button **Squash-merge past the rules** (or your method) on a
+pull request of yours that only an approval from someone else holds back, and on a bot's you
+approved that the rules still hold back, where GitHub lets you merge past the rules; see **Merge
+past the rules, only on purpose** below.
 
 ## Reviewers
 
@@ -442,12 +443,15 @@ since you opened it, always show.
 - **Merge past the rules, only on purpose.** When GitHub lets you merge past a branch's rules,
   as it lets a repository admin, and the rules are what hold the pull request back, the action
   menu offers **Squash-merge past the rules** (or your method). It is never the main button,
-  unless you turn on **Merge your own pull requests past the rules** in **Settings → Reviewing**:
-  then it is the button on a pull request of yours that waits only on an approval from someone
-  else (its required checks passed, no request for changes stands, and GitHub reads it as
-  blocked, not behind or in conflict), where it would otherwise read **Merge when ready** and
-  wait for a review that never comes. Clicking it, or pressing ⌘↩, still opens the same
-  confirmation. Its confirmation lists each rule it skips (**It needs an approval from someone else.**, **1
+  unless you turn on **Merge your own and bots' pull requests past the rules** in **Settings →
+  Reviewing**: then it is the button on a pull request of yours that waits only on an approval
+  from someone else (its required checks passed, no request for changes stands, and GitHub reads
+  it as blocked, not behind or in conflict), where it would otherwise read **Merge when ready**
+  and wait for a review that never comes. It is the button, too, on a bot's pull request you
+  approved at its latest commit that GitHub still reads as blocked with no required check failing
+  or running, no workflow run waiting for your approval, and no request for changes standing: a
+  required check that nothing posts holds one back so, and its auto-merge would wait for good.
+  Clicking it, or pressing ⌘↩, still opens the same confirmation. Its confirmation lists each rule it skips (**It needs an approval from someone else.**, **1
   required check is failing.**, **It's behind main, and the rules want it up to date.**), and
   merges only once you tick **I'm merging past the rules**. It still reads the merge state first:
   it refuses after a push, on conflicts, or once GitHub no longer lets you, and when GitHub would

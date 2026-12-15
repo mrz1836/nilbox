@@ -20,7 +20,8 @@ import (
 //     its own. Only "merge past the rules" does, offered when GitHub lets the user (as it
 //     does a repository admin), with every rule it skips to accept first, and never as the
 //     sheet's button unless the user turned that on (Prefs.BypassOwn) and it is their own
-//     pull request, waiting only on an approval from someone else.
+//     pull request, waiting only on an approval from someone else, or a bot's they approved
+//     that the rules still hold back.
 //   - Nothing merges a draft, a pull request on a merge queue, or without write access. A
 //     draft offers no merge at all: it offers to be marked ready for review in their place,
 //     the button of the user's own draft, and a pull request that isn't one offers to be
@@ -71,8 +72,9 @@ type Facts struct {
 	// last read it; 0 when it couldn't tell, or before it read it.
 	BehindBy int
 
-	// Dependabot reports a pull request Dependabot opened, which it keeps up to date
-	// itself when asked.
+	// Bot reports a pull request a bot opened, and Dependabot one Dependabot opened, which
+	// it keeps up to date itself when asked.
+	Bot        bool
 	Dependabot bool
 
 	// ApprovedAtHead reports the user's own approval of the head commit.
@@ -506,6 +508,23 @@ func waitsOnReview(f Facts) bool {
 		f.RequiredPending == 0 && !f.ChangesRequested
 }
 
+// bypassFirst reports a pull request whose merge past the rules is the sheet's button once
+// the user turned that on (Prefs.BypassOwn): their own that waits only on an approval
+// (waitsOnReview), which nobody else may give it, or a bot's that the rules still hold back
+// after the user approved it (heldAfterApproval), with nobody else to wait on.
+func bypassFirst(f Facts) bool {
+	return (f.Mine && waitsOnReview(f)) || (f.Bot && heldAfterApproval(f))
+}
+
+// heldAfterApproval reports a pull request the user approved at its head that the rules
+// still hold back (BLOCKED) with no required check failing or pending, no workflow run that
+// counts waiting for an approval, and no request for changes standing: what is left is a
+// rule only a merge past them gets by, such as a required check that nothing posts.
+func heldAfterApproval(f Facts) bool {
+	return f.ApprovedAtHead && f.MergeState == github.MergeStateBlocked && f.RequiredFailing == 0 &&
+		f.RequiredPending == 0 && f.AwaitingApproval == f.Ignored && !f.ChangesRequested
+}
+
 // approveAutoMerge offers to approve and turn on auto-merge: when the pull request waits
 // on requirements, such as required checks still running.
 func (d decider) approveAutoMerge() Offer {
@@ -554,7 +573,8 @@ func (d decider) autoMerge() Offer {
 // bypass offers to merge past the branch's rules, for a user GitHub lets do so, while the
 // rules are what hold the merge back. Its warnings, to accept first, name each rule it
 // skips. It is never the sheet's button unless the user turned on Prefs.BypassOwn and it is
-// their own pull request, waiting only on an approval from someone else (primary).
+// their own pull request, waiting only on an approval from someone else, or a bot's they
+// approved that the rules still hold back (bypassFirst).
 func (d decider) bypass() Offer {
 	f := d.f
 	if !f.CanBypass || (f.MergeState != github.MergeStateBlocked && f.MergeState != github.MergeStateBehind) {
@@ -755,14 +775,13 @@ func notNowReason(f Facts) string {
 // Update branch while the rules hold a pull request back for being behind; otherwise both
 // wait in the menu, and are never the button, since each writes to the branch. A close and
 // Re-request my review wait in the menu always. A merge past the rules waits there too,
-// unless bypassOwn (the user's Prefs.BypassOwn) is on and it is the user's own pull request
-// that waits only on an approval (waitsOnReview), which nobody else may give it: then it
-// comes first, while it is enabled, and still asks the user to accept each rule it skips.
-// With no primary and offers enabled, the sheet's button only opens the menu.
+// unless bypassOwn (the user's Prefs.BypassOwn) is on and bypassFirst holds: then it comes
+// first, while it is enabled, and still asks the user to accept each rule it skips. With no
+// primary and offers enabled, the sheet's button only opens the menu.
 func primary(f Facts, offers []Offer, bypassOwn bool) Action {
 	order := primaryOrder(f)
 
-	if bypassOwn && f.Mine && waitsOnReview(f) {
+	if bypassOwn && bypassFirst(f) {
 		order = append([]Action{ActionMergeBypass}, order...)
 	}
 
