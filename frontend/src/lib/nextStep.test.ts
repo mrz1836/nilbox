@@ -664,6 +664,38 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
     { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
   ],
   [
+    '13 a review of a trusted bot’s pull request whose checks fail launches the prompt for failing checks',
+    input({ item: asked({ author: 'dependabot[bot]', authorIsBot: true, trust: 'bot' }, failing) }),
+    {
+      rule: 'review',
+      edge: 'yours',
+      text: 'Your review',
+      detail: 'checks failing',
+      primary: 'review',
+      situation: 'checks_failing',
+    },
+  ],
+  [
+    '13 a review of a trusted bot’s pull request that conflicts keeps its own prompt, its checks failing too',
+    input({
+      item: asked(
+        { author: 'dependabot[bot]', authorIsBot: true, trust: 'bot' },
+        { ...failing, mergeable: 'CONFLICTING' },
+      ),
+    }),
+    { rule: 'review', edge: 'yours', text: 'Your review', detail: 'conflicts with its base', primary: 'review' },
+  ],
+  [
+    '13 a review of a trusted bot’s pull request with checks still running keeps its own prompt',
+    input({ item: asked({ author: 'dependabot[bot]', authorIsBot: true, trust: 'bot' }, running) }),
+    { rule: 'review', edge: 'yours', text: 'Your review', detail: '5 checks still running', primary: 'review' },
+  ],
+  [
+    '13 a review of an outside contributor’s pull request whose checks fail keeps its own prompt',
+    input({ item: asked({ trust: 'outside', author: 'contributor-a' }, failing) }),
+    { rule: 'review', edge: 'yours', text: 'Your review', detail: 'checks failing', primary: 'review' },
+  ],
+  [
     '13 a review of an outside contributor’s pull request keeps its own prompt',
     input({ item: asked({ trust: 'outside', author: 'contributor-a' }) }),
     { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },

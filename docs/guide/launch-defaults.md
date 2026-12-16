@@ -116,7 +116,10 @@ asked to review**. The app's prompt for each starts on its starter (Fix checks, 
 Address review, Review & fix, Re-review).
 Only a teammate's pull request, a member's or a collaborator's branch in the repository itself,
 takes the situation of a review you're asked for: a bot's or an outside contributor's keeps the
-pull request's own prompt, Review, since Fix pushes to the branch it fixes. **Settings →
+pull request's own prompt, Review, since Fix pushes to the branch it fixes. The one exception is a
+trusted bot's pull request whose checks fail and that doesn't conflict with its base: it takes the
+situation of failing checks, as it does when the bot only assigns it to you, since its branch is
+in the repository itself and its checks are what keep it from merging. **Settings →
 Launching** sets each in **Prompt when checks fail**, **Prompt when it has conflicts**, **Prompt
 when changes are requested**, **Prompt when you're asked to review**, and **Prompt when you're asked
 to review again**, where **Same as pull requests** leaves that situation the pull request's prompt.

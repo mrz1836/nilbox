@@ -13,8 +13,10 @@ each issue it can in a commit of its own, ticking it, runs the repository's chec
 to the pull request's own branch, never forced. Then it waits for the checks its push started, and
 fixes one its changes broke in another commit, pushed the same way. What only the author can decide it leaves unticked
 with why, rated **blocking** or **minor** ([What blocks the merge](#what-blocks-the-merge)), and
-it ends by recommending your review. A bot's or an outside contributor's pull request keeps
-launching **Review**; pick **Review & fix** from the launch menu there when you mean to.
+it ends by recommending your review. A trusted bot's pull request whose checks fail launches
+**Fix checks** instead (the prompt for when checks fail), and any other bot's, or an outside
+contributor's, keeps launching **Review**; pick **Review & fix** from the launch menu there when
+you mean to.
 
 Nilbox follows the pass from the agent's own files on this Mac, never from GitHub, so it costs no
 request. The card counts it (**Fixed 2 of 3**, or **3 issues** before the first fix, or **Nothing

@@ -66,9 +66,11 @@ Cards** can make every card one line instead (**Compact cards**, below).
   prompt where the card names one: **✦ Fix checks**, **✦ Resolve conflicts**, or **✦ Address
   review** on your pull request whose checks fail, that conflicts with its base, or that a
   reviewer asked to change, **✦ Fix** on a teammate's pull request you're asked to review (it
-  fixes what it finds rather than asking the author to; a bot's or an outside contributor's keeps
-  **✦ Claude**, launching Review), **✦ Re-review** on a pull request pushed to since your review
-  (each the prompt your [launch defaults](launch-defaults.md) choose for that situation), and
+  fixes what it finds rather than asking the author to; a trusted bot's whose checks fail takes
+  **✦ Fix checks**, as it does when the bot only assigns it to you, and any other bot's or an
+  outside contributor's keeps **✦ Claude**, launching Review), **✦ Re-review** on a pull
+  request pushed to since your review (each the prompt your [launch defaults](launch-defaults.md)
+  choose for that situation), and
   **✦ Work on it** on an issue. It carries its lock when the item
   [launches read-only](outside-contributors.md), and the arrow for the launch options; or, once
   a session runs, its live state (see [Following a session](following-a-session.md)).

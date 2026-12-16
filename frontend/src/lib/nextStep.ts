@@ -331,10 +331,14 @@ function itemStep({ item, backFromSnooze, nudge = noNudge }: StepInput): Step {
 
   // A teammate's pull request launches the prompt for a review requested of the user, the
   // Fix starter until the user picks another, which fixes what it finds rather than asking
-  // its author to: only a member's branch is one the user may push to. A bot's or an outside
-  // contributor's keeps the pull request's own prompt, Review.
+  // its author to: only a member's branch is one the user may push to. A trusted bot's whose
+  // checks fail, with no conflict to say first, launches the prompt for failing checks, as it
+  // does when the bot only assigned it to the user: its branch is in the repository itself,
+  // and its failing checks are what stands between it and a merge. A bot's otherwise, or an
+  // outside contributor's, keeps the pull request's own prompt, Review.
   if (asked) {
-    const situation: Situation = item.trust === 'member' ? 'review_requested' : ''
+    const botChecksFail = item.trust === 'bot' && d.mergeable !== 'CONFLICTING' && checks.kind === 'failed'
+    const situation: Situation = item.trust === 'member' ? 'review_requested' : botChecksFail ? 'checks_failing' : ''
 
     return step('review', 'yours', story('Your review', worst, 'dot'), 'review', false, situation)
   }

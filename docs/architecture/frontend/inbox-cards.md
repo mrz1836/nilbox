@@ -9,6 +9,10 @@ container variants narrow against the list's `@container` (`ListSection`'s and `
 `<ul>`). `lib/nextStep.ts` is the pure function that decides what a card puts first, the first
 matching rule winning: its edge, its story (`card/CardStory`), its primary verb, whether that is
 quiet, and the situation (the generated `launcher.Situation`) that picks the agent button's prompt.
+A review asked of the user (`review`) carries `review_requested` on a member's pull request and
+`checks_failing` on a trusted bot's whose checks fail with no conflict (`botChecksFail`), as the
+user's own or assigned pull request's `checks_failing` rule does; any other bot's or an outside
+contributor's carries none, so it launches the pull request's own prompt.
 
 A pull request someone else opened whose user's own verdict (`Details.viewerVerdict`) requests
 changes waits on its author (`awaiting_author`, quiet, no situation; `lib/nudge.ts`' `awaitsAuthor`)
