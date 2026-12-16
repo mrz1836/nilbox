@@ -352,9 +352,9 @@ type Check struct {
 	State string
 
 	// Outcome is where the check is counted: CheckPassed, CheckFailed, CheckPending, or
-	// CheckSkipped. The review sheet's list counts a check run GitHub canceled in a run a
-	// newer run of its workflow replaced as CheckSkipped (replaced.go); the release read
-	// doesn't tell those apart.
+	// CheckSkipped. The review sheet's list counts a check run a newer run of its workflow
+	// replaced as CheckSkipped (replaced.go): one GitHub canceled, or one the newer run has
+	// a check run of the same name for. The release read doesn't tell those apart.
 	Outcome string
 
 	// URL is the check's page, "" when it has none.
@@ -711,6 +711,11 @@ func (c *graphQLCheck) suite() *graphQLCheckSuite {
 	return c.CheckSuite
 }
 
+// runName is the check run's name.
+func (c *graphQLCheck) runName() string {
+	return c.Name
+}
+
 // graphQLCheckSuite is the check suite a check run belongs to: its node ID and ID, the app
 // that holds it, and its GitHub Actions run's workflow. Each query asks for what it needs;
 // the rest decode to zero values.
@@ -744,28 +749,26 @@ func (s *graphQLCheckSuite) workflowName() string {
 	return ""
 }
 
-// noteIn notes the suite's run among newest; a nil suite is none.
-func (s *graphQLCheckSuite) noteIn(newest newestSuites) {
-	if s != nil {
-		newest.add(s.workflowKey(), s.DatabaseID)
-	}
-}
-
-// replacedIn reports a check run with conclusion, of this suite, that GitHub canceled in a
-// run a newer run of its workflow replaced, as newest holds the runs.
-func (s *graphQLCheckSuite) replacedIn(newest newestSuites, conclusion string) bool {
-	return s != nil && newest.replacedRun(conclusion, s.workflowKey(), s.DatabaseID)
+// replacedIn reports a check run named name with conclusion, of this suite, that a newer
+// run of its workflow replaced, as runs holds them: GitHub canceled it, or the newer run has
+// a check run of the same name (commitRuns.replaced).
+func (s *graphQLCheckSuite) replacedIn(runs commitRuns, name, conclusion string) bool {
+	return s != nil && runs.replaced(s.workflowKey(), s.DatabaseID, name, conclusion)
 }
 
 // graphQLSuite is one of the head commit's check suites. The details query asks only for
-// its ID, conclusion, creator, and its run's ID, event, and workflow; the rest decode to
-// zero values there.
+// its ID, conclusion, status, creator, and its run's ID, event, and workflow; the rest
+// decode to zero values there.
 type graphQLSuite struct {
-	ID         string        `json:"id"`
-	DatabaseID int64         `json:"databaseId"`
-	Conclusion string        `json:"conclusion"`
-	Creator    *graphQLActor `json:"creator"`
-	App        *struct {
+	ID         string `json:"id"`
+	DatabaseID int64  `json:"databaseId"`
+	Conclusion string `json:"conclusion"`
+
+	// Status is where the suite stands (QUEUED, IN_PROGRESS, COMPLETED, ...), which only
+	// the details query reads; "" elsewhere.
+	Status  string        `json:"status"`
+	Creator *graphQLActor `json:"creator"`
+	App     *struct {
 		Name string `json:"name"`
 	} `json:"app"`
 	WorkflowRun *graphQLSuiteRun `json:"workflowRun"`
@@ -873,7 +876,7 @@ func (s *graphQLSuite) name() string {
 func (n *reviewNode) unrun() []UnrunSuite {
 	out := []UnrunSuite{}
 	ran := n.suitesRan()
-	newest := n.newestSuites()
+	newest := n.runs().suites
 
 	for _, s := range n.HeadSuites.suites() {
 		if s == nil || s.ID == "" || ran[s.ID] || checkRunOutcome(s.Conclusion) != outcomeFailed ||
@@ -911,15 +914,16 @@ func (n *reviewNode) suitesRan() map[string]bool {
 	return ran
 }
 
-// newestSuites notes the runs of the head commit's suites and of the rollup's check runs,
-// so a newer run is known whichever of the two lists it.
-func (n *reviewNode) newestSuites() newestSuites {
+// runs notes the runs of the head commit's suites and of the rollup's check runs, so a
+// newer run is known whichever of the two lists it, and the newest run with a check run of
+// each name, which only the rollup's check runs tell.
+func (n *reviewNode) runs() commitRuns {
 	newest := newestOf(n.HeadSuites.suites())
 	if n.CheckList == nil {
-		return newest
+		return commitRuns{suites: newest, names: newestNames{}}
 	}
 
-	return noteSuites(newest, n.CheckList.Contexts.Nodes)
+	return runsOf(newest, n.CheckList.Contexts.Nodes)
 }
 
 // fill copies the review fields into r, telling the pull request self apart from the other
@@ -1064,16 +1068,16 @@ func (n *reviewNode) reviews() []Review {
 	return out
 }
 
-// checks converts the head commit's checks, skipping nulls and other nodes. A check run
-// GitHub canceled in a run a newer run of its workflow replaced counts as skipped, keeping
-// its state (CheckRunCanceled), which only such a run has with that outcome.
+// checks converts the head commit's checks, skipping nulls and other nodes. A check run a
+// newer run of its workflow replaced (replacedIn) counts as skipped, keeping its state, so
+// it is the only check run that counts as skipped in a state other than SKIPPED.
 func (n *reviewNode) checks() []Check {
 	out := []Check{}
 	if n.CheckList == nil {
 		return out
 	}
 
-	newest := n.newestSuites()
+	runs := n.runs()
 
 	for _, c := range n.CheckList.Contexts.Nodes {
 		check, ok := c.check()
@@ -1081,7 +1085,7 @@ func (n *reviewNode) checks() []Check {
 			continue
 		}
 
-		if check.Kind == CheckKindRun && c.CheckSuite.replacedIn(newest, c.Conclusion) {
+		if check.Kind == CheckKindRun && c.CheckSuite.replacedIn(runs, c.Name, c.Conclusion) {
 			check.Outcome = CheckSkipped
 		}
 

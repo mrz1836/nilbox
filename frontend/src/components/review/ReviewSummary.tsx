@@ -213,12 +213,19 @@ export function areasText(areas: readonly string[]): string {
   return joinList(areas.map((a) => (a === '.' ? 'the top level' : `${a}/`)))
 }
 
-// replacedCheck reports a check run GitHub canceled in a run a newer run of its workflow
-// replaced, as `concurrency: cancel-in-progress` does: the only check whose state reads
-// CANCELLED while it counts as skipped (internal/github's replaced.go), since it never ran
-// to a verdict.
+// replacedCheck reports a check run in a run a newer run of its workflow replaced, as
+// `concurrency: cancel-in-progress` does: GitHub canceled it, so it never ran to a verdict,
+// or the newer run has a check of its name, which counts in its place (internal/github's
+// replaced.go). It is the only check that counts as skipped in a state other than SKIPPED.
 function replacedCheck(c: ReviewCheck): boolean {
-  return c.state === 'CANCELLED' && c.outcome === 'skipped'
+  return c.outcome === 'skipped' && c.state !== 'SKIPPED'
+}
+
+// replacedTitle says why a replaced check counts as skipped.
+function replacedTitle(c: ReviewCheck): string {
+  return c.state === 'CANCELLED'
+    ? 'GitHub canceled this run when a newer run replaced it'
+    : 'A newer run of its workflow has this check, which counts in its place'
 }
 
 // CheckList lists checks, each with its dot and whether it is required, or replaced by a
@@ -245,7 +252,7 @@ function CheckList({ checks, label }: { checks: readonly ReviewCheck[]; label: s
           )}
           {c.required && <span className="shrink-0 text-muted">required</span>}
           {replacedCheck(c) && (
-            <span className="shrink-0 text-muted" title="GitHub canceled this run when a newer run replaced it">
+            <span className="shrink-0 text-muted" title={replacedTitle(c)}>
               replaced
             </span>
           )}

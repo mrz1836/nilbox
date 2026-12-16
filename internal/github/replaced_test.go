@@ -23,9 +23,11 @@ const (
 	typenameKey  = "__typename"
 	skippedState = "SKIPPED"
 
-	replacedSkipped = CheckRunCanceled + " " + CheckSkipped
-	canceledFailed  = CheckRunCanceled + " " + CheckFailed
-	succeededPassed = RollupSuccess + " " + CheckPassed
+	replacedSkipped   = CheckRunCanceled + " " + CheckSkipped
+	canceledFailed    = CheckRunCanceled + " " + CheckFailed
+	succeededPassed   = RollupSuccess + " " + CheckPassed
+	supersededSkipped = RollupFailure + " " + CheckSkipped
+	failureFailed     = RollupFailure + " " + CheckFailed
 )
 
 // runSuite is a head commit suite with ID id of a run of the workflow wf, ended in
@@ -44,6 +46,13 @@ func runSuite(id int64, conclusion string, wf int64) *graphQLSuite {
 // suites a code coverage app or a review bot makes and never runs stay.
 func appSuite(id int64, conclusion string) *graphQLSuite {
 	return &graphQLSuite{ID: "S" + strconv.FormatInt(id, 10), DatabaseID: id, Conclusion: conclusion}
+}
+
+// withStatus is suite s with the status the details query reads, as QUEUED or IN_PROGRESS.
+func withStatus(s *graphQLSuite, status string) *graphQLSuite {
+	s.Status = status
+
+	return s
 }
 
 // rollupOf is a rollup in state, with its check runs and statuses counted by state.
@@ -141,11 +150,67 @@ func TestACardCountsACanceledRunANewerRunReplacedAsSkipped(t *testing.T) {
 			},
 		},
 		{
-			name: "the replaced run's own failure still counts",
+			// The newer run ran the same jobs again, on the same commit, and its checks of the
+			// same names speak for the older run's, as GitHub's merge box reads them.
+			name: "the replaced run's own failure counts as skipped once the newer run finished",
 			rollup: rollupOf(RollupFailure,
 				[]graphQLStateCount{{RollupFailure, 1}, {CheckRunCanceled, 2}, {RollupSuccess, 3}}, nil),
 			total: 2, suites: []*graphQLSuite{runSuite(6, RollupFailure, wfManage), runSuite(8, RollupSuccess, wfManage)},
-			want: Checks{State: RollupFailure, Rollup: RollupFailure, Passed: 3, Failed: 1, Skipped: 2},
+			want: Checks{State: RollupSuccess, Rollup: RollupFailure, Passed: 3, Skipped: 3},
+		},
+		{
+			// A run canceled by a newer one whose last job, which reports the others' results,
+			// still ran and failed on their being canceled, beside two apps' suites that never
+			// ran, as GitHub leaves a dependency update's head commit.
+			name: "a replaced run's report of its canceled jobs",
+			rollup: rollupOf(RollupFailure,
+				[]graphQLStateCount{{RollupFailure, 1}, {CheckRunCanceled, 3}, {skippedState, 27}, {RollupSuccess, 19}}, nil),
+			total: 4,
+			suites: []*graphQLSuite{
+				withStatus(appSuite(1, ""), "QUEUED"), withStatus(appSuite(2, ""), "QUEUED"),
+				runSuite(6, CheckRunCanceled, wfCI), runSuite(8, RollupSuccess, wfCI),
+			},
+			want: Checks{State: RollupSuccess, Rollup: RollupFailure, Passed: 19, Skipped: 31},
+		},
+		{
+			name: "the replaced run's own failure still counts while the newer run goes",
+			rollup: rollupOf(RollupFailure,
+				[]graphQLStateCount{{RollupFailure, 1}, {CheckRunCanceled, 2}, {"IN_PROGRESS", 1}, {RollupSuccess, 2}}, nil),
+			total: 2,
+			suites: []*graphQLSuite{
+				runSuite(6, RollupFailure, wfManage), withStatus(runSuite(8, "", wfManage), "IN_PROGRESS"),
+			},
+			want: Checks{State: RollupFailure, Rollup: RollupFailure, Passed: 2, Failed: 1, Pending: 1, Skipped: 2},
+		},
+		{
+			name: "the replaced run's own failure still counts while the newer run waits for approval",
+			rollup: rollupOf(RollupFailure,
+				[]graphQLStateCount{{RollupFailure, 1}, {CheckRunCanceled, 2}, {RollupSuccess, 2}}, nil),
+			total:  2,
+			suites: []*graphQLSuite{runSuite(6, RollupFailure, wfManage), runSuite(8, SuiteAwaitsApproval, wfManage)},
+			want: Checks{
+				State: RollupFailure, Rollup: RollupFailure, Passed: 2, Failed: 1, Skipped: 2, AwaitingOnGitHub: 1,
+				Held: []HeldRun{{Workflow: "workflow 10", OnGitHub: true}},
+			},
+		},
+		{
+			name: "a newer run that failed keeps every failure",
+			rollup: rollupOf(RollupFailure,
+				[]graphQLStateCount{{RollupFailure, 2}, {CheckRunCanceled, 1}, {RollupSuccess, 2}}, nil),
+			total: 2, suites: []*graphQLSuite{runSuite(6, CheckRunCanceled, wfManage), runSuite(8, RollupFailure, wfManage)},
+			want: Checks{State: RollupFailure, Rollup: RollupFailure, Passed: 2, Failed: 3},
+		},
+		{
+			// An app's suite that started may hold a failed check run, so only the canceled
+			// runs, which a suite still going is taken not to hold, count as skipped.
+			name: "an app's suite still going may hold a failure",
+			rollup: rollupOf(RollupFailure,
+				[]graphQLStateCount{{RollupFailure, 1}, {CheckRunCanceled, 3}, {"IN_PROGRESS", 1}, {RollupSuccess, 19}}, nil),
+			total: 3,
+			suites: []*graphQLSuite{
+				withStatus(appSuite(1, ""), "IN_PROGRESS"), runSuite(6, CheckRunCanceled, wfCI), runSuite(8, RollupSuccess, wfCI),
+			},
+			want: Checks{State: RollupFailure, Rollup: RollupFailure, Passed: 19, Failed: 1, Pending: 1, Skipped: 3},
 		},
 		{
 			name:   "a commit status's error still fails",
@@ -230,6 +295,9 @@ func TestTheReviewSheetMarksEachReplacedRun(t *testing.T) {
 			checkRunJSON("lint", CheckRunCanceled, 3, wfCI),
 			checkRunJSON("lint", RollupSuccess, 8, wfCI),
 			checkRunJSON("test", CheckRunCanceled, 7, wfDocs),
+			checkRunJSON("All tests passed", RollupFailure, 2, wfManage),
+			checkRunJSON("All tests passed", RollupSuccess, 5, wfManage),
+			checkRunJSON("Report", RollupFailure, 2, wfManage),
 			map[string]any{typenameKey: "StatusContext", "context": "ci/legacy", "state": RollupSuccess},
 		}}},
 		"headSuites": headSuitesJSON(6, []*graphQLSuite{
@@ -252,8 +320,10 @@ func TestTheReviewSheetMarksEachReplacedRun(t *testing.T) {
 		"PR Management (Same Repo)": {replacedSkipped, succeededPassed},
 		"lint":                      {replacedSkipped, succeededPassed},
 		"test":                      {canceledFailed},
+		"All tests passed":          {supersededSkipped, succeededPassed},
+		"Report":                    {failureFailed},
 		"ci/legacy":                 {succeededPassed},
-	}, outcomes, "a canceled run counts as skipped once a newer run of its workflow replaced it")
+	}, outcomes, "a canceled run, or one the newer run has a check of the same name for, counts as skipped")
 
 	assert.Equal(t, []UnrunSuite{{Name: "workflow 50", Conclusion: CheckRunCanceled, RunID: 9009}}, n.unrun(),
 		"a run that ran no check before a newer run replaced it isn't listed")
@@ -265,11 +335,14 @@ func TestTheCheckNamesMarkEachReplacedRun(t *testing.T) {
 	raw, err := json.Marshal(map[string]any{
 		typenameKey: typePullRequest, "id": "PR_1", "headRefOid": sha1s("1"),
 		"checkList": map[string]any{"state": RollupFailure, "contexts": map[string]any{
-			"totalCount": 3,
+			"totalCount": 6,
 			"nodes": []any{
 				checkRunJSON("PR Management (Same Repo)", CheckRunCanceled, 2, wfManage),
 				checkRunJSON("PR Management (Same Repo)", RollupSuccess, 5, wfManage),
 				checkRunJSON("test", CheckRunCanceled, 7, wfCI),
+				checkRunJSON("All tests passed", RollupFailure, 2, wfManage),
+				checkRunJSON("All tests passed", RollupSuccess, 5, wfManage),
+				checkRunJSON("Report", RollupFailure, 2, wfManage),
 			},
 		}},
 	})
@@ -286,7 +359,9 @@ func TestTheCheckNamesMarkEachReplacedRun(t *testing.T) {
 		outcomes = append(outcomes, c.Conclusion+" "+c.Outcome)
 	}
 
-	assert.Equal(t, []string{replacedSkipped, succeededPassed, canceledFailed}, outcomes)
+	assert.Equal(t, []string{
+		replacedSkipped, succeededPassed, canceledFailed, supersededSkipped, succeededPassed, failureFailed,
+	}, outcomes)
 	assert.Equal(t, RollupFailure, h.Rollup, "the rollup is GitHub's, which only says when every check finished")
 }
 
@@ -334,6 +409,16 @@ func TestAMergePastTheRulesLooksPastAReplacedRun(t *testing.T) {
 			contexts: []any{replaced, status},
 			want:     RollupFailure, kept: true,
 		},
+		{
+			name: "the replaced run's failure beside the newer run's check of its name", total: 3,
+			contexts: []any{checkRunJSON("All tests passed", RollupFailure, 2, wfManage), newer, status},
+			want:     RollupSuccess,
+		},
+		{
+			name: "the replaced run's failure the newer run has no check of", total: 3,
+			contexts: []any{checkRunJSON("Report", RollupFailure, 2, wfManage), newer, status},
+			want:     RollupFailure, kept: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -371,8 +456,27 @@ func TestOnlyANewerRunOfTheSameWorkflowReplacesOne(t *testing.T) {
 	assert.False(t, newest.replaced(workflowKey{id: wfCI}, 3), "another workflow's run")
 	assert.False(t, newest.replaced(workflowKey{}, 3), "an app's suite, which has no workflow")
 	assert.False(t, newest.replaced(workflowKey{id: wfManage}, 0), "a suite GitHub gave no ID")
-	assert.False(t, newest.replacedRun(RollupFailure, workflowKey{id: wfManage}, 3), "a failure is a verdict")
+	assert.False(t, newest.replacedRun(RollupFailure, workflowKey{id: wfManage}, 3),
+		"a failure needs the newer run's check of its name")
 	assert.True(t, newest.replacedRun(CheckRunCanceled, workflowKey{id: wfManage}, 3))
+
+	names := newestNames{}
+	names.add(workflowKey{id: wfManage}, "test", 5)
+	names.add(workflowKey{id: wfManage}, "test", 3)
+	names.add(workflowKey{}, "test", 9)
+	names.add(workflowKey{id: wfCI}, "test", 0)
+
+	assert.True(t, names.superseded(workflowKey{id: wfManage}, "test", 3), "an older run's check of the name")
+	assert.False(t, names.superseded(workflowKey{id: wfManage}, "test", 5), "the newest run's own")
+	assert.False(t, names.superseded(workflowKey{id: wfManage}, "lint", 3), "a name the newer run doesn't have")
+	assert.False(t, names.superseded(workflowKey{id: wfCI}, "test", 3), "another workflow's check of the name")
+	assert.False(t, names.superseded(workflowKey{}, "test", 3), "an app's check, which has no workflow")
+	assert.False(t, names.superseded(workflowKey{id: wfManage}, "test", 0), "a suite GitHub gave no ID")
+
+	runs := commitRuns{suites: newest, names: names}
+	assert.True(t, runs.replaced(workflowKey{id: wfManage}, 3, "test", RollupFailure), "superseded by its name")
+	assert.True(t, runs.replaced(workflowKey{id: wfManage}, 3, "lint", CheckRunCanceled), "canceled in a replaced run")
+	assert.False(t, runs.replaced(workflowKey{id: wfManage}, 3, "lint", RollupFailure), "neither")
 	assert.Equal(t, workflowKey{}, (*graphQLWorkflow)(nil).key())
 	assert.Equal(t, workflowKey{name: "CI"}, (&graphQLWorkflow{Name: "CI"}).key())
 }

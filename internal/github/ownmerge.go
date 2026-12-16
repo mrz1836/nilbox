@@ -158,8 +158,9 @@ func (o *OwnMerge) RulesWhole() bool {
 
 // RollupContext is one of the rollup's checks or statuses: a check run's name and its
 // conclusion ("" while it runs), or a status's context and its state. Replaced reports a
-// check run GitHub canceled in a run a newer run of its workflow replaced, as the read's
-// own runs tell (replaced.go), which says nothing of the commit.
+// check run in a run a newer run of its workflow replaced, GitHub canceled or with a check
+// run of the same name in the newer run, as the read's own runs tell (replaced.go), which
+// says nothing of the commit.
 type RollupContext struct {
 	Name     string
 	State    string
@@ -304,7 +305,7 @@ func (n *ownMergeNode) rollup(out *OwnMerge) {
 	}
 
 	out.ContextCount = r.Contexts.TotalCount
-	newest := noteSuites(newestSuites{}, r.Contexts.Nodes)
+	runs := runsOf(newestSuites{}, r.Contexts.Nodes)
 
 	for _, c := range r.Contexts.Nodes {
 		switch {
@@ -314,7 +315,7 @@ func (n *ownMergeNode) rollup(out *OwnMerge) {
 			out.Contexts = append(out.Contexts, RollupContext{Name: c.Context, State: c.State})
 		default:
 			out.Contexts = append(out.Contexts, RollupContext{
-				Name: c.Name, State: c.Conclusion, Replaced: c.CheckSuite.replacedIn(newest, c.Conclusion),
+				Name: c.Name, State: c.Conclusion, Replaced: c.CheckSuite.replacedIn(runs, c.Name, c.Conclusion),
 			})
 		}
 	}
@@ -342,6 +343,11 @@ func (c *ownMergeContext) suite() *graphQLCheckSuite {
 	}
 
 	return c.CheckSuite
+}
+
+// runName is the check run's name.
+func (c *ownMergeContext) runName() string {
+	return c.Name
 }
 
 // rollupWithoutReplaced is the state of a whole rollup GitHub reports FAILURE: still

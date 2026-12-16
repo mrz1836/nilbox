@@ -378,10 +378,10 @@ func (n *checksNode) headChecks() (string, HeadChecks, bool) {
 	required := n.required()
 
 	ctxs := n.CheckList.Contexts
-	newest := noteSuites(newestSuites{}, ctxs.Nodes)
+	runs := runsOf(newestSuites{}, ctxs.Nodes)
 
 	for i, c := range ctxs.Nodes {
-		check, ok := c.checkIn(newest)
+		check, ok := c.checkIn(runs)
 		if !ok {
 			continue
 		}
@@ -407,11 +407,16 @@ func (c *checkContext) suite() *graphQLCheckSuite {
 	return c.CheckSuite
 }
 
-// checkIn converts one context as check does, a check run GitHub canceled in a run a newer
-// run of its workflow replaced, as newest holds the runs, counting as skipped.
-func (c *checkContext) checkIn(newest newestSuites) (HeadCheck, bool) {
+// runName is the check run's name.
+func (c *checkContext) runName() string {
+	return c.Name
+}
+
+// checkIn converts one context as check does, a check run a newer run of its workflow
+// replaced, as runs holds them, counting as skipped.
+func (c *checkContext) checkIn(runs commitRuns) (HeadCheck, bool) {
 	out, ok := c.check()
-	if ok && out.Kind == CheckKindRun && c.CheckSuite.replacedIn(newest, c.Conclusion) {
+	if ok && out.Kind == CheckKindRun && c.CheckSuite.replacedIn(runs, c.Name, c.Conclusion) {
 		out.Outcome = CheckSkipped
 	}
 

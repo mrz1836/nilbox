@@ -154,7 +154,7 @@ fragment DetailFields on Node {
           checkSuites(first: 50) {
             totalCount
             nodes {
-              databaseId conclusion creator { login }
+              databaseId conclusion status creator { login }
               workflowRun { databaseId event workflow { databaseId name } }
             }
           }
@@ -1091,12 +1091,31 @@ func (r *graphQLRollup) count(state string, statuses bool) int {
 	return n
 }
 
-// skipReplaced counts the rollup's canceled check runs as skipped rather than failed, once
-// a newer run of its workflow replaced each one's (canceledReplaced), and when nothing else
-// failed, takes the state the other checks give in place of GitHub's FAILURE.
-func (c *Checks) skipReplaced(r *graphQLRollup) {
-	n := min(r.count(CheckRunCanceled, false), c.Failed)
-	if n == 0 {
+// failedRuns counts the rollup's check runs in a state that fails, canceled ones included;
+// zero for a nil rollup.
+func (r *graphQLRollup) failedRuns() int {
+	if r == nil {
+		return 0
+	}
+
+	n := 0
+
+	for _, s := range r.Contexts.CheckRunCountsByState {
+		if checkRunOutcome(s.State) == outcomeFailed {
+			n += max(s.Count, 0)
+		}
+	}
+
+	return n
+}
+
+// skipReplaced counts n of the rollup's failed check runs as skipped rather than failed,
+// those a newer run of their workflow replaced (failuresReplaced, canceledReplaced), and
+// when nothing else failed, takes the state the other checks give in place of GitHub's
+// FAILURE.
+func (c *Checks) skipReplaced(r *graphQLRollup, n int) {
+	n = min(n, c.Failed)
+	if n <= 0 {
 		return
 	}
 
@@ -1108,14 +1127,19 @@ func (c *Checks) skipReplaced(r *graphQLRollup) {
 	}
 }
 
-// checks counts the head commit's checks from its rollup, those GitHub canceled in runs a
-// newer run of their workflow replaced as skipped, and the workflow runs held for approval
-// from its check suites, which the rollup leaves out, apart by whether GitHub takes their
-// approval through its API.
+// checks counts the head commit's checks from its rollup, the failed check runs of runs a
+// newer, finished run of their workflow replaced as skipped, or else those GitHub canceled
+// in runs a newer run replaced, and the workflow runs held for approval from its check
+// suites, which the rollup leaves out, apart by whether GitHub takes their approval through
+// its API.
 func (n *detailsNode) checks() Checks {
 	c := n.StatusCheckRollup.checks()
-	if n.HeadSuites.canceledReplaced(n.IsCrossRepository) {
-		c.skipReplaced(n.StatusCheckRollup)
+
+	switch r := n.StatusCheckRollup; {
+	case n.HeadSuites.failuresReplaced(n.IsCrossRepository):
+		c.skipReplaced(r, r.failedRuns())
+	case n.HeadSuites.canceledReplaced(n.IsCrossRepository):
+		c.skipReplaced(r, r.count(CheckRunCanceled, false))
 	}
 
 	c.Held = n.HeadSuites.held(n.IsCrossRepository)

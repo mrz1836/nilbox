@@ -210,6 +210,36 @@ describe('ReviewSummary', () => {
     ).toEqual(['lint', 'manage'])
   })
 
+  it('folds a replaced run’s failure the newer run has a check of the same name for, saying so', () => {
+    // The canceled run's last job, which reports the others' results, failed on their being
+    // canceled; the newer run's job of the same name passed and counts in its place.
+    renderAt(
+      <ReviewSummary
+        review={review({
+          checks: [
+            { name: 'All tests passed', workflow: 'CI', state: 'FAILURE', outcome: 'skipped', url: '', required: true },
+            { name: 'All tests passed', workflow: 'CI', state: 'SUCCESS', outcome: 'passed', url: '', required: true },
+            { name: 'docs', workflow: '', state: 'SKIPPED', outcome: 'skipped', url: '', required: false },
+          ],
+        })}
+        item={undefined}
+      />,
+    )
+
+    expect(screen.getByText('3 checks')).toBeInTheDocument()
+
+    expect(
+      within(screen.getByRole('list', { name: 'Checks skipped' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+      'a check GitHub itself skipped isn’t tagged',
+    ).toEqual(['All tests passedrequiredreplaced', 'docs'])
+    expect(screen.getByText('replaced')).toHaveAttribute(
+      'title',
+      'A newer run of its workflow has this check, which counts in its place',
+    )
+  })
+
   it('names the workflow runs GitHub counts as not passing that ran no check', () => {
     const { rerender } = renderAt(
       <ReviewSummary
