@@ -24,7 +24,9 @@ fragment OwnMergeFields on PullRequest {
       totalCount
       nodes {
         __typename
-        ... on CheckRun { name conclusion status checkSuite { databaseId workflowRun { workflow { databaseId name } } } }
+        ... on CheckRun {
+          name conclusion status checkSuite { databaseId conclusion workflowRun { workflow { databaseId name } } }
+        }
         ... on StatusContext { context state }
       }
     }
@@ -158,9 +160,9 @@ func (o *OwnMerge) RulesWhole() bool {
 
 // RollupContext is one of the rollup's checks or statuses: a check run's name and its
 // conclusion ("" while it runs), or a status's context and its state. Replaced reports a
-// check run in a run a newer run of its workflow replaced, GitHub canceled or with a check
-// run of the same name in the newer run, as the read's own runs tell (replaced.go), which
-// says nothing of the commit.
+// check run in a run a newer run of its workflow replaced, GitHub canceled, failed in a run
+// GitHub canceled, or with a check run of the same name in the newer run, as the read's own
+// runs tell (replaced.go), which says nothing of the commit.
 type RollupContext struct {
 	Name     string
 	State    string

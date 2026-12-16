@@ -88,7 +88,7 @@ fragment ReviewFields on PullRequest {
         __typename
         ... on CheckRun {
           name conclusion status detailsUrl isRequired(pullRequestId: $id)
-          checkSuite { id databaseId workflowRun { workflow { databaseId name } } }
+          checkSuite { id databaseId conclusion workflowRun { workflow { databaseId name } } }
         }
         ... on StatusContext { context state targetUrl isRequired(pullRequestId: $id) }
       }
@@ -353,8 +353,9 @@ type Check struct {
 
 	// Outcome is where the check is counted: CheckPassed, CheckFailed, CheckPending, or
 	// CheckSkipped. The review sheet's list counts a check run a newer run of its workflow
-	// replaced as CheckSkipped (replaced.go): one GitHub canceled, or one the newer run has
-	// a check run of the same name for. The release read doesn't tell those apart.
+	// replaced as CheckSkipped (replaced.go): one GitHub canceled, one that failed in a run
+	// GitHub canceled, or one the newer run has a check run of the same name for. The
+	// release read doesn't tell those apart.
 	Outcome string
 
 	// URL is the check's page, "" when it has none.
@@ -716,12 +717,13 @@ func (c *graphQLCheck) runName() string {
 	return c.Name
 }
 
-// graphQLCheckSuite is the check suite a check run belongs to: its node ID and ID, the app
-// that holds it, and its GitHub Actions run's workflow. Each query asks for what it needs;
-// the rest decode to zero values.
+// graphQLCheckSuite is the check suite a check run belongs to: its node ID and ID, how it
+// ended ("" while it runs), the app that holds it, and its GitHub Actions run's workflow.
+// Each query asks for what it needs; the rest decode to zero values.
 type graphQLCheckSuite struct {
 	ID         string `json:"id"`
 	DatabaseID int64  `json:"databaseId"`
+	Conclusion string `json:"conclusion"`
 	App        *struct {
 		Name string `json:"name"`
 	} `json:"app"`
@@ -750,10 +752,10 @@ func (s *graphQLCheckSuite) workflowName() string {
 }
 
 // replacedIn reports a check run named name with conclusion, of this suite, that a newer
-// run of its workflow replaced, as runs holds them: GitHub canceled it, or the newer run has
-// a check run of the same name (commitRuns.replaced).
+// run of its workflow replaced, as runs holds them: GitHub canceled it, it failed in a run
+// GitHub canceled, or the newer run has a check run of the same name (commitRuns.replaced).
 func (s *graphQLCheckSuite) replacedIn(runs commitRuns, name, conclusion string) bool {
-	return s != nil && runs.replaced(s.workflowKey(), s.DatabaseID, name, conclusion)
+	return s != nil && runs.replaced(s.workflowKey(), s.DatabaseID, s.Conclusion, name, conclusion)
 }
 
 // graphQLSuite is one of the head commit's check suites. The details query asks only for

@@ -220,43 +220,45 @@ wraps `ErrRunNotApprovable`, keeping GitHub's words.
 
 When a workflow sets `concurrency: cancel-in-progress`, a newer run of it on the same commit cancels
 the older one, as when two `pull_request` events start it seconds apart. The canceled run's check
-runs stay on the commit beside the newer run's, and GitHub's rollup counts each as `CANCELLED`, which
-it fails on, and so is a job that still runs to report the others' results (an "All tests passed"
-job that needs them, `if: always()`) and fails on their being canceled: the rollup's state reads
-`FAILURE` though the newer run passed. GitHub's merge box and its required checks read only the
-newest check run of a name, so `replaced.go` counts a check run of a run a newer run of its workflow
-replaced as skipped when GitHub canceled it, since it never ran to a verdict, or when a newer run of
-the workflow has a check run of the same name (`commitRuns`, `newestNames`), which speaks for it, a
-failure included. A workflow is known by its ID (`workflow { databaseId }`, its name where GitHub
-gives none), and a run is newer by its check suite's ID, which GitHub numbers as it makes them. A
-replaced run's check run the newer run has none of the name of, canceled aside, counts as GitHub
-counts it, and a run canceled with no newer run (by hand, say) still fails.
+runs stay on the commit beside the newer run's, and GitHub's rollup counts each as `CANCELLED`,
+which it fails on, and so is a job that still runs to report the others' results (an "All tests
+passed" job that needs them, `if: always()`) and fails on their being canceled: the rollup's state
+reads `FAILURE` though the newer run passed. GitHub's merge box and its required checks read only
+the newest check run of a name, so `replaced.go` counts a check run of a run a newer run of its
+workflow replaced as skipped when GitHub canceled it, or its whole run and it failed
+(`failedInCanceled`), neither reaching a verdict, or when a newer run of the workflow has a check
+run of the same name (`commitRuns`, `newestNames`), which speaks for it, a failure included. A
+workflow is known by its ID (`workflow { databaseId }`, its name where GitHub gives none), and a run
+is newer by its check suite's ID, which GitHub numbers as it makes them. A replaced run's other
+check runs count as GitHub counts them; a run canceled with no newer run (by hand, say) still fails.
 
 The review sheet's list (`checkList`), the check names (`CheckFields`), and a merge past the rules
-(`OwnMergeFields`) read each check run with its name and its suite's ID and workflow, and mark each
-replaced one (`CheckSkipped`, `RollupContext.Replaced`); the review sheet also leaves a replaced run
-that ran no check out of `Unrun`, and the window tags each replaced one **replaced**, the only check
-run that counts as skipped in a state other than `SKIPPED`. A card reads the rollup's counts by
-state, not its checks, so it can't match names. It tells that every failed check run is replaced
-(`failuresReplaced`) when every head commit suite that can hold one was replaced by a newer run of
-its workflow that has finished, not held for approval (`finishedRun`), and there is at least one:
-the newer run ran the workflow's jobs again on the same commit, so it has a check run of each name
-the older one has. A suite can hold one when it ended in a conclusion a failed run can end a suite
-in (not passing, neutral, or skipped, nor a run held for approval, which ran no check), or when it
-is still going and has started (`status` neither `QUEUED`, `REQUESTED`, nor `PENDING`, the way an
-app's suite that never runs stays). Short of that, it tells that every canceled check run is
-replaced (`canceledReplaced`): every suite that ended in a conclusion a canceled run can end a suite
-in is a replaced run, a suite still going taken to hold none. Either holds only when the commit has
-no more suites than the first 50 read (`totalCount`). Then the failed check runs, or the canceled
-ones, move to `Checks.Skipped`, and where nothing else failed, `Checks.State` is what the rest say
-(PENDING, EXPECTED, or SUCCESS), while `Checks.Rollup` keeps GitHub's word, which a routine's watched
-search compares against ([`internal/inbox`](inbox/README.md)). Otherwise the card counts them all
-as failing, as GitHub does. The fields are scalars, which cost nothing: a batch of 25 pull requests'
-details cost the same points with them and without, in about the same time, and a read of one pull
-request's review sheet, check names, or merge state one point (measured in November 2026); a
-suite's `status` came later, one more scalar beside them. A count of each suite's canceled check
-runs would have told the card exactly, but GitHub took about 1.5 seconds longer for each batch of
-25. The release reads leave GitHub's counts and state as they are.
+(`OwnMergeFields`) read each check run's name and its suite's ID, conclusion, and workflow, and mark
+each replaced one (`CheckSkipped`, `RollupContext.Replaced`); the review sheet also leaves a
+replaced run that ran no check out of `Unrun`, and the window tags each replaced one **replaced**,
+the only check run that counts as skipped in a state other than `SKIPPED`. A card reads the rollup's
+counts by state, not its checks, so it can't match names. It tells that every failed check run is
+replaced (`failuresReplaced`) when every head commit suite that can hold one was replaced by a newer
+run of its workflow and was canceled, or the newer run finished, not held for approval
+(`finishedRun`), and there is at least one: the newer run ran the workflow's jobs again on the same
+commit, so it has a check run of each name the older one has. A suite can hold one when it ended in
+a conclusion a failed run can end a suite in (not passing, neutral, or skipped, nor a run held for
+approval, which ran no check), or when it is still going and has started (`status` neither `QUEUED`,
+`REQUESTED`, nor `PENDING`, the way an app's suite that never runs stays). The newest run going
+after a canceled one holds none ([why](inbox/checks.md)). Short of that, it tells that every
+canceled check run is replaced (`canceledReplaced`): every suite that ended in a conclusion a
+canceled run can end a suite in is a replaced run, a suite still going taken to hold none. Either
+holds only when the commit has no more suites than the first 50 read (`totalCount`). Then the failed
+check runs, or the canceled ones, move to `Checks.Skipped`, and where nothing else failed,
+`Checks.State` is what the rest say (PENDING, EXPECTED, or SUCCESS), while `Checks.Rollup` keeps
+GitHub's word, which a routine's watched search compares against
+([`internal/inbox`](inbox/README.md)). Otherwise the card counts them all as failing, as GitHub
+does. The fields are scalars, which cost nothing: a batch of 25 pull requests' details cost the same
+points with them and without, in about the same time, and a read of one pull request's review sheet,
+check names, or merge state one point (measured in November 2026); a suite's `status` and
+`conclusion` came later. A count of each suite's canceled check runs would have told the card
+exactly, but GitHub took about 1.5 seconds longer for each batch of 25. The release reads leave
+GitHub's counts and state as they are.
 
 ## How an issue is planned
 

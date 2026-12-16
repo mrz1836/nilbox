@@ -47,7 +47,7 @@ fragment CheckFields on Node {
           __typename
           ... on CheckRun {
             name conclusion status detailsUrl startedAt completedAt
-            checkSuite { databaseId app { name } workflowRun { workflow { databaseId name } } }
+            checkSuite { databaseId conclusion app { name } workflowRun { workflow { databaseId name } } }
           }
           ... on StatusContext { context state targetUrl createdAt }
         }

@@ -215,17 +215,19 @@ export function areasText(areas: readonly string[]): string {
 
 // replacedCheck reports a check run in a run a newer run of its workflow replaced, as
 // `concurrency: cancel-in-progress` does: GitHub canceled it, so it never ran to a verdict,
-// or the newer run has a check of its name, which counts in its place (internal/github's
-// replaced.go). It is the only check that counts as skipped in a state other than SKIPPED.
+// it failed in a run GitHub canceled, or the newer run has a check of its name, which
+// counts in its place (internal/github's replaced.go). It is the only check that counts as
+// skipped in a state other than SKIPPED.
 function replacedCheck(c: ReviewCheck): boolean {
   return c.outcome === 'skipped' && c.state !== 'SKIPPED'
 }
 
-// replacedTitle says why a replaced check counts as skipped.
+// replacedTitle says why a replaced check counts as skipped. One that ended otherwise than
+// canceled may have a check of its name in the newer run, or not yet, while it goes.
 function replacedTitle(c: ReviewCheck): string {
   return c.state === 'CANCELLED'
     ? 'GitHub canceled this run when a newer run replaced it'
-    : 'A newer run of its workflow has this check, which counts in its place'
+    : 'A newer run of its workflow replaced this run and counts in its place'
 }
 
 // CheckList lists checks, each with its dot and whether it is required, or replaced by a

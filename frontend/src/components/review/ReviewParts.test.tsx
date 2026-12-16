@@ -236,8 +236,33 @@ describe('ReviewSummary', () => {
     ).toEqual(['All tests passedrequiredreplaced', 'docs'])
     expect(screen.getByText('replaced')).toHaveAttribute(
       'title',
-      'A newer run of its workflow has this check, which counts in its place',
+      'A newer run of its workflow replaced this run and counts in its place',
     )
+  })
+
+  it('folds a canceled run’s failure among the skipped while the newer run goes', () => {
+    // GitHub canceled the first run when a newer one started; its last job, which reports the
+    // others' results, failed on their being canceled. The newer run hasn't reached its own
+    // report yet, so the checks are running, not failing.
+    renderAt(
+      <ReviewSummary
+        review={review({
+          checks: [
+            { name: 'All tests passed', workflow: 'CI', state: 'FAILURE', outcome: 'skipped', url: '', required: true },
+            { name: 'CI / test', workflow: 'CI', state: '', outcome: 'pending', url: '', required: false },
+          ],
+        })}
+        item={undefined}
+      />,
+    )
+
+    expect(screen.getByText('2 checks · 1 running')).toBeInTheDocument()
+    expect(screen.queryByText(/failing/)).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('list', { name: 'Checks skipped' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['All tests passedrequiredreplaced'])
   })
 
   it('names the workflow runs GitHub counts as not passing that ran no check', () => {

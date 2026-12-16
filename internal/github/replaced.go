@@ -8,16 +8,19 @@ package github
 // "All tests passed" job that needs them: its state reads FAILURE though the newer run
 // speaks for the workflow. GitHub's merge box and its required checks read only the newest
 // check run of a name, so a replaced run's check run counts as skipped, not as it ended,
-// when GitHub canceled it, since it never ran to a verdict, or when a newer run of its
-// workflow has a check run of the same name, which speaks for it. A replaced run's other
-// check runs count as GitHub counts them.
+// when GitHub canceled it, since it never ran to a verdict; when it failed in a run GitHub
+// canceled whole, which reached no verdict either, the newer run running the workflow's
+// jobs again, so its report reads as running while the newer run goes, not as failing;
+// or when a newer run of its workflow has a check run of the same name, which speaks for
+// it. A replaced run's other check runs count as GitHub counts them.
 //
 // The review sheet's list, the check names, and a merge past the rules read each check run
 // with its name and suite, and mark each replaced one (replacedIn). A card reads the
 // rollup's counts by state, not its checks, and its suites, so it can only tell that every
-// failed check run belongs to a run a newer, finished run of its workflow replaced
-// (failuresReplaced), and counts them all as skipped then; or, short of that, that every
-// canceled run is replaced (canceledReplaced), and counts those as skipped.
+// failed check run belongs to a run GitHub canceled that a newer run replaced, or to one a
+// newer, finished run replaced (failuresReplaced), and counts them all as skipped then; or,
+// short of that, that every canceled run is replaced (canceledReplaced), and counts those
+// as skipped.
 
 // CheckRunCanceled is the conclusion of a check run, and of a check suite, that GitHub
 // canceled.
@@ -76,6 +79,15 @@ func (n newestSuites) replacedRun(conclusion string, w workflowKey, suite int64)
 	return conclusion == CheckRunCanceled && n.replaced(w, suite)
 }
 
+// failedInCanceled reports a check run with conclusion that failed in a suite that ended in
+// suiteConclusion, GitHub's cancel, and a newer run of its workflow replaced: the run never
+// reached a verdict, so its jobs' own, as a job that reports the canceled others' results
+// and fails on them, speak for nothing the newer run doesn't run again.
+func (n newestSuites) failedInCanceled(suiteConclusion, conclusion string, w workflowKey, suite int64) bool {
+	return suiteConclusion == CheckRunCanceled && checkRunOutcome(conclusion) == outcomeFailed &&
+		n.replaced(w, suite)
+}
+
 // checkKey names a check run by the workflow whose run holds it and its own name.
 type checkKey struct {
 	workflow workflowKey
@@ -110,11 +122,14 @@ type commitRuns struct {
 	names  newestNames
 }
 
-// replaced reports a check run named name with conclusion, in a suite of a workflow's run,
-// that a newer run of the workflow replaced: GitHub canceled it, or the newer run has a
-// check run of the same name, which speaks for it.
-func (r commitRuns) replaced(w workflowKey, suite int64, name, conclusion string) bool {
-	return r.suites.replacedRun(conclusion, w, suite) || r.names.superseded(w, name, suite)
+// replaced reports a check run named name with conclusion, in a suite of a workflow's run
+// that ended in suiteConclusion ("" while it runs or where the read didn't ask), that a
+// newer run of the workflow replaced: GitHub canceled it, it failed in a run GitHub
+// canceled, or the newer run has a check run of the same name, which speaks for it.
+func (r commitRuns) replaced(w workflowKey, suite int64, suiteConclusion, name, conclusion string) bool {
+	return r.suites.replacedRun(conclusion, w, suite) ||
+		r.suites.failedInCanceled(suiteConclusion, conclusion, w, suite) ||
+		r.names.superseded(w, name, suite)
 }
 
 // suiteHolder is a rollup's node as a query reads it, which names its check run's suite:
@@ -218,22 +233,30 @@ func (s *graphQLSuite) mayHoldCanceled(fork bool) bool {
 }
 
 // failuresReplaced reports whether every check run that can have failed on the head commit
-// belongs to a run that a newer run of its workflow, now finished, replaced, told from the
-// commit's suites alone, since a rollup's counts say how many failed, not whose. The newer
-// run ran the workflow's jobs again on the same commit, so it has a check run of each name
-// the older one has, which speaks for it (commitRuns.replaced). A suite that ended in a
+// belongs to a run that a newer run of its workflow replaced, told from the commit's suites
+// alone, since a rollup's counts say how many failed, not whose: a run GitHub canceled,
+// whose failures all count as skipped (commitRuns.replaced), or one the newer run replaced
+// once it finished, since it ran the workflow's jobs again on the same commit, so it has a
+// check run of each name the older one has, which speaks for it. A suite that ended in a
 // conclusion a failed check run can end a suite in (mayHoldCanceled) can hold one, and so
 // can one still going that has started, as a run whose job failed while others go on; one
 // not started, as an app's suite that never runs stays, holds none. So it holds when each
-// suite that can hold one was replaced by a newer run that finished (finishedRun) and there
-// is at least one, and never when the commit has more suites than were read.
+// suite that can hold one was canceled and replaced, or replaced by a newer run that
+// finished (finishedRun), and there is at least one, and never when the commit has more
+// suites than were read.
+//
+// A workflow's newest run, still going, that replaced a run GitHub canceled is taken to
+// hold none: the counts can't tell its failures from the canceled run's, whose report of
+// its canceled jobs fails as a rule, so the card reads as running while the run that speaks
+// for the workflow goes, not as failing on the run it replaced. The checks follower follows
+// it while it runs, and reads its own verdict once it ends.
 func (h graphQLHeadSuites) failuresReplaced(fork bool) bool {
 	suites := h.suites()
 	if h.partial() {
 		return false
 	}
 
-	newest, finished := newestOf(suites), finishedRuns(suites)
+	runs := headRuns{newest: newestOf(suites), finished: finishedRuns(suites), canceled: canceledWorkflows(suites)}
 	found := false
 
 	for _, s := range suites {
@@ -241,15 +264,51 @@ func (h graphQLHeadSuites) failuresReplaced(fork bool) bool {
 			continue
 		}
 
-		w := s.workflowKey()
-		if !newest.replaced(w, s.DatabaseID) || !finished[newest[w]] {
+		replaced, none := runs.failures(s)
+		if !replaced && !none {
 			return false
 		}
 
-		found = true
+		found = found || replaced
 	}
 
 	return found
+}
+
+// headRuns is what failuresReplaced knows of a head commit's workflow runs: each
+// workflow's newest run, the runs that finished, and the workflows with a run GitHub
+// canceled.
+type headRuns struct {
+	newest   newestSuites
+	finished map[int64]bool
+	canceled map[workflowKey]bool
+}
+
+// failures tells of a suite that can hold a failed check run whether a newer run of its
+// workflow replaced it, so that its failures all count as skipped: GitHub canceled it, or
+// the newer run finished. Short of that, none reports its workflow's newest run, still
+// going, that replaced a run GitHub canceled, taken to hold none (failuresReplaced).
+func (r headRuns) failures(s *graphQLSuite) (replaced, none bool) {
+	w := s.workflowKey()
+	if r.newest.replaced(w, s.DatabaseID) {
+		return s.Conclusion == CheckRunCanceled || r.finished[r.newest[w]], false
+	}
+
+	return false, s.Conclusion == "" && r.canceled[w] && r.newest[w] == s.DatabaseID
+}
+
+// canceledWorkflows holds the workflows with a run GitHub canceled on the commit: a suite
+// of a workflow's run that ended in GitHub's cancel.
+func canceledWorkflows(suites []*graphQLSuite) map[workflowKey]bool {
+	out := map[workflowKey]bool{}
+
+	for _, s := range suites {
+		if s != nil && s.Conclusion == CheckRunCanceled && s.workflowKey() != (workflowKey{}) {
+			out[s.workflowKey()] = true
+		}
+	}
+
+	return out
 }
 
 // mayHoldFailed reports a suite that can hold a failed check run: it ended in a conclusion

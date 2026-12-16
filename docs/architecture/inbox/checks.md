@@ -48,8 +48,9 @@ note is never stored: a restart's whole refresh reads every card anyway.
 ## Replaced runs (migration `0123_checks_rollup`)
 
 A check run of a run that a newer run of its workflow replaced on the same commit, which GitHub
-canceled or the newer run has a check run of the same name for, counts as skipped ([replaced
-runs](../budget-and-github.md#replaced-workflow-runs)), so where nothing
+canceled, which failed in a run GitHub canceled, or which the newer run has a check run of the same
+name for, counts as skipped ([replaced runs](../budget-and-github.md#replaced-workflow-runs)), so
+where nothing
 else failed, `item_details.checks_state` holds the state the other checks give, not GitHub's
 `FAILURE`, and the card, its track, the checks follower (which follows a card while its state is
 PENDING, as while the newer run goes), and a routine's facts (`checks.state`, `checks.failed`, and
@@ -57,6 +58,14 @@ PENDING, as while the newer run goes), and a routine's facts (`checks.state`, `c
 GitHub's own state (`Checks.GitHubState`), which the watch pass compares a routine's search
 against. The migration copies `checks_state` into it, which held GitHub's state until then, and a
 row's `checks_state` keeps GitHub's word until the next whole refresh reads its details again.
+
+While the newer run of a run GitHub canceled still goes, before it reaches the job whose name the
+canceled run's report failed under, GitHub's merge box still reads that report failing, but the card
+reads the checks running: the review sheet matches names, and the details' counts take a
+workflow's newest run still going after a canceled one to hold no failure, since they can't tell its
+failures from the canceled run's report, which fails as a rule. So the card is PENDING, and the
+checks follower reads the newer run's own verdict as it ends; a failure of the newer run's own reads
+as running until then, though the review sheet names it at once.
 
 ## Check names
 
