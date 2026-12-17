@@ -1,6 +1,6 @@
 # What follows a sweep
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`progress.go`](../../../internal/secalerts/progress.go), [`rereads.go`](../../../internal/secalerts/rereads.go), [`settle.go`](../../../internal/secalerts/settle.go), [`sweep.go`](../../../internal/secalerts/sweep.go) · Guide: [Security alerts](../../guide/security-alerts.md) · See also: [The security reads](../budget-and-github.md#security-alerts), [the Security tab](../frontend/security-tab.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`progress.go`](../../../internal/secalerts/progress.go), [`rereads.go`](../../../internal/secalerts/rereads.go), [`settle.go`](../../../internal/secalerts/settle.go), [`sweep.go`](../../../internal/secalerts/sweep.go) · Guide: [Security alerts](../../guide/security-alerts.md) · See also: [The security reads](../budget-and-github/security-alerts.md), [the Security tab](../frontend/security-tab.md)
 
 What a sweep tells while it runs, and what follows what it read: an alert's Dependabot pull
 request kept once its update stops naming it, the re-reads after a related merge, the one read

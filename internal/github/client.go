@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -156,6 +157,11 @@ type Client struct {
 	// Chores paces the chore lane's notification writes, apart from the edits and more
 	// slowly (see edits.go). Nil refuses every chore.
 	Chores ChoreGate
+
+	// Logger hears every API request do sends and GitHub's answer (requestlog.go): each at
+	// Debug, and a failure at the level it calls for, with what GitHub said and its ID for
+	// the request. It never hears the token. Nil logs nowhere.
+	Logger *slog.Logger
 }
 
 // NewClient returns a client for GitHub's public API that identifies itself with the
@@ -329,7 +335,9 @@ func sendGraphQL[T any](
 		return nil, nil, fmt.Errorf("encode the %s query: %w", name, err)
 	}
 
-	raw, header, err := c.do(ctx, tok, http.MethodPost, graphQLPath, body)
+	mutation := isMutation(req.Query)
+
+	raw, header, err := c.do(ctx, tok, http.MethodPost, graphQLPath, body, withQuery(name, mutation))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -338,11 +346,17 @@ func sendGraphQL[T any](
 
 	var resp graphQLResponse[T]
 	if err = json.Unmarshal(raw, &resp); err != nil {
-		return nil, nil, fmt.Errorf("%w: decode the %s response: %w", ErrMalformedResponse, name, endedEarly(raw, err))
+		err = fmt.Errorf("%w: decode the %s response: %w", ErrMalformedResponse, name, endedEarly(raw, err))
+		c.logUndecoded(ctx, name, mutation, header, len(raw), err)
+
+		return nil, nil, err
 	}
 
-	for _, e := range resp.Errors {
-		if fatal(e, resp.Data != nil) {
+	if len(resp.Errors) > 0 {
+		failed := slices.ContainsFunc(resp.Errors, func(e graphQLError) bool { return fatal(e, resp.Data != nil) })
+		c.logGraphQLErrors(ctx, name, mutation, failed, header, resp.Errors)
+
+		if failed {
 			return nil, nil, graphQLErr(resp.Errors)
 		}
 	}
@@ -401,6 +415,27 @@ type requestOption func(*requestOptions)
 type requestOptions struct {
 	// etag is the ETag an earlier answer to the same GET carried, sent as If-None-Match.
 	etag string
+
+	// name is a GraphQL request's name, which the log gives it, and mutation marks a
+	// mutation, a write, whose failure the log tells as one (withQuery).
+	name     string
+	mutation bool
+}
+
+// readOptions applies opts.
+func readOptions(opts []requestOption) requestOptions {
+	var o requestOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	return o
+}
+
+// withQuery names the GraphQL request name in the log, and marks it as a mutation, a
+// write, when mutation is true.
+func withQuery(name string, mutation bool) requestOption {
+	return func(o *requestOptions) { o.name, o.mutation = name, mutation }
 }
 
 // withETag sends a GET with If-None-Match: etag, the ETag an earlier answer to it carried,
@@ -436,12 +471,7 @@ func validETag(s string) bool {
 
 // ifNoneMatch is the If-None-Match a request with method sends, given its options: the
 // ETag withETag set, on a GET, when it is one; "" for none.
-func ifNoneMatch(method string, opts []requestOption) string {
-	var o requestOptions
-	for _, opt := range opts {
-		opt(&o)
-	}
-
+func ifNoneMatch(method string, o requestOptions) string {
 	if method != http.MethodGet || !validETag(o.etag) {
 		return ""
 	}
@@ -477,7 +507,8 @@ func answerSpend(path string, notModified bool) int {
 
 // do sends one authenticated request and returns the body of a 2xx response. A GET sent
 // withETag that GitHub answers 304 Not Modified returns a notModifiedError instead, and
-// spends nothing; any other answer that isn't 2xx is a *StatusError.
+// spends nothing; any other answer that isn't 2xx is a *StatusError. The client's Logger
+// hears the request and its answer, or that it got none.
 func (c *Client) do(
 	ctx context.Context, tok Token, method, path string, body []byte, opts ...requestOption,
 ) ([]byte, http.Header, error) {
@@ -495,12 +526,18 @@ func (c *Client) do(
 		return nil, nil, fmt.Errorf("build the GitHub API request: %w", err)
 	}
 
-	etag := ifNoneMatch(method, opts)
+	o := readOptions(opts)
+	etag := ifNoneMatch(method, o)
 	c.setHeaders(req.Header, tok, body != nil, etag)
+
+	sent := newLoggedRequest(method, path, o)
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return nil, nil, unreachable(ctx, fmt.Errorf("call the GitHub API: %w", err))
+		err = unreachable(ctx, fmt.Errorf("call the GitHub API: %w", err))
+		c.logNoAnswer(ctx, sent, err)
+
+		return nil, nil, err
 	}
 
 	defer func() { _ = resp.Body.Close() }()
@@ -511,19 +548,28 @@ func (c *Client) do(
 
 	data, err := c.readAnswer(ctx, resp, path)
 	if err != nil {
+		c.logUnread(ctx, sent, resp, err)
+
 		return nil, nil, err
 	}
 
 	if notModified {
+		c.logAnswer(ctx, sent, resp, nil, nil)
+
 		return nil, nil, &notModifiedError{header: resp.Header}
 	}
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, nil, &StatusError{
+		failed := &StatusError{
 			StatusCode: resp.StatusCode, Message: apiMessage(data), RetryAfter: retryAfter(resp.Header),
 			Scopes: resp.Header.Get(scopesHeader), AcceptedScopes: resp.Header.Get(acceptedScopesHeader),
 		}
+		c.logAnswer(ctx, sent, resp, data, failed)
+
+		return nil, nil, failed
 	}
+
+	c.logAnswer(ctx, sent, resp, data, nil)
 
 	return data, resp.Header, nil
 }

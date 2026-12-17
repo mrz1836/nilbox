@@ -81,7 +81,7 @@ the switch is off and when no listed bot approved (`TestMergeBotsMatch`). Listin
 nothing: the match only names it on the card. The inbox matches as each snapshot is built, against
 `github.ItemDetails.ApprovingBots`, which holds bots alone, by type and login, and names the match
 `Details.MergeBot`; the read, the storage, and the card are in [Auto-merge
-bots](budget-and-github.md#auto-merge-bots).
+bots](budget-and-github/README.md#auto-merge-bots).
 
 ## Who reads it
 

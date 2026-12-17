@@ -1,6 +1,6 @@
 # What can't be read, and hiding it
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`status.go`](../../../internal/secalerts/status.go), [`warnings.go`](../../../internal/secalerts/warnings.go) · Guide: [Security alerts](../../guide/security-alerts.md#what-cant-be-read) · See also: [The security reads](../budget-and-github.md#security-alerts), [the Security tab](../frontend/security-tab.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`status.go`](../../../internal/secalerts/status.go), [`warnings.go`](../../../internal/secalerts/warnings.go) · Guide: [Security alerts](../../guide/security-alerts.md#what-cant-be-read) · See also: [The security reads](../budget-and-github/security-alerts.md), [the Security tab](../frontend/security-tab.md)
 
 The status says what the sweeps couldn't read, never as clean (`Status.Unreadable`, `Scopes`).
 Two things keep that from becoming noise the user can do nothing about.
@@ -11,7 +11,7 @@ GitHub shows a repository's secret scanning alerts to its admins (and to the peo
 organization lets see them, such as security managers), and answers anyone else's read with a
 404 or a 403, which the client reads as refused. So the Dependabot read, which asks every
 repository in the set every sweep, also asks the viewer's access to it (`viewerPermission` on the
-repository's fragment: [The security reads](../budget-and-github.md#security-alerts)), and
+repository's fragment: [The security reads](../budget-and-github/security-alerts.md)), and
 `dependabotCap` keeps it on the repository's Dependabot row (`security_repo_caps.viewer_permission`,
 migration `0121_security_reads.sql`, `Permission`: `admin`, `maintain`, `write`, `triage`,
 `read`, or unknown, `permissionOf` mapping GitHub's word, anything else unknown) whenever a read

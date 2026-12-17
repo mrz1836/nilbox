@@ -610,6 +610,10 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// in a lane of its own, the notification writes of its chore lane.
 	client.Writes = tracker
 	client.Chores = tracker
+	// Every request the shared client sends, and GitHub's answer, is logged: each at Debug,
+	// a failed write, GitHub's own failure, and a rate limit at Warn, with GitHub's ID for
+	// the request.
+	client.Logger = logger
 	// On sample data the inbox and the pictures read the samples, and the client refuses
 	// every request.
 	inboxGitHub, inboxTokens, pictureSource := githubSources(opts, client, tokens)

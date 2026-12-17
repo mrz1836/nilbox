@@ -1,6 +1,6 @@
 # The window
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`frontend`](../architecture/frontend/README.md), [`internal/event` and `internal/desktop`](../architecture/event-and-desktop.md), [`internal/appinfo`](../architecture/appinfo.md), [`internal/svcstatus`](../architecture/svcstatus.md), [`internal/statusprefs`](../architecture/statusprefs.md), [`internal/budget` and `internal/github`](../architecture/budget-and-github.md), [`internal/pushwatch`](../architecture/pushwatch.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`frontend`](../architecture/frontend/README.md), [`internal/event` and `internal/desktop`](../architecture/event-and-desktop.md), [`internal/appinfo`](../architecture/appinfo.md), [`internal/svcstatus`](../architecture/svcstatus.md), [`internal/statusprefs`](../architecture/statusprefs.md), [`internal/budget` and `internal/github`](../architecture/budget-and-github/README.md), [`internal/pushwatch`](../architecture/pushwatch.md)
 
 A single toolbar runs beside the macOS window controls. It holds the **Inbox**,
 [**Notifications**](notifications-page.md), **Worktrees**, and **Prompts** tabs, with

@@ -52,8 +52,10 @@ func (*probe) Fail() error {
 func TestABoundMethodsErrorReachesTheWindowWorded(t *testing.T) {
 	application.New(application.Options{Name: brand.Name, MarshalError: desktop.MarshalError})
 
+	var logs testutil.Logs
+
 	bindings := application.NewBindings(desktop.MarshalError, nil)
-	require.NoError(t, bindings.Add(bindService(&probe{})))
+	require.NoError(t, bindings.Add(bindService(&probe{}, logs.Logger())))
 
 	typ := reflect.TypeFor[probe]()
 	method := bindings.Get(&application.CallOptions{MethodName: typ.PkgPath() + "." + typ.Name() + ".Fail"})
@@ -67,6 +69,11 @@ func TestABoundMethodsErrorReachesTheWindowWorded(t *testing.T) {
 	cause, err := json.Marshal(callErr.Cause)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"message":"Confirm it before it runs.","detail":{"ref":"t3:check"}}`, string(cause))
+
+	// The log heard it too, with the service's type and the error's full text: at Debug,
+	// since a question for the window is no failure.
+	assert.Contains(t, logs.String(), `level=DEBUG msg="a call from the window failed" service=main.probe`)
+	assert.Contains(t, logs.String(), `error="the command needs the user's trust"`)
 }
 
 // TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded binds Pane's service as the app
@@ -79,7 +86,7 @@ func TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded(t *testing.T) {
 	application.New(application.Options{Name: brand.Name, MarshalError: desktop.MarshalError})
 
 	nothing := &testutil.Runner{Err: errAsks}
-	bound, err := bind(pane.NewService(pane.Launcher{Run: nothing, Home: t.TempDir(), Dirs: []string{t.TempDir()}}))
+	bound, err := bind(pane.NewService(pane.Launcher{Run: nothing, Home: t.TempDir(), Dirs: []string{t.TempDir()}}), nil)
 	require.NoError(t, err, "a binder wraps Pane's service")
 
 	bindings := application.NewBindings(desktop.MarshalError, nil)
@@ -114,7 +121,7 @@ func TestCancelledRunReadsThroughTheBinding(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 
-	bound, err := bind(c.ScriptRuns)
+	bound, err := bind(c.ScriptRuns, nil)
 	require.NoError(t, err)
 
 	bindings := application.NewBindings(desktop.MarshalError, nil)

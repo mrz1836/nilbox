@@ -119,7 +119,7 @@ already reads the live state for a close or a merge, and the inbox's own Unassig
 as reviewer stamp `assign_left_at` and `review_left_at` (see `UpsertItem`), but those stamps cover
 only what the user does from the inbox. A whole refresh reads each listed item's assignees with its
 details, at no point more (`ItemDetails.Assignees`, see [internal/budget and
-internal/github](../budget-and-github.md)), and once every listed item's details are in hand (after
+internal/github](../budget-and-github)), and once every listed item's details are in hand (after
 `readMoreDetails`, before the file checks), `dropLeft` takes out of the assigned search's results
 the items no longer assigned to the viewer (`unassigned`, ignoring case) and out of Review
 requested's the pull requests that no longer ask the viewer (`answeredReview`), each counted out of
@@ -294,7 +294,7 @@ merged keeps no row, since nothing comes back from a merge and the search's open
 is stored, and its details read when `needsDetails` says: no details; another update time, draft
 flag, or state; a pull request's other head commit, base branch, or checks' state (GitHub's own,
 compared with the `checks_rollup` the last read stored, never the card's `checks_state`, which a
-[replaced run](../budget-and-github.md#replaced-workflow-runs) can set apart from it), checks still
+[replaced run](../budget-and-github#replaced-workflow-runs) can set apart from it), checks still
 running at the last read, or a merge state GitHub hadn't worked out; or, new to the watches, details
 missing or older than `detailsStaleAfter`. Details at least `detailsStaleAfter` (30 minutes) old,
 and nothing else, are read as room allows (`fillStale`, oldest first): in the room the moved items
@@ -423,7 +423,7 @@ refresh superseded. The `MergeFollower` then tells the window (`ended`, the Serv
 so the card shows the issue as it is. A follow whose issues all closed tells nothing more, since
 its round's own update took them out, and one that showed nothing tells nothing.
 
-A [worktree branch's link](../budget-and-github.md#an-issues-closing-pull-requests) counts for
+A [worktree branch's link](../budget-and-github#an-issues-closing-pull-requests) counts for
 neither: GitHub closes nothing for it, so `closes` skips it.
 
 ## A bot author's picture

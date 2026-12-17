@@ -13,7 +13,7 @@ GitHub lists per line of releases covers more (golang.org/x/net below 0.31.0, an
 advisory's vulnerable ranges (`readAdvisories`, `GitHub.AdvisoryRanges`, core's adapter over
 `(*github.Client).AdvisoryRanges`): each advisory under an alias of its own, at most 50 a query,
 so many cost one request (purpose `security-dependabot`, the query in
-[budget-and-github](../budget-and-github.md)). It asks only of advisories not yet kept, and of
+[budget-and-github](../budget-and-github/README.md)). It asks only of advisories not yet kept, and of
 every one on a full sweep (Check now); a read that fails is logged, and what is kept stands.
 `security_advisories` (migration `0121_security_reads.sql`) keeps each advisory's ranges in Go's
 ecosystem (each a package, a range, and its first patched version), whether GitHub knows it, and

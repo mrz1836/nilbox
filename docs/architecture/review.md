@@ -78,7 +78,7 @@ push-time file rules, Copilot's review, and a linear history for squash or rebas
 protection neither requires deployments nor locks the branch; BLOCKED, `viewerCanMergeAsAdmin`, and
 `REVIEW_REQUIRED`; the rollup SUCCESS with each required check (the rules' and classic protection's)
 present by name and passed, a run GitHub canceled that a newer run of its workflow replaced
-(`RollupContext.Replaced`, [replaced runs](budget-and-github.md#replaced-workflow-runs)) neither
+(`RollupContext.Replaced`, [replaced runs](budget-and-github/README.md#replaced-workflow-runs)) neither
 failing the rollup nor reporting for its check; and no review thread unresolved. A list longer than its page, and a
 null, fail closed. GitHub still working it out (UNKNOWN, a rollup pending, expected, or missing) is
 `ErrPastRulesNotYet`; anything else `ErrPastRulesRefused`, which wraps `ErrNotOffered`. A state

@@ -1,6 +1,6 @@
 # Inbox refresh and the API budget
 
-[Docs](../README.md) › [Reference](../README.md#reference) › [Performance](README.md) · See also: [`internal/budget` and `internal/github`](../architecture/budget-and-github.md), [`internal/inbox`](../architecture/inbox/README.md), [Routine searches](../guide/autopilot/routine-searches.md)
+[Docs](../README.md) › [Reference](../README.md#reference) › [Performance](README.md) · See also: [`internal/budget` and `internal/github`](../architecture/budget-and-github/README.md), [`internal/inbox`](../architecture/inbox/README.md), [Routine searches](../guide/autopilot/routine-searches.md)
 
 How the inbox's refresh, the GitHub API budget the app spends, and the routine searches were
 measured, and every recorded run. The numbers and their targets are in [Results](README.md#results).

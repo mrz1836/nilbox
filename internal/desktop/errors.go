@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -43,4 +45,33 @@ func MarshalError(err error) []byte {
 	}
 
 	return data
+}
+
+// ErrorMarshaler returns MarshalError, but that first logs each error a bound method
+// returned to logger (logCallError), so a failure the window shows is in the log too, with
+// the error's full text, which the window's words may leave out. Nil logs nowhere.
+func ErrorMarshaler(logger *slog.Logger) func(error) []byte {
+	return func(err error) []byte {
+		logCallError(logger, err)
+
+		return MarshalError(err)
+	}
+}
+
+// logCallError logs err, which a bound method returned to the window, with its full text
+// and what the user is told about it: at Warn, but at Debug for a call the window gave up
+// on, and for an error that asks the window a question (a Detailer, such as a repository
+// command's trust question), neither of which is a failure.
+func logCallError(logger *slog.Logger, err error) {
+	if logger == nil || err == nil {
+		return
+	}
+
+	level := slog.LevelWarn
+
+	if _, asks := errors.AsType[Detailer](err); asks || errors.Is(err, context.Canceled) {
+		level = slog.LevelDebug
+	}
+
+	logger.Log(context.Background(), level, "a call from the window failed", "error", err, "shown", uierr.Message(err))
 }

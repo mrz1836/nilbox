@@ -1,6 +1,6 @@
 # The sweep and its reads
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`sweep.go`](../../../internal/secalerts/sweep.go), [`repos.go`](../../../internal/secalerts/repos.go), [`reads.go`](../../../internal/secalerts/reads.go), [`refresh.go`](../../../internal/secalerts/refresh.go) · See also: [The security reads](../budget-and-github.md#security-alerts), [what follows a sweep](follow-through.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`sweep.go`](../../../internal/secalerts/sweep.go), [`repos.go`](../../../internal/secalerts/repos.go), [`reads.go`](../../../internal/secalerts/reads.go), [`refresh.go`](../../../internal/secalerts/refresh.go) · See also: [The security reads](../budget-and-github/security-alerts.md), [what follows a sweep](follow-through.md)
 
 Which repositories a sweep reads, what it reads of each and in what order, what each read
 learns, when an alert closes, and the generic secrets, read apart. The tables it writes are in
@@ -66,7 +66,7 @@ A sweep reads, in order:
    `secalertsGitHub`, over the client's batched GraphQL read: 50 repositories a query, about a
    point each, a hundred alerts a page, and the rest of a repository with more read in page
    queries, up to ten pages, a thousand alerts; [the security
-   reads](../budget-and-github.md#security-alerts)), with the branches of the fixes not yet
+   reads](../budget-and-github/security-alerts.md)), with the branches of the fixes not yet
    resolved (`security_fixes` rows whose `closed_at` is NULL), whose pull requests the answer
    carries, with their checks and review, and the sweep records on each fix (`SetFixPull`); and
    with the Dependabot pull requests the open alerts last named that were open then

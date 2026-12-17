@@ -19,6 +19,10 @@ const (
 	// boundOptionsFunc is the desktop bootstrap's function that returns the options every
 	// bound service is bound with.
 	boundOptionsFunc = "boundOptions"
+
+	// errorMarshalerFunc is internal/desktop's function that returns the marshaler every
+	// bound service's errors go through: MarshalError, logging each error first.
+	errorMarshalerFunc = "ErrorMarshaler"
 )
 
 // withoutTypeArgs returns fun with any type arguments taken off: the selector or
@@ -34,10 +38,10 @@ func withoutTypeArgs(fun ast.Expr) ast.Expr {
 	}
 }
 
-// isCallTo reports whether expr calls the function named name, with no arguments.
+// isCallTo reports whether expr calls the function named name, with any arguments.
 func isCallTo(expr ast.Expr, name string) bool {
 	call, ok := expr.(*ast.CallExpr)
-	if !ok || len(call.Args) != 0 {
+	if !ok {
 		return false
 	}
 
@@ -105,7 +109,7 @@ func checkBinding(sel *ast.SelectorExpr, call *ast.CallExpr, imports map[string]
 		return false, "NewService"
 	case "NewServiceWithOptions":
 		if call == nil || len(call.Args) != 2 || !isCallTo(call.Args[1], boundOptionsFunc) {
-			return false, "NewServiceWithOptions other than with " + boundOptionsFunc + "()"
+			return false, "NewServiceWithOptions other than with " + boundOptionsFunc + "(...)"
 		}
 
 		return true, ""
@@ -116,7 +120,7 @@ func checkBinding(sel *ast.SelectorExpr, call *ast.CallExpr, imports map[string]
 
 // boundMarshaler reports whether files declare the bound options function, and every
 // declaration of it, whatever its build tags, is one return of the runtime's
-// ServiceOptions whose MarshalError is desktop.MarshalError.
+// ServiceOptions whose MarshalError is what desktop.ErrorMarshaler returns.
 func boundMarshaler(files []*ast.File, desktopPath string) bool {
 	found := false
 
@@ -160,7 +164,7 @@ func boundOptionsResult(decl ast.Decl) (ast.Expr, bool) {
 }
 
 // marshalsWithDesktop reports whether expr is the runtime's ServiceOptions with
-// MarshalError set to desktop.MarshalError.
+// MarshalError set to a call of desktop.ErrorMarshaler, with its one argument, the logger.
 func marshalsWithDesktop(expr ast.Expr, imports map[string]string, desktopPath string) bool {
 	lit, ok := expr.(*ast.CompositeLit)
 	if !ok {
@@ -178,21 +182,32 @@ func marshalsWithDesktop(expr ast.Expr, imports map[string]string, desktopPath s
 		}
 
 		if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "MarshalError" {
-			name, ok := refIn(kv.Value, imports, desktopPath)
-
-			return ok && name == "MarshalError"
+			return callsErrorMarshaler(kv.Value, imports, desktopPath)
 		}
 	}
 
 	return false
 }
 
+// callsErrorMarshaler reports whether expr calls desktop.ErrorMarshaler with its one
+// argument, the logger.
+func callsErrorMarshaler(expr ast.Expr, imports map[string]string, desktopPath string) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return false
+	}
+
+	name, ok := refIn(call.Fun, imports, desktopPath)
+
+	return ok && name == errorMarshalerFunc
+}
+
 // TestBoundServicesWordTheirErrors checks that the desktop bootstrap binds every service
-// with boundOptions, whose MarshalError is desktop.MarshalError. The runtime encodes a
+// with boundOptions, whose MarshalError is desktop.ErrorMarshaler's. The runtime encodes a
 // bound method's error with its own service's marshaler alone, never the application's
 // MarshalError option, so a service bound any other way sends the window its errors
 // without what the user is told about them, or the detail it needs to answer one (a
-// repository command's trust question).
+// repository command's trust question), and leaves them out of the log.
 func TestBoundServicesWordTheirErrors(t *testing.T) {
 	t.Parallel()
 
@@ -200,10 +215,10 @@ func TestBoundServicesWordTheirErrors(t *testing.T) {
 	fset, files := dirFiles(t, "cmd/"+brand.Slug)
 
 	bound, problems := serviceBindings(fset, files)
-	assert.Empty(t, problems, "bind every service with application.NewServiceWithOptions(svc, %s())", boundOptionsFunc)
+	assert.Empty(t, problems, "bind every service with application.NewServiceWithOptions(svc, %s(logger))", boundOptionsFunc)
 	assert.Positive(t, bound, "the desktop bootstrap binds no service; update this guard")
 	assert.True(t, boundMarshaler(files, modulePath(t, root)+"/internal/desktop"),
-		"%s must return application.ServiceOptions{MarshalError: desktop.MarshalError}", boundOptionsFunc)
+		"%s must return application.ServiceOptions{MarshalError: desktop.%s(logger)}", boundOptionsFunc, errorMarshalerFunc)
 }
 
 func TestServiceBindings(t *testing.T) {
@@ -219,13 +234,13 @@ import (
 	app "github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func boundOptions() app.ServiceOptions {
-	return app.ServiceOptions{Name: "x", MarshalError: desktop.MarshalError}
+func boundOptions(logger *slog.Logger) app.ServiceOptions {
+	return app.ServiceOptions{Name: "x", MarshalError: desktop.ErrorMarshaler(logger)}
 }
 
 func bind[T any](s *T, a *app.App) {
-	_ = app.NewServiceWithOptions(s, boundOptions())
-	_ = app.NewServiceWithOptions[T](s, boundOptions())
+	_ = app.NewServiceWithOptions(s, boundOptions(nil))
+	_ = app.NewServiceWithOptions[T](s, boundOptions(nil))
 	_ = app.NewService(s)
 	_ = app.NewServiceWithOptions(s, app.ServiceOptions{})
 	_ = app.NewServiceWithOptions(s, otherOptions())
@@ -242,14 +257,14 @@ func bind[T any](s *T, a *app.App) {
 	assert.Equal(t, 2, bound, "with or without type arguments")
 	assert.Equal(t, []string{
 		"main.go:15:6: NewService",
-		"main.go:16:6: NewServiceWithOptions other than with boundOptions()",
-		"main.go:17:6: NewServiceWithOptions other than with boundOptions()",
+		"main.go:16:6: NewServiceWithOptions other than with boundOptions(...)",
+		"main.go:17:6: NewServiceWithOptions other than with boundOptions(...)",
 		"main.go:18:7: NewService",
-		"main.go:19:7: NewServiceWithOptions other than with boundOptions()",
+		"main.go:19:7: NewServiceWithOptions other than with boundOptions(...)",
 		"main.go:20:2: RegisterService",
 	}, problems, "a call, a function value, and a registration alike")
 	assert.True(t, boundMarshaler(files, desktopPath))
-	assert.False(t, boundMarshaler(files, "example.com/m/internal/other"), "another package's MarshalError")
+	assert.False(t, boundMarshaler(files, "example.com/m/internal/other"), "another package's ErrorMarshaler")
 
 	other, err := parser.ParseFile(fset, "main_other.go", `package main
 
@@ -264,7 +279,7 @@ func boundOptions() application.ServiceOptions {
 		"every declaration counts, as another build's file can declare its own")
 }
 
-func TestBoundMarshalerNeedsDesktopMarshalError(t *testing.T) {
+func TestBoundMarshalerNeedsDesktopErrorMarshaler(t *testing.T) {
 	t.Parallel()
 
 	const desktopPath = "example.com/m/internal/desktop"
@@ -272,8 +287,12 @@ func TestBoundMarshalerNeedsDesktopMarshalError(t *testing.T) {
 	for name, body := range map[string]string{
 		"no marshaler":       `return application.ServiceOptions{}`,
 		"another marshaler":  `return application.ServiceOptions{MarshalError: other}`,
-		"another type":       `return desktop.Options{MarshalError: desktop.MarshalError}`,
-		"more than a return": `o := application.ServiceOptions{MarshalError: desktop.MarshalError}; return o`,
+		"one that logs none": `return application.ServiceOptions{MarshalError: desktop.MarshalError}`,
+		"not called":         `return application.ServiceOptions{MarshalError: desktop.ErrorMarshaler}`,
+		"no logger":          `return application.ServiceOptions{MarshalError: desktop.ErrorMarshaler()}`,
+		"another package's":  `return application.ServiceOptions{MarshalError: other.ErrorMarshaler(logger)}`,
+		"another type":       `return desktop.Options{MarshalError: desktop.ErrorMarshaler(logger)}`,
+		"more than a return": `o := application.ServiceOptions{MarshalError: desktop.ErrorMarshaler(logger)}; return o`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -285,7 +304,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func boundOptions() application.ServiceOptions {
+func boundOptions(logger *slog.Logger) application.ServiceOptions {
 	`+body+`
 }
 `, 0)

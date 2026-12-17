@@ -49,7 +49,7 @@ note is never stored: a restart's whole refresh reads every card anyway.
 
 A check run of a run that a newer run of its workflow replaced on the same commit, which GitHub
 canceled, which failed in a run GitHub canceled, or which the newer run has a check run of the same
-name for, counts as skipped ([replaced runs](../budget-and-github.md#replaced-workflow-runs)), so
+name for, counts as skipped ([replaced runs](../budget-and-github/README.md#replaced-workflow-runs)), so
 where nothing
 else failed, `item_details.checks_state` holds the state the other checks give, not GitHub's
 `FAILURE`, and the card, its track, the checks follower (which follows a card while its state is

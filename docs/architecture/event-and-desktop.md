@@ -57,3 +57,13 @@ the desktop runtime calls once the app has launched, arms a timer (`armDeferred`
 `desktop.DeferredFallback` (10 seconds) later, and the first paint, when it comes, starts the work
 and stops the timer. Either way the deferred work starts once (`startDeferred`), and never in a
 startup measurement, whose `Launched` arms no timer, nor once the shell is stopping.
+
+A bound method's error reaches the window through `desktop.MarshalError`, as
+`{"message": ..., "detail": ...}`: what the user is told about it (`uierr.Message`) and, from a
+`Detailer` in its chain, what the window needs to answer it. `cmd/nilbox` binds every service
+with `boundOptions(logger)`, whose marshaler is `desktop.ErrorMarshaler`'s: `MarshalError`, but
+that first logs the error (`"a call from the window failed"`), its full text beside the words the
+window shows, with the service's type (`"service": "review.Service"`), since the runtime names no
+method: at Warn, but at Debug for a call the window gave up on (`context.Canceled`) and for a
+`Detailer`, which asks the window a question and is no failure. `internal/repoguard`'s
+`TestBoundServicesWordTheirErrors` fails on a service bound any other way.

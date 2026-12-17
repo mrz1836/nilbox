@@ -118,12 +118,12 @@ Log only through the `*slog.Logger` a service is given (`cmd/nilbox` builds the 
 with `internal/logging` and passes it down; nil means discard, never `slog.Default`, and
 `internal/repoguard` bans the global loggers), and turn an error into text for the window only
 with `uierr.Message`, attaching a worded sentence with `uierr.New` where the error's own text
-would not help the user. A bound method's error reaches the window through
-`desktop.MarshalError` only because `cmd/nilbox` binds every service with `boundOptions`: the
-runtime encodes a method's error with its own service's marshaler alone, never the
+would not help the user. A bound method's error reaches the window, and the log, through
+`desktop.ErrorMarshaler` only because `cmd/nilbox` binds every service with `boundOptions`:
+the runtime encodes a method's error with its service's marshaler alone, never the
 application's `MarshalError` option, so a service bound otherwise sends the window neither
-words nor detail. A repoguard test fails on one, and a desktop-tagged test (`magex
-app:test`, part of `app:check`) calls a bound method through the runtime itself.
+words nor detail. A repoguard test fails on one; a desktop-tagged test (`magex app:test`,
+in `app:check`) calls a bound method through the runtime.
 
 <br>
 
@@ -264,7 +264,7 @@ that before changing the package, and put new design detail there, never here
 
 **GitHub, the inbox, and notifications**
 
-- [`internal/budget`, `internal/github`](docs/architecture/budget-and-github.md):
+- [`internal/budget`, `internal/github`](docs/architecture/budget-and-github/README.md):
   the one GitHub client, its request and write rules, and the API budget.
 - [`internal/inbox`](docs/architecture/inbox/README.md): the searches, Review requested and
   Yours, triage, the checks and merge followers, and the routines' watched searches.

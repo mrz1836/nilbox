@@ -183,7 +183,9 @@ before changing it.
 
 | Notes                                                | What's in them                                                                                |
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| [`internal/budget` and `internal/github`](architecture/budget-and-github.md) | The one GitHub client, its request and write rules, and the API budget |
+| [`internal/budget` and `internal/github`](architecture/budget-and-github/README.md) | The one GitHub client, its request and write rules, and the API budget |
+| [The security reads](architecture/budget-and-github/security-alerts.md) | The Security tab's three reads of alerts, and the fragments, searches, and pages they ask for |
+| [The request log](architecture/budget-and-github/request-log.md) | What the client logs of each request and GitHub's answer, and of each failed call from the window |
 | [`internal/inbox`](architecture/inbox/README.md)     | The searches, Review requested and Yours, triage, the checks and merge followers, and the routines' watched searches |
 | [The checks](architecture/inbox/checks.md)           | Held workflow runs, those the user just approved followed as running, replaced runs, and check names |
 | [`internal/reporules`](architecture/reporules.md)    | Pinned and muted repositories and orgs                                                        |

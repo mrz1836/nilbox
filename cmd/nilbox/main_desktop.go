@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"syscall"
 	"time"
@@ -277,7 +278,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 		return nil, nil, err
 	}
 
-	bound, err := services(c)
+	bound, err := services(c, logger)
 	if err != nil {
 		_ = c.Close()
 
@@ -321,7 +322,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 		Name:        brand.Name,
 		Description: brand.Tagline,
 		Icon:        appIcon(),
-		Services:    append(bound, bindService(&lifecycle{of: shell})),
+		Services:    append(bound, bindService(&lifecycle{of: shell}, logger)),
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(frontend.Assets)},
 		Mac:         macAppOptions(),
 		// The application's error marshaler too, for any error the runtime encodes without
@@ -518,12 +519,12 @@ func shellWorkers(c *core.Core) []desktop.Worker {
 // services wraps every service the core binds, in the core's order. A service no binder
 // wraps stops the app from starting, naming its type, so a service added to the core is
 // never left unbound.
-func services(c *core.Core) ([]application.Service, error) {
+func services(c *core.Core, logger *slog.Logger) ([]application.Service, error) {
 	all := c.Services()
 	out := make([]application.Service, 0, len(all)+1)
 
 	for _, svc := range all {
-		bound, err := bind(svc)
+		bound, err := bind(svc, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -534,10 +535,10 @@ func services(c *core.Core) ([]application.Service, error) {
 	return out, nil
 }
 
-// bind wraps svc with the binder for its type.
-func bind(svc any) (application.Service, error) {
+// bind wraps svc with the binder for its type, its errors logged to logger.
+func bind(svc any, logger *slog.Logger) (application.Service, error) {
 	for _, wrap := range binders() {
-		if bound, ok := wrap(svc); ok {
+		if bound, ok := wrap(svc, logger); ok {
 			return bound, nil
 		}
 	}
@@ -549,8 +550,8 @@ func bind(svc any) (application.Service, error) {
 // bound service by its call to application.NewServiceWithOptions, which needs the
 // service's concrete type, so each type is named here once; which services are bound, and
 // in what order, is the core's to say.
-func binders() []func(svc any) (application.Service, bool) {
-	return []func(svc any) (application.Service, bool){
+func binders() []func(svc any, logger *slog.Logger) (application.Service, bool) {
+	return []func(svc any, logger *slog.Logger) (application.Service, bool){
 		binder[settings.Service], binder[profiles.Service], binder[prompts.Service],
 		binder[launchdefaults.Service], binder[inbox.Service], binder[launcher.Service],
 		binder[worktrees.Service], binder[notify.Service], binder[appinfo.Service], binder[budget.Service],
@@ -563,29 +564,31 @@ func binders() []func(svc any) (application.Service, bool) {
 	}
 }
 
-// binder wraps svc for binding when it is a *T.
-func binder[T any](svc any) (application.Service, bool) {
+// binder wraps svc for binding when it is a *T, its errors logged to logger.
+func binder[T any](svc any, logger *slog.Logger) (application.Service, bool) {
 	s, ok := svc.(*T)
 	if !ok {
 		return application.Service{}, false
 	}
 
-	return bindService(s), true
+	return bindService(s, logger), true
 }
 
-// bindService binds s, as every service the window calls is bound: with boundOptions.
-func bindService[T any](s *T) application.Service {
-	return application.NewServiceWithOptions(s, boundOptions())
+// bindService binds s, as every service the window calls is bound: with boundOptions,
+// whose log of its errors names the service's type, as in review.Service.
+func bindService[T any](s *T, logger *slog.Logger) application.Service {
+	return application.NewServiceWithOptions(s, boundOptions(logging.Or(logger).With("service", reflect.TypeFor[T]().String())))
 }
 
 // boundOptions are the options every bound service is bound with: its methods' errors
-// reach the window through desktop.MarshalError, with what the user is told about each
-// and the detail the window needs to answer it. The runtime encodes a bound method's
-// error with its own service's marshaler alone, never the application's MarshalError
-// option, so each service carries it (internal/repoguard checks that every one does, and
-// the desktop-tagged test that the window gets both).
-func boundOptions() application.ServiceOptions {
-	return application.ServiceOptions{MarshalError: desktop.MarshalError}
+// reach the window through desktop.ErrorMarshaler's desktop.MarshalError, with what the
+// user is told about each and the detail the window needs to answer it, and are logged to
+// logger first. The runtime encodes a bound method's error with its own service's
+// marshaler alone, never the application's MarshalError option, so each service carries
+// it (internal/repoguard checks that every one does, and the desktop-tagged test that the
+// window gets both and the log hears it).
+func boundOptions(logger *slog.Logger) application.ServiceOptions {
+	return application.ServiceOptions{MarshalError: desktop.ErrorMarshaler(logger)}
 }
 
 // startFailed returns err, which stopped the app from starting, with the build's details.

@@ -237,7 +237,7 @@ svcstatus, update, scriptrun, and Autopilot, among others, off it):
   which the budget's `Warner` calls once an hour at most for each budget): `Notify` with
   `budget_draining`, its sentence and body, no URL, and a `Key` of the budget and its window, so
   the same window is told once; a click brings the window forward, which opens the API budget's
-  panel ([`internal/budget` and `internal/github`](budget-and-github.md#a-budget-draining-fast)).
+  panel ([`internal/budget` and `internal/github`](budget-and-github/README.md#a-budget-draining-fast)).
 - **A new version** (`updateNotices`, `adapters_update.go`, the update `Notifier`): `Notify` with
   `update_ready`, the app's name and version with *is ready* (*Restart to update when you're
   ready.*) or *is available* (*Update when you're ready.*), and no URL, so a click only brings the

@@ -56,6 +56,18 @@ environment, to keep Debug records too. A log file that can't be written never s
 logs to stderr alone and says why there. The startup timing lines go to `logs/timing.log`. Neither
 file holds your GitHub token.
 
+What failed is in the log even when the window says little. Anything you click that fails is
+logged as a warning, with the error's full text beside the words the window showed and the part
+of the app it came from (`"msg":"a call from the window failed"`, `"service":"review.Service"`).
+A GitHub request that fails is logged too, with its method and path, what it was sent for, how
+long it took, GitHub's status and message (or the start of an answer that carries none, such
+as an error page), and GitHub's ID for the request (`"request_id"`, its `X-GitHub-Request-Id`),
+which GitHub's support can look a failure of its own up by. A failed write, any 5xx, and a rate
+limit are warnings; a read GitHub refused is a Debug record, since the part of the app that sent
+it logs what it stopped, and many, such as a 404 for something that isn't there, are expected.
+With Debug records kept, every request GitHub answered is logged the same way. Neither ever
+holds the token or what a write sent.
+
 If the database can't be read at startup, because the file is damaged, isn't a database, or
 wasn't set up by this app's migrations, the app renames it (with its `-wal` and `-shm` files)
 to `nilbox.db.broken-<UTC time>`, starts with an empty database, and says so in the window.
