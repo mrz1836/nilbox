@@ -61,7 +61,9 @@ tab's own work timed at 2,000 cards.
 
 By repository: `RepoCard.test.tsx` the card's anatomy (edge, initials, story, byline, kinds,
 severity bar), its chips only when unusual, each edge's story and move (Open #88 into the review
-sheet or onto GitHub, Waiting for GitHub, Unsnooze and Restore), the whole repository's triage,
+sheet or onto GitHub, Waiting for GitHub, Unsnooze and Restore), its Refresh (by its `repo:` key,
+spinning and in sight while it reads, once however often clicked, and in its menu in every
+list), the whole repository's triage,
 ✦ Fix N in one session… and its ▾'s scopes, counted, only once the tab hands a fix and never for
 a secret, and, unfolded, the groups under their headings, each group's first three and Show
 all, each fix's words and state, Also in N from the list it is in, its name opening its alert,
@@ -69,7 +71,8 @@ and its always-shown "N alerts ▸" unfolding its alerts under its line, read on
 list, each with its summary and GHSA and opening its own page, saying why it couldn't or that
 none is left, and one for a fix of one too; the card's ↗, ⌘ on its title, and its ⋯ (Open on
 GitHub, Copy link, Alert actions in each list); `SecurityView.test.tsx`
-the lens switch kept by Go, going back to the lens left at once while no view taken since changed
+a repository's Refresh (Go's answer shown, No alerts left open on GitHub, why it failed), the
+lens switch kept by Go, going back to the lens left at once while no view taken since changed
 and waiting for Go once one did, a screenful of the other lens drawn first and the rest of its
 first page a frame later, the lists and the Org order's headings counted by repository, why a
 lens wasn't kept, and the filter narrowing repositories to their fixes and alerts;

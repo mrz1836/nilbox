@@ -1616,6 +1616,33 @@ describe('SecurityView, by repository or by fix', () => {
     expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1')
   })
 
+  it('refreshes one repository from GitHub and shows the view Go answers with, saying when nothing on it is left open', async () => {
+    platform.refreshSecurityCard.mockResolvedValue(securityRepoView([web()]))
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Refresh from GitHub' }),
+    )
+
+    expect(platform.refreshSecurityCard).toHaveBeenCalledExactlyOnceWith('repo:acme-org/example-api')
+    expect(await screen.findByText('No alerts left open on GitHub')).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-api' })).not.toBeInTheDocument()
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+  })
+
+  it('says why a repository’s refresh failed, leaving its card as it was', async () => {
+    platform.refreshSecurityCard.mockRejectedValue(new Error('No GitHub token to read the alerts with.'))
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Refresh from GitHub' }),
+    )
+
+    const title = await screen.findByText('Could not refresh “acme-org/example-api”')
+    expect(title.closest('[role="status"]')).toHaveTextContent('No GitHub token to read the alerts with.')
+    expect(cardNamed('acme-org/example-api')).toBeInTheDocument()
+  })
+
   it('switches back to repositories, as Go answers', async () => {
     renderAt(<Host initial={securityView()} />)
 

@@ -19,7 +19,6 @@ import {
   whatFixes,
   type SecurityTab,
 } from '../../lib/security'
-import { useRowWork } from '../../lib/rowWork'
 import { advisoryLine, bumpWords, cardLine, shieldWords } from '../../lib/securityCard'
 import { fixable } from '../../lib/securityFix'
 import { rowFollow } from '../../lib/securityFollow'
@@ -51,7 +50,6 @@ import {
   LinkIcon,
   MoreIcon,
   MuteIcon,
-  RefreshIcon,
   ResetIcon,
   ShieldAlertIcon,
 } from '../icons'
@@ -60,6 +58,7 @@ import { repoRuleItems } from '../ItemMenu'
 import { MenuButton, type MenuItem } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
 import { DismissButton, hoverClass, SnoozeSplit, snoozeMenu } from '../TriageControls'
+import { RefreshButton, refreshItems, useCardRefresh, type CardRefresh } from './CardRefresh'
 import {
   asksFix,
   dismissTitle,
@@ -500,34 +499,8 @@ function repositoryItems(card: SecurityCard, actions: SecurityActions): MenuItem
   ]
 }
 
-// CardRefresh is a card's Refresh, which its quiet button and its menu share: whether it
-// reads now (busy), and run, which starts it unless the card is busy already.
-interface CardRefresh {
-  busy: boolean
-  run: () => void
-}
-
 // refreshTitle says what a card's Refresh reads, and what it leaves alone.
 const refreshTitle = 'Read its alerts from GitHub again, on its repositories alone, without checking every repository'
-
-// refreshItems are a card's Refresh from GitHub, as an inbox card's menu has it, or none
-// where the card offers no refresh; divided where it follows other actions.
-function refreshItems(refresh: CardRefresh | null, divided: boolean): MenuItem[] {
-  if (refresh === null) {
-    return []
-  }
-
-  return [
-    {
-      label: 'Refresh from GitHub',
-      icon: <RefreshIcon className={menuIconClass} />,
-      title: refreshTitle,
-      disabled: refresh.busy,
-      divided,
-      onSelect: refresh.run,
-    },
-  ]
-}
 
 // alertActions are a card's own actions, gathered as an inbox card's Inbox actions are: in
 // the Open list, Refresh from GitHub, its repository's pin or mute, then Snooze (the
@@ -678,18 +651,7 @@ function CardTriage({
       >
         <ChevronDownIcon className={`size-3.5 transition-transform ${allOpen ? 'rotate-180' : ''}`} />
       </button>
-      {refresh !== null && (
-        <button
-          type="button"
-          aria-label="Refresh from GitHub"
-          title={refreshTitle}
-          disabled={busy}
-          onClick={refresh.run}
-          className={`${ghostButtonClass} disabled:cursor-default`}
-        >
-          <RefreshIcon className={`size-3.5 ${busy ? 'motion-safe:animate-spin' : ''}`} />
-        </button>
-      )}
+      {refresh !== null && <RefreshButton refresh={refresh} />}
       {aside !== null && (
         <div className="flex items-center gap-0.5 self-center">
           <SnoozeSplit snooze={snoozeOf(aside.targets, aside.name, actions)} />
@@ -786,19 +748,9 @@ export const SecurityCardView = memo(function SecurityCardView({
   const edge = cardEdge(card, tab)
   const move = nextMove(card, tab, edge, actions)
   const [slotError, setSlotError] = useState('')
-  // work is the card's read from GitHub under way, which its Refresh button and its menu
-  // share, so a second click sends no second read.
-  const [work, start] = useRowWork()
-  const onRefresh = actions.onRefresh
-  const refresh: CardRefresh | null =
-    onRefresh === undefined
-      ? null
-      : {
-          busy: work === 'refresh',
-          run: () => {
-            start('refresh', () => onRefresh(card))
-          },
-        }
+  // refresh is the card's read from GitHub, which its Refresh button and its menu share, so
+  // a second click sends no second read.
+  const refresh = useCardRefresh(actions.onRefresh, card.key, card.title, refreshTitle)
   // A card of one row a batch holds says what its row's tag would (rowFollow): Done in
   // session once the batch's session did what it took on there.
   const only = card.rows.length === 1 ? card.rows[0] : undefined
@@ -965,7 +917,7 @@ export const SecurityCardView = memo(function SecurityCardView({
       </div>
       <div
         data-state-column
-        className="relative z-10 col-start-4 row-start-1 flex flex-col items-end justify-center transition-opacity @max-xl:hidden card-lit:opacity-0"
+        className={`relative z-10 col-start-4 row-start-1 flex flex-col items-end justify-center transition-opacity @max-xl:hidden card-lit:opacity-0 ${refresh?.busy === true ? 'opacity-0' : ''}`}
       >
         <Track
           titled

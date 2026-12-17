@@ -182,12 +182,16 @@ story (`repoStory`: "24 fixes to do", "3 fixing", "PR #88 open", "Waiting for Gi
 tag when set aside) and the byline (`repoLine`: "112 alerts · worst critical", the oldest
 alert's age), its alerts by kind as two quiet counts, and chips only when unusual (a leaked
 secret, Not cloned); the severity bar, its counts worst first in the brand's severity ramp,
-the counts under it; over it while lit, in Open the whole repository's triage (`RepoTriage`),
-and in every list its ⋯ (`repoCardMenu`, a card by fix's `cardMenu` for a repository): Open on
-GitHub and Copy link, its page, then Alert actions, each about every alert on it
-(`repoAlertActions`, `SecurityRow`'s `repoSetAside`, which `RepoTriage` shares): in Open, Pin or
-mute repository, Snooze all, and Dismiss all; elsewhere Unsnooze or Restore where its own triage
-set it aside, then Pin or mute repository; and its moves: Show (Hide), loud while a fix is the user's, Open #88 while it
+the counts under it; over it while lit or refreshing, in every list its **Refresh** (a card by
+fix's, `CardRefresh.tsx`: `actions.onRefresh` with its `repo:<owner>/<name>` key, which Go's
+`Refresh` reads on that repository alone for every kind, the bar fading while it reads, and
+**No alerts left open on GitHub** once the card leaves), in Open the whole repository's triage
+(`RepoTriage`), and in every list its ⋯ (`repoCardMenu`, a card by fix's `cardMenu` for a
+repository): Open on GitHub and Copy link, its page, then Alert actions, each about every alert
+on it (`repoAlertActions`, `SecurityRow`'s `repoSetAside`, which `RepoTriage` shares): in Open,
+Refresh from GitHub, Pin or mute repository, Snooze all, and Dismiss all; elsewhere Unsnooze or
+Restore where its own triage set it aside, then Pin or mute repository, then Refresh from GitHub;
+and its moves: Show (Hide), loud while a fix is the user's, Open #88 while it
 waits on a pull request, or Unsnooze and Restore where its own triage set it aside; then ✦ Fix N
 in one session… and its ▾ (Critical & high, Dependabot only, and Code scanning only, each
 counted as the repository's Fix dialog ticks, `scopeUnits`, and Choose…), which open that dialog
@@ -302,11 +306,11 @@ its panel; and, since the card's primary is its own move (`waits`), one waiting 
 failed as a pill too. Its triage is the inbox card's (`CardTriage`, as `ItemRow`'s
 `data-triage`): over the state column's place, which fades for it, while the card is lit (the
 `card-lit` variant: the pointer on it, keyboard focus in it, or its menu open), **Show details**
-(every row's drawer, as the title does), **Refresh** (the inbox card's: `actions.onRefresh`,
-`refreshSecurityCard`, the card's alerts read again on its repositories alone, the icon spinning
-while it reads, `useRowWork`, shared with its menu item; the view Go
-answers with is shown, with **No longer open on GitHub** when the card closed, and none is offered
-without `onRefresh`, as How to read's sample), the inbox's Snooze split button and Dismiss
+(every row's drawer, as the title does), **Refresh** (the inbox card's, `CardRefresh.tsx`, which a repository's card shares:
+`actions.onRefresh` by the card's key, `refreshSecurityCard`, the card's alerts read again on its
+repositories alone, the icon spinning and the state column fading while it reads, `useRowWork`,
+shared with its menu item; the view Go answers with is shown, with **No longer open on GitHub**
+when the card closed, and none is offered without `onRefresh`, as How to read's sample), the inbox's Snooze split button and Dismiss
 (`TriageControls`' `SnoozeSplit` and `DismissButton`, the lengths and Snooze settings… from
 `snoozeMenu`, App's `openSnoozeSettings`), and the card's ⋯ (`cardMenu`, the inbox card's menu
 button): Open on GitHub, Copy link, then Alert actions, gathered as the inbox's Inbox actions

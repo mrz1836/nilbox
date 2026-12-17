@@ -72,6 +72,7 @@ import { MenuButton, type MenuItem } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
 import { Spinner } from '../Spinner'
 import { hoverClass, snoozeMenu } from '../TriageControls'
+import { RefreshButton, refreshItems, useCardRefresh, type CardRefresh } from './CardRefresh'
 import { severityFills, StateTag } from './parts'
 import { repoSetAside, RepoTriage, type SecurityActions } from './SecurityRow'
 
@@ -982,13 +983,23 @@ function GivenBack({
 // menuIconClass is a menu item's icon, as the inbox card's menu draws it.
 const menuIconClass = 'size-3.5 shrink-0 text-muted'
 
+// repoRefreshTitle says what a repository's card's Refresh reads, and what it leaves alone.
+const repoRefreshTitle =
+  'Read its alerts from GitHub again, on this repository alone, without checking every repository'
+
 // repoAlertActions are a repository's card's own actions, gathered under Alert actions as a
 // card by fix's are, each about every alert on it, those GitHub raises there later too
-// (repoSetAside): in the Open list, its pin or mute (the inbox's, repoRuleItems, where the tab
-// can change the rules), then Snooze all (the inbox's lengths) and Dismiss all; in the
-// Snoozed and Dismissed lists, Unsnooze or Restore where its own triage put it there, then
-// its pin or mute.
-function repoAlertActions(card: ShownRepoCard, tab: SecurityTab, actions: SecurityActions): MenuItem[] {
+// (repoSetAside): in the Open list, Refresh from GitHub (refreshItems, where the tab can
+// read it again), its pin or mute (the inbox's, repoRuleItems, where the tab can change the
+// rules), then Snooze all (the inbox's lengths) and Dismiss all; in the Snoozed and
+// Dismissed lists, Unsnooze or Restore where its own triage put it there, then its pin or
+// mute, then Refresh from GitHub, as a card by fix's.
+function repoAlertActions(
+  card: ShownRepoCard,
+  tab: SecurityTab,
+  actions: SecurityActions,
+  refresh: CardRefresh | null,
+): MenuItem[] {
   const name = `${card.owner}/${card.name}`
   const set = repoSetAside(card.repoKey, name, card, actions)
   const rules = actions.rules
@@ -1005,8 +1016,7 @@ function repoAlertActions(card: ShownRepoCard, tab: SecurityTab, actions: Securi
 
   if (tab !== 'open') {
     const back = set.back
-
-    return [
+    const others = [
       ...(back === null
         ? []
         : [
@@ -1019,15 +1029,18 @@ function repoAlertActions(card: ShownRepoCard, tab: SecurityTab, actions: Securi
           ]),
       ...repository,
     ]
+
+    return [...others, ...refreshItems(refresh, others.length > 0)]
   }
 
   return [
+    ...refreshItems(refresh, false),
     ...repository,
     {
       label: 'Snooze all',
       icon: <ClockIcon className={menuIconClass} />,
       title: `Snooze ${set.every}, now and later`,
-      divided: repository.length > 0,
+      divided: repository.length > 0 || refresh !== null,
       items: () => snoozeMenu(set.snooze),
     },
     {
@@ -1043,8 +1056,17 @@ function repoAlertActions(card: ShownRepoCard, tab: SecurityTab, actions: Securi
 // repository's card does: open its page on GitHub (RepoCard.url: its one alert, its alerts'
 // list, or its Security page) or copy its link; then its own actions, gathered under Alert
 // actions (repoAlertActions), while it has any.
-function repoCardMenu(card: ShownRepoCard, tab: SecurityTab, actions: SecurityActions): MenuItem[] {
-  const own = repoAlertActions(card, tab, actions)
+function repoCardMenu(
+  card: ShownRepoCard,
+  tab: SecurityTab,
+  actions: SecurityActions,
+  refresh: CardRefresh | null,
+): MenuItem[] {
+  const own = repoAlertActions(card, tab, actions, refresh)
+  const what =
+    tab === 'open'
+      ? 'Snooze or dismiss every alert on it, or pin or mute it'
+      : 'Bring every alert on it back, or pin or mute it'
 
   return [
     {
@@ -1069,10 +1091,7 @@ function repoCardMenu(card: ShownRepoCard, tab: SecurityTab, actions: SecurityAc
           {
             label: 'Alert actions',
             icon: <ShieldAlertIcon className={menuIconClass} />,
-            title:
-              tab === 'open'
-                ? 'Snooze or dismiss every alert on it, or pin or mute it. These stay on this Mac.'
-                : 'Bring every alert on it back, or pin or mute it. These stay on this Mac.',
+            title: `${refresh === null ? what : `${what}, or refresh it`}. These stay on this Mac.`,
             divided: true,
             items: () => own,
           },
@@ -1113,9 +1132,10 @@ export interface RepoCardViewProps {
 // line, the story (repoStory: "24 fixes to do") and the byline (repoLine: "112 alerts ·
 // worst critical", and its oldest alert's age), its alerts by kind (KindCounts), and chips
 // only when something is unusual (RepoChips); its state column, the severity bar with its
-// counts, under the quiet controls while it is lit: in the Open list those that set the
-// whole repository aside (RepoTriage), and in every list its ⋯ (repoCardMenu: Open on
-// GitHub, Copy link, and Alert actions); and its action column, the human's move (PrimaryMove: Show, Open #88, or
+// counts, under the quiet controls while it is lit or refreshing: in every list its Refresh
+// (the inbox card's ↻, which reads every kind of alert again on this repository alone), in
+// the Open list those that set the whole repository aside (RepoTriage), and in every list its
+// ⋯ (repoCardMenu: Open on GitHub, Copy link, and Alert actions); and its action column, the human's move (PrimaryMove: Show, Open #88, or
 // Unsnooze and Restore) and the agent's (FixSplit: ✦ Fix 23 in one session… and its ▾, or ✦
 // Fix the next 10 in one session… once the last pass merged).
 //
@@ -1178,6 +1198,10 @@ export const RepoCardView = memo(function RepoCardView({
   // alert's age.
   const since = follow !== null && ['working', 'needs-you'].includes(follow.batch.stage) ? follow.batch.launchedAt : ''
   const name = `${card.owner}/${card.name}`
+  // refresh reads the repository's alerts again from GitHub, every kind on it alone, which its
+  // Refresh button and its menu share, so a second click sends no second read.
+  const refresh = useCardRefresh(actions.onRefresh, card.key, name, repoRefreshTitle)
+  const busy = refresh?.busy === true
   const aside = { snoozedUntil: card.snoozedUntil, dismissedAt: card.dismissedAt, setAsideBy: 0 }
   const asideKnown = tab === 'snoozed' ? card.snoozedUntil !== '' : card.dismissedAt !== ''
   const toggle = () => {
@@ -1364,22 +1388,25 @@ export const RepoCardView = memo(function RepoCardView({
       </div>
       <div
         data-state-column
-        className="relative z-10 col-start-4 row-start-1 flex flex-col items-end justify-center transition-opacity @max-xl:hidden card-lit:opacity-0"
+        className={`relative z-10 col-start-4 row-start-1 flex flex-col items-end justify-center transition-opacity @max-xl:hidden card-lit:opacity-0 ${busy ? 'opacity-0' : ''}`}
       >
         <SeverityBar counts={card.counts} />
       </div>
-      {/* The inbox card's quiet controls over the state column while the card is lit: in
-          the Open list the whole repository's triage, every alert on it, those GitHub
-          raises later too; in every list its menu (repoCardMenu). */}
+      {/* The inbox card's quiet controls over the state column while the card is lit, and
+          while it refreshes: in every list its Refresh, the repository's alerts read again
+          on it alone, spinning while it reads; in the Open list the whole repository's
+          triage, every alert on it, those GitHub raises later too; in every list its menu
+          (repoCardMenu). */}
       <div
         data-triage
-        className={`${hoverClass(null)} absolute inset-y-0 right-0 z-20 col-[4/5] row-[1/2] w-max rounded-lg wash-raised p-0.5 @max-xl:col-[3/4]`}
+        className={`${hoverClass(busy ? 'refresh' : null)} absolute inset-y-0 right-0 z-20 col-[4/5] row-[1/2] w-max rounded-lg wash-raised p-0.5 @max-xl:col-[3/4]`}
       >
+        {refresh !== null && <RefreshButton refresh={refresh} />}
         {tab === 'open' && <RepoTriage repoKey={card.repoKey} repo={name} tab={tab} aside={card} actions={actions} />}
         <MenuButton
           label="More actions"
           title="More actions"
-          items={() => repoCardMenu(card, tab, actions)}
+          items={() => repoCardMenu(card, tab, actions, refresh)}
           className={`${ghostButtonClass} px-1`}
         >
           <MoreIcon className="size-4" />

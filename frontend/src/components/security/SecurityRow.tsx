@@ -117,10 +117,12 @@ export interface SecurityActions {
   // repoKey), which a whole repository's Snooze and Dismiss name in their toast; without
   // it they name the repository alone.
   repoAlerts?: ((key: string) => number) | undefined
-  // onRefresh reads one card's alerts from GitHub again, on its repositories alone, and
-  // settles once the tab shows what it read, saying why it couldn't itself, so it never
-  // rejects. Without it, a card offers no refresh, as How to read's sample doesn't.
-  onRefresh?: ((card: SecurityCard) => Promise<void>) | undefined
+  // onRefresh reads one card's alerts from GitHub again, by its key, a card by fix's on its
+  // repositories alone or a repository's (repo:<owner>/<name>) on that repository alone, and
+  // settles once the tab shows what it read, saying why it couldn't itself, naming the card
+  // name, so it never rejects. Without it, a card offers no refresh, as How to read's sample
+  // doesn't.
+  onRefresh?: ((key: string, name: string) => Promise<void>) | undefined
   // onOpenPull opens a related pull request: in the review sheet while the inbox holds
   // it, on GitHub otherwise.
   onOpenPull: (pull: SecurityPull) => void

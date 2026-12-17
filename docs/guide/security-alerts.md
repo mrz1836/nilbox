@@ -92,7 +92,11 @@ now, on its repositories alone, without waiting for the next sweep or checking e
 one Dependabot query for a Dependabot card, a code scanning read per repository for a code
 scanning card, and the secret's lists for a leaked secret. A list that hasn't changed costs
 nothing, and, as **Check now** does, it asks again a list GitHub said is off or refused. A card
-whose alerts all closed leaves, and the toast says **No longer open on GitHub**.
+whose alerts all closed leaves, and the toast says **No longer open on GitHub**. A repository's
+card has the same **Refresh** (the ↻ while the pointer is on it, or under its ⋯ → **Alert
+actions**), which reads every kind of alert on that repository alone; once none is left open
+there, the card leaves and the toast says **No alerts left open on GitHub** ([by
+repository](security-by-repository.md#a-repositorys-card)).
 
 The [API budget gauge](window.md#api-budget-gauge)'s panel says what the tab spent once it spent
 something, such as **Security alerts: 2 GraphQL points and 3 REST requests since each budget

@@ -26,9 +26,12 @@ Each card is built as an inbox card is:
   alone), and **Not cloned** (a fix clones it into your clone root first).
 - **The severity bar:** its alerts by severity, worst first, each part as long as its count, in
   one color, strongest for critical, with the counts under it. Point at the card, or move the
-  keyboard's focus into it, and the bar gives way to **Snooze** and **Dismiss** for the whole
-  repository: every alert on it, on every card, and those GitHub raises there later too ([a whole
-  repository](security-alerts.md#snooze-and-dismiss)).
+  keyboard's focus into it, and the bar gives way to **↻ Refresh**, which reads the repository's
+  alerts from GitHub again now, every kind on it alone, without checking every repository ([one
+  card at a time](security-alerts.md#what-it-reads-and-how-often)), and to **Snooze** and **Dismiss** for
+  the whole repository: every alert on it, on every card, and those GitHub raises there later too
+  ([a whole repository](security-alerts.md#snooze-and-dismiss)). **Refresh from GitHub** is under
+  its ⋯ → **Alert actions** too, in every list.
 - **Your move:** **Show** (**Hide** once unfolded), in the edge's color while a fix is yours to
   do; or **Open #88** once a pull request about its fixes is open and the card waits on it, in
   the review sheet while your inbox holds it, else on GitHub. In **Snoozed** and **Dismissed**,

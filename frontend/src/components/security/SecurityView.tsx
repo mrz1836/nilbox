@@ -917,22 +917,27 @@ function copyLink(l: Latest, url: string): void {
   })
 }
 
-// refreshCard reads card's alerts again on its repositories alone and shows the view it
-// answers with, saying so when the card closed on GitHub, as an inbox card's Refresh says
-// an item no longer open is gone; l is the tab as the click found it.
-async function refreshCard(l: Latest, card: SecurityCard): Promise<void> {
-  const result = await attempt(refreshSecurityCard(card.key))
+// refreshCard reads the alerts of the card keyed key, named name, again, a card by fix's on
+// its repositories alone or a repository's (repo:<owner>/<name>) on that repository alone,
+// and shows the view it answers with, saying so when the card closed on GitHub, as an inbox
+// card's Refresh says an item no longer open is gone; l is the tab as the click found it.
+async function refreshCard(l: Latest, key: string, name: string): Promise<void> {
+  const result = await attempt(refreshSecurityCard(key))
 
   if (!result.ok) {
-    l.triage.say({ text: `Could not refresh “${card.title}”`, detail: result.error, tone: 'error' })
+    l.triage.say({ text: `Could not refresh “${name}”`, detail: result.error, tone: 'error' })
 
     return
   }
 
   l.security.setView(result.data)
 
-  if (findCard(result.data, card.key) === null) {
-    l.triage.say({ text: 'No longer open on GitHub', detail: card.title })
+  if (findCard(result.data, key) === null) {
+    // A repository's card leaves once nothing on it is open.
+    l.triage.say({
+      text: key.startsWith('repo:') ? 'No alerts left open on GitHub' : 'No longer open on GitHub',
+      detail: name,
+    })
   }
 }
 
@@ -1133,7 +1138,7 @@ export default function SecurityView({
         ? (repoCardsOf(shown.shown.open).find((r) => r.repoKey === key)?.alerts ?? 0)
         : alertsOnRepo(shown?.open ?? [], key)
     },
-    onRefresh: (card) => refreshCard(latest.current, card),
+    onRefresh: (key, name) => refreshCard(latest.current, key, name),
     onOpenPull: (pull) => {
       openPullWith(latest.current.onShowItem)(pull)
     },

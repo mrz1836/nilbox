@@ -960,15 +960,19 @@ describe('SecurityCardView’s rows', () => {
     showCard(card, actions({ onRefresh }))
 
     const triage = document.querySelector('[data-triage]') as HTMLElement
+    const state = document.querySelector('[data-state-column]') as HTMLElement
     const button = within(triage).getByRole('button', { name: 'Refresh from GitHub' })
     expect(triage).toHaveClass('opacity-0')
+    expect(state).not.toHaveClass('opacity-0')
 
     await userEvent.click(button)
 
-    expect(onRefresh).toHaveBeenCalledExactlyOnceWith(card)
+    expect(onRefresh).toHaveBeenCalledExactlyOnceWith(card.key, card.title)
     expect(button).toBeDisabled()
     expect(button.querySelector('svg')).toHaveClass('motion-safe:animate-spin')
     expect(triage).not.toHaveClass('opacity-0')
+    // The track gives way to the controls while it reads, as an inbox card's does.
+    expect(state).toHaveClass('opacity-0')
     expect((await openAlertActions()).getByRole('menuitem', { name: 'Refresh from GitHub' })).toBeDisabled()
     expect(onRefresh).toHaveBeenCalledOnce()
 
@@ -979,6 +983,7 @@ describe('SecurityCardView’s rows', () => {
 
     expect(button).toBeEnabled()
     expect(triage).toHaveClass('opacity-0')
+    expect(state).not.toHaveClass('opacity-0')
   })
 
   it('offers Refresh from GitHub first among an open card’s actions, and last on a set-aside one', async () => {

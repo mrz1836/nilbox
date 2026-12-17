@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -358,6 +358,102 @@ describe('RepoCardView', () => {
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open on GitHub', 'Copy link'])
     expect(screen.getByRole('menuitem', { name: 'Open on GitHub' })).toBeDisabled()
     expect(screen.getByRole('menuitem', { name: 'Copy link' })).toBeDisabled()
+  })
+
+  it('reads the repository again from its Refresh, spinning and in sight while it reads, and once however often clicked', async () => {
+    let settle: () => void = () => undefined
+    const onRefresh = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve
+        }),
+    )
+    showCard(securityRepoCard(), actions({ onRefresh }))
+
+    const triage = cardOf().querySelector('[data-triage]') as HTMLElement
+    const state = cardOf().querySelector('[data-state-column]') as HTMLElement
+    const button = within(triage).getByRole('button', { name: 'Refresh from GitHub' })
+    expect(button).toHaveAttribute('title', expect.stringContaining('on this repository alone'))
+    expect(triage).toHaveClass('opacity-0')
+
+    await userEvent.click(button)
+
+    expect(onRefresh).toHaveBeenCalledExactlyOnceWith('repo:acme-org/example-api', 'acme-org/example-api')
+    expect(button).toBeDisabled()
+    expect(button.querySelector('svg')).toHaveClass('motion-safe:animate-spin')
+    expect(triage).not.toHaveClass('opacity-0')
+    // The severity bar gives way to the controls while it reads, as an inbox card's state does.
+    expect(state).toHaveClass('opacity-0')
+
+    await userEvent.click(within(triage).getByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Alert actions' }))
+    expect(await screen.findByRole('menuitem', { name: 'Refresh from GitHub' })).toBeDisabled()
+    expect(onRefresh).toHaveBeenCalledOnce()
+
+    settle()
+
+    await waitFor(() => {
+      expect(button).toBeEnabled()
+    })
+    expect(triage).toHaveClass('opacity-0')
+    expect(state).not.toHaveClass('opacity-0')
+  })
+
+  it('offers Refresh from GitHub in every list: first among an open repository’s actions, last on a set-aside one', async () => {
+    const onRefresh = vi.fn(() => Promise.resolve())
+    const rules = { repoRules: { pinned: [], muted: [] }, onRepoRule: vi.fn(), onRepoRuleSettings: vi.fn() }
+    // alertActions opens the card's ⋯ → Alert actions and returns its menu.
+    const alertActions = async () => {
+      await userEvent.click(within(cardOf()).getByRole('button', { name: 'More actions' }))
+      const item = screen.getByRole('menuitem', { name: 'Alert actions' })
+      await userEvent.click(item)
+
+      return { item, own: within(screen.getByRole('menu', { name: 'Alert actions' })) }
+    }
+
+    showCard(securityRepoCard(), actions({ onRefresh, rules }))
+    let { item, own } = await alertActions()
+
+    expect(item).toHaveAttribute(
+      'title',
+      'Snooze or dismiss every alert on it, or pin or mute it, or refresh it. These stay on this Mac.',
+    )
+    expect(own.getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'Refresh from GitHub',
+      'Pin or mute repository',
+      'Snooze all',
+      'Dismiss all',
+    ])
+    await userEvent.click(own.getByRole('menuitem', { name: 'Refresh from GitHub' }))
+    expect(onRefresh).toHaveBeenCalledExactlyOnceWith('repo:acme-org/example-api', 'acme-org/example-api')
+
+    document.body.replaceChildren()
+    showCard(
+      securityRepoCard({ edge: 'none', snoozedUntil: '2026-06-18T09:00:00Z' }),
+      actions({ onRefresh }),
+      'snoozed',
+    )
+    expect(within(cardOf()).getByRole('button', { name: 'Refresh from GitHub' })).toBeInTheDocument()
+    ;({ own } = await alertActions())
+
+    expect(own.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Unsnooze', 'Refresh from GitHub'])
+
+    // A repository nothing else acts on still offers Alert actions, for its Refresh.
+    document.body.replaceChildren()
+    showCard(securityRepoCard({ edge: 'none', url: '' }), actions({ onRefresh }), 'dismissed')
+    ;({ item, own } = await alertActions())
+
+    expect(item).toHaveAttribute(
+      'title',
+      'Bring every alert on it back, or pin or mute it, or refresh it. These stay on this Mac.',
+    )
+    expect(own.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Refresh from GitHub'])
+  })
+
+  it('offers no Refresh until the tab hands one', () => {
+    showCard(securityRepoCard())
+
+    expect(within(cardOf()).queryByRole('button', { name: 'Refresh from GitHub' })).not.toBeInTheDocument()
   })
 
   it('opens each fix’s alert on GitHub from its name, saying which, and leaves a fix with no page as text', async () => {
