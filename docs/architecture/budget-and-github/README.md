@@ -31,9 +31,12 @@ and the client's own `ChoreGate` (nil refuses every chore), whose `AllowChore` p
 the edits, with counts of its own (50 a minute, 300 an hour, a second apart), the same reserve, and
 the same hold, so a wait GitHub asks of either lane stops both;
 `internal/repoguard/githubwrites_test.go` keeps it so. The mutations are auto-merge
-(`EnableAutoMerge`) and a draft's change (`MarkPullReady`, `ConvertPullToDraft`), which GitHub's
-REST API can't make, `draftError` wording a refusal with GitHub's own message; its answer brings the
-pull request's `updatedAt`, which the inbox makes the card's last activity.
+(`EnableAutoMerge`), a draft's change (`MarkPullReady`, `ConvertPullToDraft`), which GitHub's
+REST API can't make, and, on a security advisory's temporary private fork alone, the assignee,
+label, and comment edits its REST API refuses there
+([below](#a-security-advisorys-temporary-private-fork)). `draftError` words a draft change's
+refusal with GitHub's own message, and its answer brings the pull request's `updatedAt`, which the
+inbox makes the card's last activity.
 
 The edits' own lane (`AllowWrite`) sends at most `budget.WritesPerMinute` (60) a minute and
 `WritesPerHour` (400) an hour, Autopilot's included: under GitHub's own limits on requests that
@@ -424,4 +427,27 @@ request's assignees too (`assignees(first: 10) { totalCount nodes { login } }`, 
 GitHub assigns ten at most), into `PullReview.Assignees`; the read still costs one point (GitHub's
 dry run, in November 2026: 2,722 nodes, ten more than without them), and so does `FetchAssignable`
 (100 nodes).
+
+## A security advisory's temporary private fork
+
+GitHub makes a private repository for a repository security advisory, where its fix is worked on
+before the advisory is published, named after the repository and the advisory
+(`acme-org/example-repo-ghsa-2c3f-4g5h-6j7m`), and closes its whole REST issues API there, even to
+an admin: `GET .../issues/{number}`, every edit under it, and `GET .../assignees` answer 404,
+while `.../pulls` answers, and so does GraphQL, which says the pull request can be updated
+(`viewerCanUpdate`) and who can be assigned to it. So on such a fork (`advisoryFork`, by the
+name: a `-ghsa-` and three groups of four of the alphabet GitHub writes a GHSA ID in, at the name's
+end), the three edits the REST API keeps at the issues endpoint go through GraphQL instead
+(`advisoryfork.go`): the assignees (`assigneesEdit`: `addAssigneesToAssignable`,
+`removeAssigneesFromAssignable`), the labels (`AddLabels`, `RemoveLabel`: `addLabelsToLabelable`,
+`removeLabelsFromLabelable`), and a conversation comment (`AddComment`: `addComment`). Each reads
+the node IDs its mutation takes first, with one query of one point (`fetchForkIDs`: the item by its
+number, as it stands, and each login (`user(login:)`) and label (`label(name:)`) under an alias of
+its own), then sends the mutation through `mutate` and the write gate, so two requests rather than
+one, on such a fork alone. A login GitHub has no account for and a label the repository lacks are
+left out, and with none left nothing is sent: the item as read answers, and the caller's check of
+it names what didn't change, as GitHub's REST answer would. A refusal says GitHub's own words
+(`forkRefusal`), and an item GitHub can't find is `ErrPullGone` or `ErrIssueGone`. The pickers
+read through GraphQL already (`FetchAssignable`, `FetchRepoLabels`), so they need nothing of their
+own. Every other repository keeps its one REST request.
 

@@ -531,6 +531,15 @@ func (c *Client) addComment(ctx context.Context, tok Token, ref item.Ref, body s
 		return nil, err
 	}
 
+	if advisoryFork(ref.Repo) {
+		comment, err := c.forkComment(ctx, tok, ref, body)
+		if err != nil {
+			return nil, fmt.Errorf("comment on %s: %w", ref, err)
+		}
+
+		return comment, nil
+	}
+
 	payload, err := json.Marshal(map[string]string{"body": body})
 	if err != nil {
 		return nil, fmt.Errorf("encode the comment: %w", err)

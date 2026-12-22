@@ -302,17 +302,12 @@ func (c *Client) addLabels(ctx context.Context, tok Token, ref item.Ref, names [
 		return nil, err
 	}
 
-	body, err := json.Marshal(map[string][]string{"labels": names})
-	if err != nil {
-		return nil, fmt.Errorf("encode the edit: %w", err)
+	send := c.restAddLabels
+	if advisoryFork(ref.Repo) {
+		send = c.forkAddLabels
 	}
 
-	raw, err := c.edit(ctx, tok, http.MethodPost, issuePath(ref)+"/labels", body)
-	if err != nil {
-		return nil, editError(ref, fmt.Errorf("label %s: %w", ref, err))
-	}
-
-	labels, err := decodeLabels(ref, raw)
+	labels, err := send(ctx, tok, ref, names)
 	if err != nil {
 		return nil, err
 	}
@@ -328,22 +323,43 @@ func (c *Client) addLabels(ctx context.Context, tok Token, ref item.Ref, names [
 	return labels, nil
 }
 
+// restAddLabels sends the edit through REST and reads GitHub's answer, the item's labels.
+func (c *Client) restAddLabels(ctx context.Context, tok Token, ref item.Ref, names []string) ([]Label, error) {
+	body, err := json.Marshal(map[string][]string{"labels": names})
+	if err != nil {
+		return nil, fmt.Errorf("encode the edit: %w", err)
+	}
+
+	raw, err := c.edit(ctx, tok, http.MethodPost, issuePath(ref)+"/labels", body)
+	if err != nil {
+		return nil, editError(ref, fmt.Errorf("label %s: %w", ref, err))
+	}
+
+	return decodeLabels(ref, raw)
+}
+
+// forkAddLabels sends the edit on an advisory fork, through GraphQL (forkLabelsEdit).
+func (c *Client) forkAddLabels(ctx context.Context, tok Token, ref item.Ref, names []string) ([]Label, error) {
+	labels, err := c.forkLabelsEdit(ctx, tok, ref, true, names)
+	if err != nil {
+		return nil, fmt.Errorf("label %s: %w", ref, err)
+	}
+
+	return labels, nil
+}
+
 // removeLabel sends the edit and checks GitHub's answer.
 func (c *Client) removeLabel(ctx context.Context, tok Token, ref item.Ref, name string) ([]Label, error) {
 	if err := validateLabels(ref, []string{name}); err != nil {
 		return nil, err
 	}
 
-	raw, err := c.edit(ctx, tok, http.MethodDelete, issuePath(ref)+"/labels/"+url.PathEscape(name), nil)
-	if err != nil {
-		if labelGone(err) {
-			return []Label{}, nil
-		}
-
-		return nil, editError(ref, fmt.Errorf("unlabel %s: %w", ref, err))
+	send := c.restRemoveLabel
+	if advisoryFork(ref.Repo) {
+		send = c.forkRemoveLabel
 	}
 
-	labels, err := decodeLabels(ref, raw)
+	labels, err := send(ctx, tok, ref, name)
 	if err != nil {
 		return nil, err
 	}
@@ -355,6 +371,32 @@ func (c *Client) removeLabel(ctx context.Context, tok Token, ref item.Ref, name 
 				fmt.Errorf("unlabel %s: %w", ref, ErrEditIgnored),
 			)
 		}
+	}
+
+	return labels, nil
+}
+
+// restRemoveLabel sends the edit through REST and reads GitHub's answer, the labels left,
+// or none for a label the item no longer has (labelGone).
+func (c *Client) restRemoveLabel(ctx context.Context, tok Token, ref item.Ref, name string) ([]Label, error) {
+	raw, err := c.edit(ctx, tok, http.MethodDelete, issuePath(ref)+"/labels/"+url.PathEscape(name), nil)
+	if err != nil {
+		if labelGone(err) {
+			return []Label{}, nil
+		}
+
+		return nil, editError(ref, fmt.Errorf("unlabel %s: %w", ref, err))
+	}
+
+	return decodeLabels(ref, raw)
+}
+
+// forkRemoveLabel sends the edit on an advisory fork, through GraphQL (forkLabelsEdit),
+// which answers a label the repository doesn't have with the item's labels as they are.
+func (c *Client) forkRemoveLabel(ctx context.Context, tok Token, ref item.Ref, name string) ([]Label, error) {
+	labels, err := c.forkLabelsEdit(ctx, tok, ref, false, []string{name})
+	if err != nil {
+		return nil, fmt.Errorf("unlabel %s: %w", ref, err)
 	}
 
 	return labels, nil
@@ -410,14 +452,12 @@ func (c *Client) removeAssignees(ctx context.Context, tok Token, ref item.Ref, l
 // after: when it was last updated, and who it is assigned to. Every login is checked before
 // anything is sent. An error is the edit's own, for the caller to word.
 func (c *Client) assigneesEdit(ctx context.Context, tok Token, ref item.Ref, method string, logins []string) (*Edited, error) {
-	if len(logins) == 0 {
-		return nil, fmt.Errorf("%w: no one to assign or unassign", ErrInvalidLogin)
+	if err := validateLogins(ref, logins); err != nil {
+		return nil, err
 	}
 
-	for _, login := range logins {
-		if err := validateEdit(ref, login); err != nil {
-			return nil, err
-		}
+	if advisoryFork(ref.Repo) {
+		return c.forkAssigneesEdit(ctx, tok, ref, method == http.MethodPost, logins)
 	}
 
 	body, err := json.Marshal(map[string][]string{"assignees": logins})
@@ -448,6 +488,22 @@ func (c *Client) assigneesEdit(ctx context.Context, tok Token, ref item.Ref, met
 	}
 
 	return out, nil
+}
+
+// validateLogins checks an assignee edit's item and every login before anything is sent: at
+// least one, each a login GitHub could have.
+func validateLogins(ref item.Ref, logins []string) error {
+	if len(logins) == 0 {
+		return fmt.Errorf("%w: no one to assign or unassign", ErrInvalidLogin)
+	}
+
+	for _, login := range logins {
+		if err := validateEdit(ref, login); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // decodeLabels reads an issue's labels from a REST answer.

@@ -262,7 +262,9 @@ which only such a run has), and `Unrun` leaves out a replaced run that ran no ch
 A merge that went through tells its `Merges` the repository, without waiting (core: the Release
 page's `Refresher`, which reads that repository's row again); a close tells it nothing. `EditLabels`
 adds and takes off a pull request's labels as the issue sheet's edit changes an issue's, at the same
-issues endpoint (`AddLabels`, `RemoveLabel`, which the client takes for a pull request too): pinned
+issues endpoint (`AddLabels`, `RemoveLabel`, which the client takes for a pull request too, through
+GraphQL on a security advisory's temporary private fork, whose REST issues API GitHub closes:
+see [internal/github](budget-and-github/README.md#a-security-advisorys-temporary-private-fork)), pinned
 to the head the request names (another is `PushedSince`, with nothing sent), for triage access or
 more (`ErrCannotEditLabels`), through the Actor, each step sent once across the token retry, and a
 step GitHub made standing (`LabelsResult`); Autopilot's labels action is its caller. Nothing here
