@@ -18,8 +18,10 @@ import {
   kindTitle,
   leftOutText,
   legendOf,
+  markAction,
   markLabel,
   markTitle,
+  markWords,
   matchClones,
   modulesText,
   modulesTitle,
@@ -375,15 +377,49 @@ describe('marking a clone up to date', () => {
     ).toBe(true)
   })
 
+  it('marks a clone never marked, and unmarks one whose mark still holds it in Fresh', () => {
+    expect(markAction(FIXED_NOW, manifestsClone())).toBe('mark')
+    expect(markAction(FIXED_NOW, manifestsClone({ checkedAt: daysAgo(1), ageFrom: daysAgo(1) }))).toBe('unmark')
+    expect(markAction(FIXED_NOW, manifestsClone({ checkedAt: daysAgo(29), ageFrom: daysAgo(29) }))).toBe('unmark')
+    // A manifest changed after the mark, and the clone is in Fresh by that change.
+    expect(markAction(FIXED_NOW, manifestsClone({ checkedAt: daysAgo(60), ageFrom: daysAgo(2) }))).toBe('unmark')
+    // None of its modules counts, so it is in Fresh whatever its mark.
+    expect(markAction(FIXED_NOW, uncountedClone({ checkedAt: daysAgo(200) }))).toBe('unmark')
+    expect(markAction(FIXED_NOW, uncountedClone())).toBeNull()
+  })
+
+  it('marks a clone again once its mark has aged out of Fresh, rather than unmarking it', () => {
+    expect(markAction(FIXED_NOW, manifestsClone({ checkedAt: daysAgo(30), ageFrom: daysAgo(30) }))).toBe('remark')
+    expect(markAction(FIXED_NOW, manifestsClone({ checkedAt: daysAgo(120), ageFrom: daysAgo(120) }))).toBe('remark')
+    // A manifest changed after the mark, and has aged since too.
+    expect(markAction(FIXED_NOW, manifestsClone({ checkedAt: daysAgo(90), ageFrom: daysAgo(45) }))).toBe('remark')
+  })
+
+  it('only unmarks a clone that couldn’t be read, which stays in Stale whatever its mark', () => {
+    const broken = { modules: [], counted: 0, error: 'Couldn’t read it.', ageFrom: '' }
+
+    expect(markAction(FIXED_NOW, manifestsClone(broken))).toBeNull()
+    expect(markAction(FIXED_NOW, manifestsClone({ ...broken, checkedAt: daysAgo(1) }))).toBe('unmark')
+    expect(markAction(FIXED_NOW, manifestsClone({ ...broken, checkedAt: daysAgo(120) }))).toBe('unmark')
+  })
+
   it('names what a click on the mark does', () => {
-    expect(markLabel(manifestsClone())).toBe('Mark acme-org/api-server up to date')
-    expect(markLabel(manifestsClone({ checkedAt: daysAgo(1) }))).toBe('Unmark acme-org/api-server')
-    expect(markTitle(manifestsClone())).toBe(
+    expect(markLabel('acme-org/api-server', 'mark')).toBe('Mark acme-org/api-server up to date')
+    expect(markLabel('acme-org/api-server', 'remark')).toBe('Mark acme-org/api-server up to date again')
+    expect(markLabel('acme-org/api-server', 'unmark')).toBe('Unmark acme-org/api-server')
+    expect(markWords).toEqual({
+      mark: 'Mark up to date',
+      remark: 'Mark up to date again',
+      unmark: 'Unmark up to date',
+    })
+    expect(markTitle('mark')).toBe(
       'Mark up to date: you checked its dependencies, so it counts as fresh from now and ages again from today',
     )
-    expect(markTitle(manifestsClone({ checkedAt: daysAgo(1) }))).toBe(
-      'Unmark: its age counts from its go.mod and package.json files again',
+    expect(markTitle('remark')).toBe(
+      'Mark up to date again: your last mark has aged, so this counts it as fresh from now and ages it again ' +
+        'from today. Unmark it from its drawer.',
     )
+    expect(markTitle('unmark')).toBe('Unmark: its age counts from its go.mod and package.json files again')
   })
 
   it('says when it was marked, and what the mark does now', () => {

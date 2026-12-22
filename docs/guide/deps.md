@@ -38,7 +38,10 @@ offline and signed out, and finding what is outdated is the agent's job.
   and the clone moves to Fresh at once, without reading anything again. It ages from then, into
   Aging after a month and Stale after three, unless one of its counted manifests or lockfiles
   changes later, which then counts instead. The row notes *checked 3d ago*, and the check turns
-  green; a second click, or **Unmark up to date**, undoes it. A mark belongs to the repository, so
+  green; a second click while it is green, or **Unmark up to date**, undoes it. Once the mark has
+  aged out of Fresh, the check is quiet again, and one click marks the clone up to date again
+  from now, rather than unmarking it into Stale; the drawer then offers **Mark up to date again**
+  and **Unmark up to date** side by side. A mark belongs to the repository, so
   every clone of it shares it, and it is kept on this Mac alone, in the app's database, like the
   rest of your triage. A clone that couldn't be read stays in Stale, marked or not, and offers no
   mark until it can be read, only an unmark when you marked it before.
@@ -98,7 +101,8 @@ line under the name, and narrower still the counts and the tools join them there
 - **The age** of that manifest's last change, a mark notwithstanding; its tooltip gives the date,
   the commit's subject, when you marked it up to date, and what was read (*As of origin/master,
   fetched 3d ago*, or *Read at HEAD* and why).
-- **The check** marks the clone up to date, or, green while it is, unmarks it (see *Mark up to
+- **The check** marks the clone up to date, or, green while its mark keeps it in Fresh, unmarks
+  it; once the mark has aged into Aging or Stale, it marks it up to date again (see *Mark up to
   date*, above).
 - **Upgrade…** opens the sheet. It stays quiet until you point at the row or move the focus into
   it.
@@ -119,7 +123,8 @@ The clone's workspace files follow (*Workspaces: go.work · pnpm-workspace.yaml*
 forward ([Show in terminal](following-a-session.md#show-in-terminal)), saying in the drawer why
 when it can't; [**Open in terminal**](launching-a-session.md#open-in-terminal) opens a new
 terminal in the clone itself, never the upgrade's worktree, running nothing; **Mark up to date**
-(or **Unmark up to date**) marks it as its row's check does; and **Upgrade dependencies…** opens
+(or **Unmark up to date**, or both **Mark up to date again** and **Unmark up to date** once a mark
+has aged out of Fresh) marks it as its row's check does; and **Upgrade dependencies…** opens
 the Upgrade dialog.
 
 **The Upgrade dialog** starts a coding agent on the repository itself rather than on a pull

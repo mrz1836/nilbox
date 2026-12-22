@@ -488,6 +488,28 @@ describe('DepsPage', () => {
       expect(within(stale).getByRole('button', { name: 'Mark acme-org/api-server up to date' })).toBeInTheDocument()
     })
 
+    it('marks a clone again from its row once its mark has aged into Aging, never unmarking it into Stale', async () => {
+      const aged = manifestsClone({ checkedAt: daysAgo(40), ageFrom: daysAgo(40) })
+
+      platform.listManifests.mockResolvedValue(manifestsPage({ clones: [aged] }))
+      renderPage()
+
+      await userEvent.click(await screen.findByRole('button', { name: /^Aging/ }))
+      expect(rows('Aging')).toEqual(['api-server'])
+
+      platform.markDepsChecked.mockResolvedValue(
+        manifestsPage({ clones: [manifestsClone({ checkedAt: daysAgo(0), ageFrom: daysAgo(0) })] }),
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Mark acme-org/api-server up to date again' }))
+
+      expect(platform.markDepsChecked).toHaveBeenCalledExactlyOnceWith('acme-org/api-server')
+      expect(platform.clearDepsChecked).not.toHaveBeenCalled()
+
+      await userEvent.click(await screen.findByRole('button', { name: /^Fresh/ }))
+      expect(rows('Fresh')).toEqual(['api-server'])
+      expect(screen.queryByRole('list', { name: 'Aging' })).not.toBeInTheDocument()
+    })
+
     it('says why a mark failed, and keeps the page as it was', async () => {
       renderPage()
 

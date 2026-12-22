@@ -239,17 +239,62 @@ export function canMark(clone: Pick<ManifestsClone, 'counted' | 'error' | 'check
   return clone.checkedAt !== '' || (clone.error === '' && clone.counted > 0)
 }
 
+// MarkAction is what a click on a clone's mark up to date does: mark it, mark it again
+// (its mark has aged out of Fresh, so it counts from now once more), or unmark it.
+export type MarkAction = 'mark' | 'remark' | 'unmark'
+
+// markAction is what a click on a clone's mark does as of now, or null when it offers none
+// (canMark). A clone never marked is marked. A marked one is unmarked while it is still in
+// Fresh, an undo of a mark just made, and so is one that couldn't be read, which stays in
+// Stale whatever its mark. One whose mark has aged into Aging or Stale is marked again,
+// from now: unmarking it would only drop it back to its manifests' age, a step further
+// from what the user meant by clicking. Its drawer still offers the unmark.
+export function markAction(now: Date, clone: CloneAge & Pick<ManifestsClone, 'checkedAt'>): MarkAction | null {
+  if (!canMark(clone)) {
+    return null
+  }
+
+  if (clone.checkedAt === '') {
+    return 'mark'
+  }
+
+  return clone.error !== '' || cloneGroup(now, clone) === 'fresh' ? 'unmark' : 'remark'
+}
+
 // markLabel names a clone's mark for a screen reader, by what a click does: "Mark
-// acme-org/api up to date", or, while it is marked, "Unmark acme-org/api".
-export function markLabel(clone: Pick<ManifestsClone, 'repo' | 'checkedAt'>): string {
-  return clone.checkedAt === '' ? `Mark ${clone.repo} up to date` : `Unmark ${clone.repo}`
+// acme-org/api up to date", "Mark acme-org/api up to date again" once its mark has aged,
+// or "Unmark acme-org/api".
+export function markLabel(repo: string, action: MarkAction): string {
+  switch (action) {
+    case 'mark':
+      return `Mark ${repo} up to date`
+    case 'remark':
+      return `Mark ${repo} up to date again`
+    case 'unmark':
+      return `Unmark ${repo}`
+  }
+}
+
+// markWords are the words of a drawer's button for each action.
+export const markWords: Readonly<Record<MarkAction, string>> = {
+  mark: 'Mark up to date',
+  remark: 'Mark up to date again',
+  unmark: 'Unmark up to date',
 }
 
 // markTitle is the tooltip of a clone's mark, by what a click does.
-export function markTitle(clone: Pick<ManifestsClone, 'checkedAt'>): string {
-  return clone.checkedAt === ''
-    ? 'Mark up to date: you checked its dependencies, so it counts as fresh from now and ages again from today'
-    : 'Unmark: its age counts from its go.mod and package.json files again'
+export function markTitle(action: MarkAction): string {
+  switch (action) {
+    case 'mark':
+      return 'Mark up to date: you checked its dependencies, so it counts as fresh from now and ages again from today'
+    case 'remark':
+      return (
+        'Mark up to date again: your last mark has aged, so this counts it as fresh from now and ages it again ' +
+        'from today. Unmark it from its drawer.'
+      )
+    case 'unmark':
+      return 'Unmark: its age counts from its go.mod and package.json files again'
+  }
 }
 
 // checkedAgo words when the user marked a clone up to date, as of now, as its row's note

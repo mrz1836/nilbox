@@ -197,6 +197,27 @@ describe('DepsRow', () => {
       expect(onMark).toHaveBeenLastCalledWith(false)
     })
 
+    it('marks a clone again in one click once its mark has aged out of Fresh, quiet rather than green', async () => {
+      const onMark = vi.fn<(checked: boolean) => void>()
+      const { row } = renderRow(manifestsClone({ checkedAt: daysAgo(40), ageFrom: daysAgo(40) }), { onMark })
+
+      expect(edge(row())).toHaveAttribute('data-tone', 'warning')
+      expect(within(row()).getByText('checked 1mo ago')).toBeInTheDocument()
+
+      const remark = screen.getByRole('button', { name: 'Mark acme-org/api-server up to date again' })
+
+      expect(remark).not.toHaveAttribute('data-checked')
+      expect(remark).toHaveAttribute(
+        'title',
+        'Mark up to date again: your last mark has aged, so this counts it as fresh from now and ages it again ' +
+          'from today. Unmark it from its drawer.',
+      )
+      expect(screen.queryByRole('button', { name: 'Unmark acme-org/api-server' })).not.toBeInTheDocument()
+
+      await userEvent.click(remark)
+      expect(onMark).toHaveBeenCalledExactlyOnceWith(true)
+    })
+
     it('holds the mark while one is under way, and offers none without a way to mark', () => {
       const { rerender } = renderRow(manifestsClone(), { onMark: vi.fn(), marking: true })
 
@@ -706,10 +727,24 @@ describe('DepsDrawer', () => {
     expect(onMark).toHaveBeenCalledExactlyOnceWith(true)
     expect(onToggle).not.toHaveBeenCalled()
 
-    rerender({ open: true, onMark, marking: true, clone: manifestsClone({ checkedAt: daysAgo(0) }) })
-    expect(drawer().getByRole('button', { name: 'Unmark up to date' })).toBeDisabled()
+    const marked = manifestsClone({ checkedAt: daysAgo(0), ageFrom: daysAgo(0) })
 
-    rerender({ open: true, onMark, clone: manifestsClone({ checkedAt: daysAgo(0) }) })
+    rerender({ open: true, onMark, marking: true, clone: marked })
+    expect(drawer().getByRole('button', { name: 'Unmark up to date' })).toBeDisabled()
+    expect(drawer().queryByRole('button', { name: 'Mark up to date again' })).not.toBeInTheDocument()
+
+    rerender({ open: true, onMark, clone: marked })
+    await userEvent.click(drawer().getByRole('button', { name: 'Unmark up to date' }))
+    expect(onMark).toHaveBeenLastCalledWith(false)
+  })
+
+  it('offers both marking again and unmarking from its foot once the mark has aged out of Fresh', async () => {
+    const onMark = vi.fn<(checked: boolean) => void>()
+    renderRow(manifestsClone({ checkedAt: daysAgo(100), ageFrom: daysAgo(100) }), { open: true, onMark })
+
+    await userEvent.click(drawer().getByRole('button', { name: 'Mark up to date again' }))
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(true)
+
     await userEvent.click(drawer().getByRole('button', { name: 'Unmark up to date' }))
     expect(onMark).toHaveBeenLastCalledWith(false)
   })

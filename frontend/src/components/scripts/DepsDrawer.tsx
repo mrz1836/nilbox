@@ -1,7 +1,17 @@
-import { canMark, depsText, markTitle, moduleTitle, uncountedTitle, versionText } from '../../lib/manifests'
+import {
+  depsText,
+  markAction,
+  markTitle,
+  markWords,
+  moduleTitle,
+  uncountedTitle,
+  versionText,
+  type MarkAction,
+} from '../../lib/manifests'
 import { isLive, showable, showWords, tabWords } from '../../lib/sessions'
 import { formatAgo, formatFull } from '../../lib/time'
 import { useMutation } from '../../lib/useMutation'
+import { useNowAs } from '../../lib/useNow'
 import {
   focusSession,
   openManifestsTerminal,
@@ -149,7 +159,8 @@ export interface DepsDrawerProps {
 // Finder couldn't open, or the upgrade's tab couldn't be shown, until the next try; and its
 // actions in words: Show terminal, while the upgrade its row follows runs in a tab that can
 // be shown, which brings that tab forward, Open in terminal, in the clone itself, Mark up
-// to date (or Unmark up to date, while it is marked), and Upgrade dependencies…, which
+// to date (or Unmark up to date while it is marked, beside Mark up to date again once that
+// mark has aged out of Fresh: markAction), and Upgrade dependencies…, which
 // opens the clone's upgrade sheet. Each module reveals its own manifest in Finder, so the
 // file Finder shows is the one its line names. None runs anything in the clone.
 export function DepsDrawer({ id, clone, session, onUpgrade, onMark, marking = false }: DepsDrawerProps) {
@@ -158,6 +169,10 @@ export function DepsDrawer({ id, clone, session, onUpgrade, onMark, marking = fa
   const opener = useMutation((o: Opening) => openIn(clone.dir, o))
   // live is the upgrade whose tab Show terminal brings forward, or null while none can be.
   const live = showable(session) ? session : null
+  // marks are the drawer's marks up to date: the row's (markAction), and beside a mark
+  // again the unmark the row's check gives way to.
+  const action = useNowAs((now) => markAction(now, clone))
+  const marks: readonly MarkAction[] = action === null ? [] : action === 'remark' ? ['remark', 'unmark'] : [action]
 
   return (
     <li id={id} aria-label={`About ${clone.repo}`} className={drawerClass}>
@@ -216,20 +231,22 @@ export function DepsDrawer({ id, clone, session, onUpgrade, onMark, marking = fa
           <TerminalIcon className="size-3.5" />
           Open in terminal
         </button>
-        {onMark !== undefined && canMark(clone) && (
-          <button
-            type="button"
-            title={markTitle(clone)}
-            disabled={marking}
-            onClick={() => {
-              onMark(clone.checkedAt === '')
-            }}
-            className={quietButtonClass}
-          >
-            <CircleCheckIcon className="size-3.5" />
-            {clone.checkedAt === '' ? 'Mark up to date' : 'Unmark up to date'}
-          </button>
-        )}
+        {onMark !== undefined &&
+          marks.map((a) => (
+            <button
+              key={a}
+              type="button"
+              title={markTitle(a)}
+              disabled={marking}
+              onClick={() => {
+                onMark(a !== 'unmark')
+              }}
+              className={quietButtonClass}
+            >
+              <CircleCheckIcon className="size-3.5" />
+              {markWords[a]}
+            </button>
+          ))}
         <span className="flex-1" />
         <button type="button" onClick={onUpgrade} className={upgradeButtonClass}>
           Upgrade dependencies…

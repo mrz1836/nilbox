@@ -3,11 +3,11 @@ import { Fragment, useId, type KeyboardEvent, type MouseEvent, type ReactNode } 
 import { agentName } from '../../lib/launch'
 import {
   ageTitle,
-  canMark,
   checkedAgo,
   checkedTitle,
   cloneNotes,
   legendOf,
+  markAction,
   markLabel,
   markTitle,
   modulesText,
@@ -78,8 +78,8 @@ const rowButtonClass =
   'inline-flex items-center rounded-md border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap text-muted transition-colors hover:bg-raised group-hover/row:border-border group-hover/row:bg-surface group-hover/row:text-text group-focus-within/row:border-border group-focus-within/row:bg-surface group-focus-within/row:text-text focus-visible:outline-2 focus-visible:outline-accent'
 
 // markButtonClass is a row's mark: a quiet icon, as a Worktrees row's tools are, which
-// turns green while the clone is marked up to date, so the marked rows show it down a
-// column.
+// turns green while a click unmarks it, so the rows whose mark still holds show it down a
+// column; one whose mark has aged out of Fresh stays quiet, and a click marks it again.
 const markButtonClass = `${toolButtonClass} data-checked:text-success`
 
 // toneEdges color a row's edge, and the dots of its group's legend, by the tone its age
@@ -352,9 +352,9 @@ const noAgents: readonly AgentInfo[] = []
 // each kind it holds, the tools it is set up for, its stalest manifest (or why it couldn't
 // be read), what to know about it (an upgrade an agent works on there, whose tag brings its
 // terminal tab forward while it can, when the user marked it up to date, then how it was
-// read), that manifest's age, its mark up to date (a quiet icon, green while it is marked),
-// Upgrade…, quiet until the row is hovered, and the chevron that unfolds its drawer, which
-// gets the upgrade too. A click on the row's empty space unfolds it too, a pointer's
+// read), that manifest's age, its mark up to date (a quiet icon, green while the mark
+// holds, and marking again one that aged: markAction), Upgrade…, quiet until the row is
+// hovered, and the chevron that unfolds its drawer, which gets the upgrade too. A click on the row's empty space unfolds it too, a pointer's
 // shortcut for the chevron, which the keyboard reaches: → unfolds, ← folds, and ↑ and ↓
 // move to the rows around it, across groups; a drag that selects the row's words leaves it
 // as it was, so they can still be copied. The edge, the mark's note, and the upgrade read
@@ -372,6 +372,9 @@ export function DepsRow({
 }: DepsRowProps) {
   const drawerId = useId()
   const tone = useNowAs((now) => staleTone(now, clone))
+  // action is what a click on the mark does: it marks a clone whose mark has aged out of
+  // Fresh again rather than unmarking it (markAction).
+  const action = useNowAs((now) => markAction(now, clone))
   // shown is the upgrade the row follows: the newest still running, else the newest that
   // ended in the last day, as a card's session tag picks it.
   const shownId = useNowAs((now) => cardSession(sessions, now)?.id ?? null)
@@ -438,15 +441,15 @@ export function DepsRow({
           data-row-controls
           className="col-start-8 row-start-1 flex items-center gap-1 justify-self-end @max-xl:col-start-4"
         >
-          {onMark !== undefined && canMark(clone) && (
+          {onMark !== undefined && action !== null && (
             <button
               type="button"
-              data-checked={clone.checkedAt !== '' || undefined}
-              aria-label={markLabel(clone)}
-              title={markTitle(clone)}
+              data-checked={action === 'unmark' || undefined}
+              aria-label={markLabel(clone.repo, action)}
+              title={markTitle(action)}
               disabled={marking}
               onClick={() => {
-                onMark(clone.checkedAt === '')
+                onMark(action !== 'unmark')
               }}
               className={markButtonClass}
             >

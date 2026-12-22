@@ -80,8 +80,11 @@ again for the clock only once a clone changes group (`groupsAt` through `useNowA
 a subgrid of them, following the list's width, `@container`, as a Release row does): the edge
 (`staleTone`), the repository, its modules and tools, its stalest manifest or its error, its notes,
 the age (its stalest counted manifest's, a mark notwithstanding), then in one cell the mark up to
-date (a quiet `CircleCheckIcon`, `data-checked` and green while the repository is marked, offered by
-`canMark` to a clone read with a module that counts, and to any clone marked, to unmark it) and
+date (a quiet `CircleCheckIcon`, offered by `canMark` to a clone read with a module that counts,
+and to any clone marked; what a click does is `markAction`, as of the clock: `mark` one never marked,
+`unmark`, `data-checked` and green, one whose mark still holds it in Fresh or that couldn't be read,
+and `remark`, quiet, one whose mark has aged into Aging or Stale, so one click counts it fresh from
+now again rather than dropping it to its manifests' age) and
 Upgrade…, quiet until the row is hovered or holds the focus, and the chevron, which, like a click on
 the row's empty space, unfolds `DepsDrawer.tsx`. The notes are the upgrade an agent works on there
 (`upgradeSessions`, the sessions of number 0 and kind '' in `useSessions`' `byItem`, the one shown
@@ -96,8 +99,9 @@ what overflows it. Otherwise, or with no `onShowTerminal`, the tag is words alon
 
 The drawer lists the modules a line each, those that count first, a module that doesn't marked *not
 counted* after its path (`uncountedTitle` says why), each with its own Reveal in Finder, so Finder
-shows the file its line names, then the workspace files, with Show terminal, Open in terminal, Mark
-up to date (or Unmark up to date), and Upgrade dependencies… at its foot; it reads nothing more.
+shows the file its line names, then the workspace files, with Show terminal, Open in terminal, the
+row's `markAction` in words (`markWords`, Unmark up to date beside Mark up to date again), and
+Upgrade dependencies… at its foot; it reads nothing more.
 The row hands it the upgrade its tag follows, and Show terminal shows only while that session is
 `showable`. The drawer's one `useMutation` opens what an `Opening` names, one at a time: the clone
 in the terminal (`OpenTerminal`, which opens the clone itself, never the upgrade's worktree), a
