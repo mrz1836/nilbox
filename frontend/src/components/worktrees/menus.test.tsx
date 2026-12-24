@@ -33,6 +33,7 @@ function options(wt: Worktree, overrides: Partial<RowMenuOptions> = {}): RowMenu
     onShowTerminal: vi.fn(),
     onCleanUp: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onUnlock: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
+    onStop: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onRemove: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onForceRemove: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onPrune: vi.fn<(repo: WorktreeRepo) => void>(),
@@ -144,7 +145,7 @@ describe('rowMenuItems', () => {
     const wt = worktree({
       dirty: true,
       dirtyCount: 3,
-      inUse: [{ pid: 60311, command: 'codex', agent: 'codex', by: '', args: '', detached: false }],
+      inUse: [{ pid: 60311, command: 'codex', agent: 'codex', by: '', args: '', detached: false, canStop: false }],
       stage: 'in-use',
       canRemove: false,
     })
@@ -153,6 +154,20 @@ describe('rowMenuItems', () => {
       'Remove… (off: Codex runs in it)',
       'Force remove… (off: Codex runs in it)',
     ])
+  })
+
+  it('offers Stop it for what was left running there', () => {
+    const wt = worktree({
+      inUse: [{ pid: 75083, command: 'bash', agent: '', by: '', args: '', detached: true, canStop: true }],
+      stage: 'in-use',
+      canRemove: false,
+    })
+    const o = options(wt)
+    const stop = pick(rowMenuItems(o), 'Stop it')
+
+    expect(stop.note).toBe('Ends bash (pid 75083), left running with no terminal')
+    stop.onSelect?.()
+    expect(o.onStop).toHaveBeenCalledExactlyOnceWith(er, wt)
   })
 
   it('offers Unlock for a lock an ended session left', () => {

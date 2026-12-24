@@ -377,6 +377,10 @@ type Config struct {
 	// it, the view names a process by its program alone and never calls one detached.
 	Describe func(pid int) (procs.Detail, bool)
 
+	// Stop ends processes and waits until they are gone, for StopDetached (procs.Stop).
+	// Without it, StopDetached says they can't be stopped here.
+	Stop func(ctx context.Context, pids []int) error
+
 	// History records each cleanup, for the view's list of recent ones.
 	History History
 
@@ -450,6 +454,7 @@ type Service struct {
 	copyLog  CopyRecords
 	lister   procs.Lister
 	describe func(pid int) (procs.Detail, bool)
+	stop     func(ctx context.Context, pids []int) error
 	history  History
 	agents   AgentProcesses
 	runs     RunFolders
@@ -516,6 +521,7 @@ func NewService(cfg Config) *Service {
 		copyLog:  cfg.Copies,
 		lister:   cfg.Procs,
 		describe: cfg.Describe,
+		stop:     cfg.Stop,
 		history:  cfg.History,
 		agents:   cfg.Agents,
 		runs:     cfg.Runs,

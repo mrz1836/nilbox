@@ -49,8 +49,24 @@ function row(overrides: Partial<Worktree> = {}): Worktree {
   return worktree({ legacy: false, displayPath: managed('pr-7'), stage: 'active', item: open(), ...overrides })
 }
 
-const claudeHere = { pid: 47890, command: '2.1.328', agent: 'claude', by: '', args: '', detached: false } as const
-const codexHere = { pid: 60311, command: 'codex', agent: 'codex', by: '', args: '', detached: false } as const
+const claudeHere = {
+  pid: 47890,
+  command: '2.1.328',
+  agent: 'claude',
+  by: '',
+  args: '',
+  detached: false,
+  canStop: false,
+} as const
+const codexHere = {
+  pid: 60311,
+  command: 'codex',
+  agent: 'codex',
+  by: '',
+  args: '',
+  detached: false,
+  canStop: false,
+} as const
 const routineHere = {
   pid: 61022,
   command: '2.1.328',
@@ -58,6 +74,7 @@ const routineHere = {
   by: '⚡ Fix checks',
   args: '',
   detached: false,
+  canStop: false,
 } as const
 
 const runningClaude = row({
@@ -740,7 +757,17 @@ describe('safety', () => {
     [
       'a program left running with no terminal, all its work on GitHub',
       row({
-        inUse: [{ pid: 75083, command: 'bash', agent: '', by: '', args: '/bin/sh -c sleep 30', detached: true }],
+        inUse: [
+          {
+            pid: 75083,
+            command: 'bash',
+            agent: '',
+            by: '',
+            args: '/bin/sh -c sleep 30',
+            detached: true,
+            canStop: false,
+          },
+        ],
         stage: 'in-use',
         dirtyCount: 0,
         dirty: false,
@@ -750,6 +777,20 @@ describe('safety', () => {
         icon: 'info',
         text: 'Can’t be removed while bash runs in it (pid 75083, detached).',
         also: 'No terminal runs it, and what started it has exited, as when a test or a script leaves a child behind. Once it ends, nothing in it would be lost: every commit is on GitHub.',
+        command: '',
+      },
+    ],
+    [
+      'a program left running that Stop it ends',
+      row({
+        inUse: [{ pid: 75083, command: 'bash', agent: '', by: '', args: '', detached: true, canStop: true }],
+        stage: 'in-use',
+      }),
+      {
+        tone: 'info',
+        icon: 'info',
+        text: 'Can’t be removed while bash runs in it (pid 75083, detached).',
+        also: 'No terminal runs it, and what started it has exited, as when a test or a script leaves a child behind. Stop it ends it. Once it ends, nothing in it would be lost: every commit is on GitHub.',
         command: '',
       },
     ],

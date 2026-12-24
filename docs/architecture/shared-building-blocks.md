@@ -45,7 +45,8 @@ Services share their building blocks rather than keep copies:
   tells a process the process manager adopted (`Adopted`), reads a process's start time (`StartedAt`),
   which tells a process from a stranger that reused its PID, and probes a PID as running, gone, or
   unknown (`Probe`, which never signals one `ValidPID` refuses and calls it unknown, so an agent's
-  worktree lock naming one is kept);
+  worktree lock naming one is kept), and ends processes by PID and waits until they are gone
+  (`Stop`: SIGTERM, then SIGKILL, never to a PID another process has by then);
 - `internal/execpath` finds and runs external programs (`Finder`, `Runner`; `Search.Path` searches
   the login shell's PATH), holds a program's standard output to `Exec.Limit` bytes when that is set
   (one that prints more is stopped, and `Run` fails with `ErrOutputLimit`, returning none of it, so

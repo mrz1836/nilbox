@@ -191,6 +191,17 @@ export function Reveal(repoPath: string, path: string): $CancellablePromise<void
 }
 
 /**
+ * StopDetached ends the processes picked, each left behind in the worktree (its Session's
+ * CanStop), with what they started there, so the worktree can be removed. The processes
+ * are read again first: one that has ended counts as stopped, and when one is no longer a
+ * process left behind, or that can't be told, none is stopped. It changes nothing in the
+ * worktree, so it holds no lock.
+ */
+export function StopDetached(repoPath: string, path: string, picks: $models.StopPick[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1510125046, repoPath, path, picks);
+}
+
+/**
  * Sweep checks the worktrees made for pull requests and issues and, when automatic
  * cleanup is on, cleans up each finished one whose pull request merged or closed, or whose
  * issue closed, and, when Clean up after reviewing is on, each whose pull request the user

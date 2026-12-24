@@ -241,8 +241,11 @@ func (s *Service) assessClones(ctx context.Context, g git, roots localrepos.Root
 	s.recordCopies(ctx, snap.Repos)
 	s.judgeCopied(ctx, g, snap.Repos, refs)
 	s.adopt(ctx, snap.Repos, recorded)
-	markSessions(snap.Repos, running, s.agentProcesses(ctx), s.runSessions(ctx))
-	describeSessions(snap.Repos, running, s.describe)
+
+	agents, runs := s.agentProcesses(ctx), s.runSessions(ctx)
+	markSessions(snap.Repos, running, agents, runs)
+	describeSessions(snap.Repos, running, agents, runs, s.describe)
+
 	snap.SessionsUnknown = !known
 	s.tally(&snap)
 	s.markBranches(ctx, g, snap.Repos, refs, prefs.Branches)

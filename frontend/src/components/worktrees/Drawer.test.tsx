@@ -60,7 +60,15 @@ function read(overrides: Partial<WorktreeDetails> = {}): DetailsRead {
   return { state: 'read', details: worktreeDetails(overrides) }
 }
 
-const claudeHere = { pid: 47890, command: '2.1.328', agent: 'claude', by: '', args: '', detached: false } as const
+const claudeHere = {
+  pid: 47890,
+  command: '2.1.328',
+  agent: 'claude',
+  by: '',
+  args: '',
+  detached: false,
+  canStop: false,
+} as const
 
 const running = row({
   branch: 'feat/inspect-point',
@@ -93,6 +101,7 @@ function renderDrawer(wt: Worktree, options: Partial<DrawerProps> = {}) {
     onShowTerminal: vi.fn<() => void>(),
     onCleanUp: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onUnlock: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
+    onStop: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onRemove: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onForceRemove: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onPrune: vi.fn<(repo: WorktreeRepo) => void>(),
@@ -950,7 +959,7 @@ describe('Drawer about', () => {
     [
       'a program with no version',
       row({
-        inUse: [{ pid: 60311, command: 'codex', agent: 'codex', by: '', args: '', detached: false }],
+        inUse: [{ pid: 60311, command: 'codex', agent: 'codex', by: '', args: '', detached: false, canStop: false }],
         stage: 'in-use',
       }),
       undefined,
@@ -959,7 +968,17 @@ describe('Drawer about', () => {
     [
       'a routine’s agent',
       row({
-        inUse: [{ pid: 61022, command: '2.1.328', agent: 'claude', by: '⚡ Fix checks', args: '', detached: false }],
+        inUse: [
+          {
+            pid: 61022,
+            command: '2.1.328',
+            agent: 'claude',
+            by: '⚡ Fix checks',
+            args: '',
+            detached: false,
+            canStop: false,
+          },
+        ],
         stage: 'in-use',
       }),
       working,
@@ -967,7 +986,10 @@ describe('Drawer about', () => {
     ],
     [
       'a process with none',
-      row({ inUse: [{ pid: 0, command: 'node', agent: '', by: '', args: '', detached: false }], stage: 'in-use' }),
+      row({
+        inUse: [{ pid: 0, command: 'node', agent: '', by: '', args: '', detached: false, canStop: false }],
+        stage: 'in-use',
+      }),
       undefined,
       'node',
     ],
@@ -982,6 +1004,7 @@ describe('Drawer about', () => {
             by: '',
             args: '/bin/sh -c while true; do sleep 1; done',
             detached: true,
+            canStop: false,
           },
         ],
         stage: 'in-use',
@@ -1302,6 +1325,29 @@ describe('Drawer footer', () => {
       'title',
       'A Claude session that has ended still locks it: Unlock releases it',
     )
+  })
+
+  it('stops what was left running in it from its footer, and only what the backend can stop', async () => {
+    const left = { pid: 75083, command: 'bash', agent: '', by: '', args: '', detached: true, canStop: true } as const
+    const wt = row({ inUse: [left, { ...left, pid: 75090, command: 'node' }], stage: 'in-use', canRemove: false })
+    const { drawer, onStop } = renderDrawer(wt)
+    const stop = drawer.getByRole('button', { name: 'Stop it' })
+
+    expect(stop).toHaveAttribute(
+      'title',
+      'Ends bash (pid 75083) and node (pid 75090), with anything it started here, so the worktree can be removed',
+    )
+    await userEvent.click(stop)
+    expect(onStop).toHaveBeenCalledExactlyOnceWith(er, wt)
+  })
+
+  it.each([
+    ['one it can’t stop', row({ inUse: [{ ...claudeHere, agent: '', detached: true }], stage: 'in-use' }), false],
+    ['one being stopped', row({ inUse: [{ ...claudeHere, agent: '', detached: true, canStop: true }] }), true],
+  ])('offers no Stop it for %s', (_label, wt, working) => {
+    const { drawer } = renderDrawer(wt, { working })
+
+    expect(drawer.queryByRole('button', { name: 'Stop it' })).not.toBeInTheDocument()
   })
 
   it('holds the verb back while a change takes the worktree', () => {

@@ -243,7 +243,8 @@ before changing it.
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [`internal/localrepos`](architecture/localrepos.md)  | Finds the user's clones in the clone root and the other repository locations                  |
 | [`internal/pushwatch`](architecture/pushwatch.md)    | Notices a push made on this Mac to an inbox pull request, and has it read again               |
-| [`internal/worktrees`](architecture/worktrees.md)    | Makes the app's worktrees, records them, and removes them and their branches safely           |
+| [`internal/worktrees`](architecture/worktrees/README.md)    | Makes the app's worktrees, records them, and removes them and their branches safely           |
+| [In use, and agent locks](architecture/worktrees/in-use.md) | The running processes that hold a worktree, stopping one left behind, and Claude Code's locks |
 | [`internal/gitread`](architecture/gitread.md)        | The allowlisted read-only git, and the guarded setups for the git commands that change a clone |
 | [`internal/clonelock`](architecture/clonelock.md)    | The one lock per clone that every job changing it holds, and the sentence that refuses another |
 
@@ -330,7 +331,7 @@ before changing it.
 | `internal/autopilot/sim`                             | [Local actions](architecture/autopilot/local-actions.md) and [The GitHub step](architecture/autopilot/github-step.md) |
 | `internal/autopilotprefs`                            | [The routines, kept](architecture/autopilot/routines-kept.md)                                 |
 | `internal/brandgen`                                  | [`internal/brand`](architecture/brand.md)                                                     |
-| `internal/branchrules`, `internal/worklog` | [`internal/worktrees`](architecture/worktrees.md)                                 |
+| `internal/branchrules`, `internal/worklog` | [`internal/worktrees`](architecture/worktrees/README.md)                                 |
 | `internal/integrationprefs`, `internal/toolinstall`  | [`internal/integrations`](architecture/integrations.md)                                       |
 | `internal/launcher/terminal`, `internal/workspacetrust` | [`internal/launcher`](architecture/launcher.md)                                            |
 | `internal/sessions/observe/...`                      | [`internal/sessions`](architecture/sessions.md)                                               |

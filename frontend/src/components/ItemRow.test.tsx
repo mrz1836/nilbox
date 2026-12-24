@@ -619,7 +619,11 @@ describe('ItemRow chips', () => {
 
     expect(shown(worktree({ dirty: true, dirtyCount: 2 }))).toBe('2 changes')
     expect(
-      shown(worktree({ inUse: [{ pid: 4242, command: 'claude', agent: '', by: '', args: '', detached: false }] })),
+      shown(
+        worktree({
+          inUse: [{ pid: 4242, command: 'claude', agent: '', by: '', args: '', detached: false, canStop: false }],
+        }),
+      ),
     ).toBe('in use')
     expect(shown(worktree({ agent: 'codex', lastLaunchedAt: '2026-06-15T09:00:00Z' }))).toBeNull()
   })
@@ -1799,7 +1803,10 @@ describe('WorktreeTag', () => {
       'worktree · 2 changes · Codex 3h ago',
     )
     expect(
-      tag({ inUse: [{ pid: 1, command: 'claude', agent: '', by: '', args: '', detached: false }], agent: 'claude' }),
+      tag({
+        inUse: [{ pid: 1, command: 'claude', agent: '', by: '', args: '', detached: false, canStop: false }],
+        agent: 'claude',
+      }),
     ).toBe('worktree · in use')
     expect(tag({})).toBe('worktree')
   })

@@ -656,6 +656,13 @@ export interface Session {
      * the user can see holds it, but it still keeps the worktree from being removed.
      */
     "detached": boolean;
+
+    /**
+     * CanStop reports a detached process StopDetached ends: one left behind, which is no
+     * followed agent, no app with a window, and has nothing under it with a terminal, as a
+     * terminal multiplexer's server does.
+     */
+    "canStop": boolean;
 }
 
 /**
@@ -759,6 +766,18 @@ export const Stage = {
      */
     StageNeedsReview: "needs-review",
 } as const;
+
+/**
+ * StopPick is a process the user asked to stop, as the listing showed it.
+ */
+export interface StopPick {
+    /**
+     * PID is its ID, and Command its program's name: a PID another program has since is
+     * not the process the user saw.
+     */
+    "pid": number;
+    "command": string;
+}
 
 /**
  * SweepReport is what the latest automatic sweep found and did.

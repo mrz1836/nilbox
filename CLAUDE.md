@@ -312,8 +312,8 @@ that before changing the package, and put new design detail there, never here
   the repository locations.
 - [`internal/pushwatch`](docs/architecture/pushwatch.md): notices a push made on this
   Mac to an inbox pull request, by its branch's ref, and has it read again.
-- [`internal/worktrees`](docs/architecture/worktrees.md): makes the app's worktrees (one
-  per item per clone), records them in `worklog`, and removes them and their branches safely.
+- [`internal/worktrees`](docs/architecture/worktrees/README.md): makes (one per
+  item per clone), records (`worklog`), and safely removes worktrees and their branches.
 - [`internal/gitread`](docs/architecture/gitread.md): the allowlisted read-only git, and
   the guarded setups for the git commands that change a clone.
 

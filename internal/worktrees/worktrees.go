@@ -27,6 +27,8 @@
 //     removed (see the procs package);
 //   - Unlock releases only a lock Claude Code wrote for a session that has certainly
 //     ended, never a lock set by hand or one whose session may still run;
+//   - StopDetached ends only a process left behind in a worktree, which no terminal runs and
+//     whose starter has exited (see stop.go);
 //   - the main worktree is never removed.
 //
 // A worktree made for a pull request or issue is linked to that item, and one on a pushed
@@ -217,6 +219,11 @@ type Session struct {
 	// child outlives the run that started it, or it runs as a background service. Nothing
 	// the user can see holds it, but it still keeps the worktree from being removed.
 	Detached bool `json:"detached"`
+
+	// CanStop reports a detached process StopDetached ends: one left behind, which is no
+	// followed agent, no app with a window, and has nothing under it with a terminal, as a
+	// terminal multiplexer's server does.
+	CanStop bool `json:"canStop"`
 }
 
 // name is what the session is called: its agent's name when the app follows it, else its

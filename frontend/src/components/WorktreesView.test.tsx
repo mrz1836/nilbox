@@ -449,7 +449,7 @@ describe('WorktreesView chips', () => {
       linked('review', { item: linkedItem({ number: 9 }), stage: 'needs-review', unpushed: 2, onGitHub: false }),
       finishedWorktree(),
       linked('busy', {
-        inUse: [{ pid: 4242, command: 'zsh', agent: '', by: '', args: '', detached: false }],
+        inUse: [{ pid: 4242, command: 'zsh', agent: '', by: '', args: '', detached: false, canStop: false }],
         stage: 'in-use',
       }),
     ])
@@ -577,7 +577,7 @@ describe('WorktreesView clones', () => {
       linked('open-new', { stage: 'active', lastCommitUnix: unix(2) }),
       linked('review', { item: linkedItem({ number: 9 }), stage: 'needs-review', unpushed: 1, onGitHub: false }),
       linked('busy', {
-        inUse: [{ pid: 4242, command: 'zsh', agent: '', by: '', args: '', detached: false }],
+        inUse: [{ pid: 4242, command: 'zsh', agent: '', by: '', args: '', detached: false, canStop: false }],
         stage: 'in-use',
       }),
     ])
@@ -710,7 +710,7 @@ describe('WorktreesView drawers', () => {
         path: managedPath,
         displayPath: managedDisplay,
         legacy: false,
-        inUse: [{ pid: 4242, command: '2.1.319', agent: 'claude', by: '', args: '', detached: false }],
+        inUse: [{ pid: 4242, command: '2.1.319', agent: 'claude', by: '', args: '', detached: false, canStop: false }],
         stage: 'in-use',
         canRemove: false,
       }),
@@ -865,6 +865,26 @@ describe('WorktreesView changes', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'the agent session that locked the worktree may still be running',
+    )
+  })
+
+  it('stops what was left running in a worktree, then lists again', async () => {
+    const left = worktree({
+      inUse: [{ pid: 75083, command: 'bash', agent: '', by: '', args: '', detached: true, canStop: true }],
+      stage: 'in-use',
+      canRemove: false,
+    })
+    listing([left], { cleanCount: 0 })
+    draw()
+    await clone('example-repo')
+
+    platform.listWorktrees.mockResolvedValue(worktreesSnapshot())
+    await userEvent.click(row(pr7).getByRole('button', { name: /^More/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Stop it/ }))
+
+    expect(platform.stopDetached).toHaveBeenCalledWith(repoPath, linkedPath, [{ pid: 75083, command: 'bash' }])
+    expect(await screen.findByRole('status', { name: 'Stopped what was left in example-repo/pr-7' })).toHaveTextContent(
+      'bash (pid 75083) ended.',
     )
   })
 

@@ -241,6 +241,7 @@ export function WorktreesView({
                     launchFor={launchFor}
                     onCleanUp={actions.askCleanUp}
                     onUnlock={actions.unlock}
+                    onStop={actions.stop}
                     onRemove={actions.askRemove}
                     onForceRemove={actions.askForceRemove}
                     onPrune={actions.prune}

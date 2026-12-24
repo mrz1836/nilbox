@@ -31,6 +31,7 @@ export type {
     Repo,
     Session,
     Snapshot,
+    StopPick,
     SweepReport,
     UnpushedCommit,
     Worktree

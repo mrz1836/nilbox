@@ -11,6 +11,7 @@ import {
   recentCleanups,
   removeAllCleanWorktrees,
   removeWorktree,
+  stopDetached,
   unlockWorktree,
   type BranchPick,
   type BranchResult,
@@ -27,6 +28,7 @@ import { sentence } from './update'
 import { useMutation } from './useMutation'
 import { useOn } from './useOn'
 import { useQuery } from './useQuery'
+import { leftoverNames, leftovers } from './worktreeParts'
 import { branchSummary, bulkSummary, failedSummary, shortName, singleSummary, type Summary } from './worktreeSummary'
 
 export interface WorktreesOptions {
@@ -79,7 +81,7 @@ export interface Bulk {
 }
 
 // WorkKind is a change the view makes: to one worktree, to one repository, or in bulk.
-export type WorkKind = 'remove' | 'force' | 'cleanUp' | 'unlock' | 'prune' | 'all' | 'finished' | 'merged'
+export type WorkKind = 'remove' | 'force' | 'cleanUp' | 'unlock' | 'stop' | 'prune' | 'all' | 'finished' | 'merged'
 
 // Working is a change under way, as the view shows it until the listing after it lands:
 // what it is, what it says it is doing, the worktrees or the repository it works on, and
@@ -174,13 +176,14 @@ export interface WorktreesState {
   refresh: () => void
   // branchResults is the outcome of the latest deletion of merged branches, or null.
   branchResults: BranchResult[] | null
-  // unlock and prune make one change at once; askRemove, askForceRemove, askCleanUp,
+  // unlock, stop, and prune make one change at once; askRemove, askForceRemove, askCleanUp,
   // askRemoveAllClean, askCleanUpFinished, and askCleanUpMerged wait for confirm, with
   // what the user ticked, or cancel.
   askRemove: (repo: WorktreeRepo, worktree: Worktree) => void
   askForceRemove: (repo: WorktreeRepo, worktree: Worktree) => void
   askCleanUp: (repo: WorktreeRepo, worktree: Worktree) => void
   unlock: (repo: WorktreeRepo, worktree: Worktree) => void
+  stop: (repo: WorktreeRepo, worktree: Worktree) => void
   prune: (repo: WorktreeRepo) => void
   askRemoveAllClean: () => void
   askCleanUpFinished: () => void
@@ -251,6 +254,7 @@ const workWords: Readonly<Record<WorkKind, { doing: string; done: string }>> = {
   force: { doing: 'Force removing', done: 'Force removed' },
   cleanUp: { doing: 'Cleaning up', done: 'Cleaned up' },
   unlock: { doing: 'Unlocking', done: 'Unlocked' },
+  stop: { doing: 'Stopping what was left in', done: 'Stopped' },
   prune: { doing: 'Pruning', done: 'Pruned' },
   all: { doing: 'Removing', done: 'Removed' },
   finished: { doing: 'Cleaning up', done: 'Cleaned up' },
@@ -261,7 +265,14 @@ const workWords: Readonly<Record<WorkKind, { doing: string; done: string }>> = {
 function work(kind: WorkKind, what: string, paths: readonly string[], repo = ''): Work {
   const words = workWords[kind]
 
-  return { kind, text: `${words.doing} ${what}…`, doing: `${words.doing}…`, done: words.done, paths, repo }
+  return {
+    kind,
+    text: `${words.doing} ${what}…`,
+    doing: kind === 'stop' ? 'Stopping…' : `${words.doing}…`,
+    done: words.done,
+    paths,
+    repo,
+  }
 }
 
 // rowWork is what the worktree at path shows of working, or null when it doesn't take it.
@@ -596,6 +607,27 @@ export function useWorktrees({
           tone: 'success',
         }
       })
+    },
+    stop: (repo, wt) => {
+      const name = shortName(wt.displayPath)
+      const named = leftoverNames(wt)
+      const picks = leftovers(wt).map(({ pid, command }) => ({ pid, command }))
+
+      void run(
+        'worktree',
+        wt.path,
+        `Couldn’t stop what was left in ${name}`,
+        work('stop', name, [wt.path]),
+        async () => {
+          await stopDetached(repo.path, wt.path, picks)
+
+          return {
+            title: `Stopped what was left in ${name}`,
+            detail: `${named} ended.`,
+            tone: 'success',
+          }
+        },
+      )
     },
     prune: (repo) => {
       const pruning = work('prune', repo.displayPath, [], repo.path)

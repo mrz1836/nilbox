@@ -240,14 +240,14 @@ func TestListDescribesWhatWorksInAWorktree(t *testing.T) {
 	snap, err := svc.List(t.Context())
 	require.NoError(t, err)
 
-	assert.Equal(t, []Session{{PID: 75083, Command: "bash", Args: loop, Detached: true}}, mustRow(t, snap, left).InUse,
+	assert.Equal(t, []Session{{PID: 75083, Command: "bash", Args: loop, Detached: true, CanStop: true}}, mustRow(t, snap, left).InUse,
 		"no terminal, and what started it has exited")
 	assert.Equal(t, []Session{{PID: 4100, Command: "fish", Args: "-fish"}}, mustRow(t, snap, shell).InUse)
 	assert.Equal(t, []Session{{PID: 950, Command: "gradle", Args: "java -jar gradle-daemon.jar"}},
 		mustRow(t, snap, service).InUse, "adopted, but a terminal holds it")
 	assert.Equal(t, []Session{{PID: 960, Command: "node"}}, mustRow(t, snap, unread).InUse,
 		"by its program alone, and never called detached, when it can't be read")
-	assert.Equal(t, int32(4), described.calls.Load(), "each session's process once, and none of the folded helpers")
+	assert.Equal(t, int32(5), described.calls.Load(), "each session's process once, and a folded helper only under a detached one")
 }
 
 func TestDescribeSessionsReadsEachProcessOnceAndNoRun(t *testing.T) {
@@ -259,13 +259,13 @@ func TestDescribeSessionsReadsEachProcessOnceAndNoRun(t *testing.T) {
 	running := []procs.Process{{PID: 7, PPID: 1, Command: "node", Dir: "/srv"}, {PID: 9, PPID: 1, Command: "claude", Dir: "/srv"}}
 	described := &describer{details: map[int]procs.Detail{7: {Args: "node server.js"}, 9: {Args: "claude -p"}}}
 
-	describeSessions(repos, running, described.describe)
+	describeSessions(repos, running, nil, runSessions{}, described.describe)
 
-	assert.Equal(t, []Session{{PID: 7, Command: "node", Args: "node server.js", Detached: true}, {PID: 9, By: "⚡ Fix checks"}},
+	assert.Equal(t, []Session{{PID: 7, Command: "node", Args: "node server.js", Detached: true, CanStop: true}, {PID: 9, By: "⚡ Fix checks"}},
 		repos[0].Worktrees[0].InUse, "the app's own run is never read")
-	assert.Equal(t, []Session{{PID: 7, Command: "node", Args: "node server.js", Detached: true}, {PID: 8, Command: "gone"}},
+	assert.Equal(t, []Session{{PID: 7, Command: "node", Args: "node server.js", Detached: true, CanStop: true}, {PID: 8, Command: "gone"}},
 		repos[0].Worktrees[1].InUse, "a process the listing doesn't hold is left as it is")
 	assert.Equal(t, int32(1), described.calls.Load(), "a process in two worktrees is read once")
 
-	describeSessions(repos, running, nil) // without Describe, nothing is read, and nothing fails
+	describeSessions(repos, running, nil, runSessions{}, nil) // without Describe, nothing is read, and nothing fails
 }

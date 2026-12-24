@@ -18,8 +18,9 @@ import type {
   WorktreeFile,
   WorktreeLinkKind,
   WorktreeRepo,
+  WorktreeSession,
 } from '../platform'
-import { counted } from './format'
+import { counted, joinList } from './format'
 import { homeWord, shellQuoted } from './git'
 import { itemKey } from './itemWorktrees'
 import { isLive } from './sessions'
@@ -40,6 +41,17 @@ export function clockOf(iso: string): string {
 // holds it by its lock.
 export function running(wt: Worktree): boolean {
   return wt.inUse.length > 0 || wt.stage === 'in-use'
+}
+
+// leftovers are the processes left behind in a worktree that Stop it ends: detached ones the
+// backend says it can stop (canStop).
+export function leftovers(wt: Worktree): readonly WorktreeSession[] {
+  return wt.inUse.filter((s) => s.canStop)
+}
+
+// leftoverNames names them, each with its pid: "bash (pid 75083) and node (pid 75090)".
+export function leftoverNames(wt: Worktree): string {
+  return joinList(leftovers(wt).map((s) => `${s.command} (pid ${String(s.pid)})`))
 }
 
 // byHand reports a worktree someone locked by hand, which the app never unlocks.

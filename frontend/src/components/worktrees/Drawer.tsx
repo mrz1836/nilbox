@@ -12,6 +12,8 @@ import {
   clockOf,
   detachedWords,
   itemRef,
+  leftoverNames,
+  leftovers,
   lockInfo,
   madeBy,
   onlyMissing,
@@ -412,7 +414,7 @@ export interface DrawerProps extends WorktreeRowActions {
 // its actions in words: Show terminal, while the session the app follows there runs in a tab
 // that can be shown, which brings that tab forward, Open in terminal, in the worktree
 // itself, Reveal in Finder, and Copy path (or Prune, for a folder that's gone), then Clean
-// up or Unlock, and Remove… for a clean one, or one whose only changes are files missing
+// up or Unlock, Stop it for what was left running there, and Remove… for a clean one, or one whose only changes are files missing
 // from its folder, or Force remove… for one with uncommitted files, each saying why when it
 // can't run. Which removal it offers, and why one can't run, are counted as the sentence
 // over them is, so they never contradict it; whether one may run at all stays the
@@ -434,6 +436,7 @@ export function Drawer({
   onShowTerminal,
   onCleanUp,
   onUnlock,
+  onStop,
   onRemove,
   onForceRemove,
   onPrune,
@@ -537,6 +540,19 @@ export function Drawer({
             className={`ml-1 ${verb.act === 'cleanUp' ? cleanUpButtonClass : verbButtonClass}`}
           >
             {verb.label}
+          </button>
+        )}
+        {leftovers(worktree).length > 0 && !working && (
+          <button
+            type="button"
+            disabled={disabled}
+            title={`Ends ${leftoverNames(worktree)}, with anything it started here, so the worktree can be removed`}
+            onClick={() => {
+              onStop(repo, worktree)
+            }}
+            className={`ml-1 ${verbButtonClass}`}
+          >
+            Stop it
           </button>
         )}
         {!worktree.prunable && (

@@ -248,7 +248,7 @@ the item's next launch brings that same pane back.
   words not yet sent, which stay the user's) or a failure leaves that pane, its error joined into the one
   returned.
 - **Core's `PaneTidy`** (`adapters_worktrees.go`) is the worktree service's `Removed`
-  ([internal/worktrees](worktrees.md)), told of each worktree a removal took once the removal has let go of
+  ([internal/worktrees](worktrees/README.md)), told of each worktree a removal took once the removal has let go of
   `act` and the clone's lock. It only queues the folder (256 at most; past that a folder's pane is left,
   which is logged), so no removal, bulk call, sweep, or failed launch's discard waits on Pane, and a caller
   giving up cancels nothing. Its worker (`Run`), which the desktop shell runs with its other workers, takes

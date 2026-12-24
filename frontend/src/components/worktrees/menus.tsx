@@ -2,7 +2,7 @@ import { logFailure } from '../../lib/call'
 import { counted } from '../../lib/format'
 import { showable, tabWords } from '../../lib/sessions'
 import { asReadNow, type DetailsRead } from '../../lib/useWorktreeDetails'
-import { itemRef, uncommitted } from '../../lib/worktreeParts'
+import { itemRef, leftoverNames, leftovers, uncommitted } from '../../lib/worktreeParts'
 import { removeWhy } from '../../lib/worktrees'
 import {
   copyText,
@@ -18,6 +18,7 @@ import {
   ExternalIcon,
   FolderIcon,
   ScissorsIcon,
+  StopIcon,
   TerminalIcon,
   TrashIcon,
   UnlockIcon,
@@ -63,6 +64,8 @@ export interface WorktreeRowActions {
   onShowTerminal: () => void
   onCleanUp: (repo: WorktreeRepo, worktree: Worktree) => void
   onUnlock: (repo: WorktreeRepo, worktree: Worktree) => void
+  // onStop ends what was left behind in it (leftovers).
+  onStop: (repo: WorktreeRepo, worktree: Worktree) => void
   onRemove: (repo: WorktreeRepo, worktree: Worktree) => void
   onForceRemove: (repo: WorktreeRepo, worktree: Worktree) => void
   onPrune: (repo: WorktreeRepo) => void
@@ -83,12 +86,12 @@ export interface RowMenuOptions extends WorktreeRowActions {
 }
 
 // rowMenuItems are a row's ⋯: Show terminal while a session the app follows runs there in
-// a tab that can be shown, Open in terminal, Reveal in Finder, Copy path, Copy branch, Open
-// the item on GitHub, Unlock for a lock an ended session left, Prune for a folder that's
-// gone, then Clean up… for a finished worktree, Remove…, and Force remove… for one with
-// uncommitted files, in red. The removals count its files as its details last did
-// (asReadNow), as its drawer does, so a read can hold one back but never allow one the
-// backend refused.
+// a tab that can be shown, Open in terminal, Reveal in Finder, Copy path, Copy branch,
+// Open the item on GitHub, Unlock for a lock an ended session left, Stop it for what was
+// left running there, Prune for a folder that's gone, then Clean up… for a finished
+// worktree, Remove…, and Force remove… for one with uncommitted files, in red. The
+// removals count its files as its details last did (asReadNow), as its drawer does, so a
+// read can hold one back but never allow one the backend refused.
 export function rowMenuItems(o: RowMenuOptions): MenuItem[] {
   const { repo, worktree: wt, session, disabled } = o
   const gone = goneWhy(wt)
@@ -156,6 +159,18 @@ export function rowMenuItems(o: RowMenuOptions): MenuItem[] {
       note: 'Releases the lock of the session that ended here',
       onSelect: () => {
         o.onUnlock(repo, wt)
+      },
+    })
+  }
+
+  if (leftovers(wt).length > 0) {
+    items.push({
+      label: 'Stop it',
+      icon: <StopIcon className={icon} />,
+      disabled,
+      note: `Ends ${leftoverNames(wt)}, left running with no terminal`,
+      onSelect: () => {
+        o.onStop(repo, wt)
       },
     })
   }

@@ -1,6 +1,6 @@
 # The Worktrees view
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/worktrees`](../architecture/worktrees.md), [`internal/localrepos`](../architecture/localrepos.md), [The Worktrees page (frontend)](../architecture/frontend/worktrees-page.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/worktrees`](../architecture/worktrees/README.md), [`internal/localrepos`](../architecture/localrepos.md), [The Worktrees page (frontend)](../architecture/frontend/worktrees-page.md)
 
 The **Worktrees** tab lists every linked worktree of every git repository in the [repository
 locations](launching-a-session.md#repository-locations), including worktrees from sessions started outside the app. It
@@ -119,7 +119,11 @@ session started there, such as the `caffeinate` that keeps the Mac awake for it,
 Hover the row for the process's whole command line, which the drawer's **Session** shows too. One
 no terminal runs, whose starter has exited so launchd (or init or systemd) adopted it, is
 **detached**, as in **bash · pid 75083 · detached**: nothing you can see holds the worktree, as when
-a test run dies and leaves a child it started behind. Stop it, and the worktree can go.
+a test run dies and leaves a child it started behind. **Stop it**, in the drawer and the row's ⋯,
+ends each one named, with what it started in the worktree, and the worktree can go: the app asks it
+to end, and kills it when it hasn't within five seconds. It checks again first, and stops nothing
+else: an agent session, one of the app's own runs, an app with a window, and anything with a program
+in a terminal under it, as a `tmux` server has, get no **Stop it**.
 The app lists the running processes' working folders once per listing or sweep, with `lsof` on macOS
 and `/proc` on Linux, leaving out its own git commands, and a coding agent's background service: the
 agent's own program running under launchd (or init or systemd) rather than a terminal or an app,

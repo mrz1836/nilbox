@@ -1,6 +1,6 @@
 # internal/clonelock
 
-[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/clonelock`](../../internal/clonelock) · See also: [`internal/worktrees`](worktrees.md), [`internal/scriptrun`](scriptrun.md)
+[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/clonelock`](../../internal/clonelock) · See also: [`internal/worktrees`](worktrees/README.md), [`internal/scriptrun`](scriptrun.md)
 
 `internal/clonelock/` keeps one clone-changing job at a time on each clone: a worktree made or
 removed, a release, a hooks install, a checks run, a script, or a pull. A tool updating itself, or
@@ -91,7 +91,7 @@ half an hour (a run in the app may wait for a slot, holding no lock).
   is using as it is this time (`skippedClones`, logged once), and a sweep's removal that meets a
   run meanwhile skips the worktree rather than fail it. A listing forgets a record only under
   `tryClone` (`TryLock`), so a busy clone keeps it for the next listing. See
-  [`internal/worktrees`](worktrees.md).
+  [`internal/worktrees`](worktrees/README.md).
 - **Runs** (`internal/scriptrun`). `Engine.hold`, which `Start` calls, takes a slot first for a run
   in the app, then tries the lock of the run's folder (`Spec.Dir`), so a run that waits for a slot
   never holds its clone: a busy clone fails the start at once with the sentence (`uierr.New` over

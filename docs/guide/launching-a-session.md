@@ -1,6 +1,6 @@
 # Launching a session
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/launcher`](../architecture/launcher.md), [`internal/localrepos`](../architecture/localrepos.md), [`internal/worktrees`](../architecture/worktrees.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/launcher`](../architecture/launcher.md), [`internal/localrepos`](../architecture/localrepos.md), [`internal/worktrees`](../architecture/worktrees/README.md)
 
 A launch writes two files under the data directory's `launch/` folder: the filled-in
 [prompt](prompts.md), and a small `sh` script that changes into the folder the session starts in

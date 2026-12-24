@@ -180,35 +180,25 @@ func markSessions(repos []Repo, running []procs.Process, agents map[int]agent.ID
 }
 
 // describeSessions fills in, for each process working in a linked worktree, its whole
-// command line and whether it is detached: it has no terminal, and the system's process
-// manager adopted it from running, the listing's processes. It reads each process once,
-// and none of the app's own runs, which it starts itself. Without describe it does
-// nothing.
-func describeSessions(repos []Repo, running []procs.Process, describe func(int) (procs.Detail, bool)) {
+// command line, whether it is detached: it has no terminal, and the system's process
+// manager adopted it from running, the listing's processes, and whether the app can stop it
+// (sessionDescriber.leftBehind). It reads each process once, and none of the app's own runs, which
+// it starts itself; of the processes folded into one, it reads only a detached one's.
+// Without describe it does nothing.
+func describeSessions(
+	repos []Repo, running []procs.Process, agents map[int]agent.ID, runs runSessions,
+	describe func(int) (procs.Detail, bool),
+) {
 	if describe == nil {
 		return
 	}
 
-	byPID := procs.ByPID(running)
-	read := onceEach(describe)
+	d := newDescriber(running, agents, runs, describe)
 
 	for _, wt := range rows(repos) {
 		for i := range wt.InUse {
-			describeSession(&wt.InUse[i], byPID, read)
+			d.describe(&wt.InUse[i])
 		}
-	}
-}
-
-// describeSession fills in s from its process's detail, read with read, unless it is one
-// of the app's own runs or byPID, the listing's processes, doesn't hold its process.
-func describeSession(s *Session, byPID map[int]procs.Process, read func(int) (procs.Detail, bool)) {
-	p, listed := byPID[s.PID]
-	if s.By != "" || !listed {
-		return
-	}
-
-	if d, ok := read(s.PID); ok {
-		s.Args, s.Detached = d.Args, !d.Terminal && procs.Adopted(p, byPID)
 	}
 }
 

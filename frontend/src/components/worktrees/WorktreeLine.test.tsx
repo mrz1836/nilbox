@@ -103,7 +103,15 @@ const ag = worktreeRepo({
 })
 const df = worktreeRepo({ path: '/home/user/projects/dotfiles', displayPath: '~/projects/dotfiles', name: 'dotfiles' })
 
-const claudeHere = { pid: 47890, command: '2.1.328', agent: 'claude', by: '', args: '', detached: false } as const
+const claudeHere = {
+  pid: 47890,
+  command: '2.1.328',
+  agent: 'claude',
+  by: '',
+  args: '',
+  detached: false,
+  canStop: false,
+} as const
 
 const inspect = row('inspect-point', {
   path: '/home/user/projects/example-repo/.claude/worktrees/inspect-point',
@@ -129,7 +137,7 @@ const inspect = row('inspect-point', {
 })
 const codexRun = row('issue-91', {
   item: issue(91, 'Paste loses the trailing newline'),
-  inUse: [{ pid: 60311, command: 'codex', agent: 'codex', by: '', args: '', detached: false }],
+  inUse: [{ pid: 60311, command: 'codex', agent: 'codex', by: '', args: '', detached: false, canStop: false }],
   agent: 'codex',
   lastLaunchedAt: isoAgo({ s: 6 * minute }),
   dirty: true,
@@ -140,7 +148,9 @@ const codexRun = row('issue-91', {
 })
 const routine = row('pr-233', {
   item: pr(233, 'Bump the linter and fix what it finds'),
-  inUse: [{ pid: 61022, command: '2.1.328', agent: 'claude', by: '⚡ Fix checks', args: '', detached: false }],
+  inUse: [
+    { pid: 61022, command: '2.1.328', agent: 'claude', by: '⚡ Fix checks', args: '', detached: false, canStop: false },
+  ],
   dirty: true,
   dirtyCount: 3,
   stage: 'in-use',
@@ -149,7 +159,7 @@ const routine = row('pr-233', {
 const issue88 = row('issue-88', {
   displayPath: managed('issue-88', 'api-gateway'),
   item: issue(88, 'Rate limits reset at the wrong hour', { name: 'api-gateway' }),
-  inUse: [{ pid: 51207, command: 'codex', agent: 'codex', by: '', args: '', detached: false }],
+  inUse: [{ pid: 51207, command: 'codex', agent: 'codex', by: '', args: '', detached: false, canStop: false }],
   agent: 'codex',
   lastLaunchedAt: isoAgo({ s: 40 * minute }),
   dirty: true,
@@ -632,6 +642,7 @@ function actions() {
     onToggle: vi.fn<() => void>(),
     onCleanUp: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onUnlock: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
+    onStop: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onRemove: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onForceRemove: vi.fn<(repo: WorktreeRepo, wt: Worktree) => void>(),
     onPrune: vi.fn<(repo: WorktreeRepo) => void>(),
@@ -890,7 +901,7 @@ describe('WorktreeLine gallery', () => {
   it('says a program the app doesn’t follow by its pid', () => {
     renderLine(
       row('pr-7', {
-        inUse: [{ pid: 4242, command: 'node', agent: '', by: '', args: '', detached: false }],
+        inUse: [{ pid: 4242, command: 'node', agent: '', by: '', args: '', detached: false, canStop: false }],
         stage: 'in-use',
       }),
     )
@@ -902,7 +913,7 @@ describe('WorktreeLine gallery', () => {
     const loop = '/bin/sh -c while true; do sleep 0.05; done'
     renderLine(
       row('pr-7', {
-        inUse: [{ pid: 75083, command: 'bash', agent: '', by: '', args: loop, detached: true }],
+        inUse: [{ pid: 75083, command: 'bash', agent: '', by: '', args: loop, detached: true, canStop: false }],
         stage: 'in-use',
       }),
     )

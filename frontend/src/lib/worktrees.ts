@@ -18,6 +18,7 @@ import {
   clockOf,
   copiedOf,
   itemRef,
+  leftovers,
   onlyMissing,
   prOfCopies,
   running,
@@ -622,7 +623,10 @@ export function safety(
     const bits = [pid, detached ? 'detached' : '', started].filter((b) => b !== '').join(', ')
     // A detached process is no session the user can see, so the band says what it is.
     const why: Words = detached
-      ? ['No terminal runs it, and what started it has exited, as when a test or a script leaves a child behind.']
+      ? [
+          'No terminal runs it, and what started it has exited, as when a test or a script leaves a child behind.',
+          ...(leftovers(wt).length > 0 ? [' Stop it ends it.'] : []),
+        ]
       : []
     const then: Words =
       files > 0

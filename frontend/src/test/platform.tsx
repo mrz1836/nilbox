@@ -768,6 +768,7 @@ function answers(
     removeAllCleanWorktrees: () => Promise.resolve([]),
     pruneWorktrees: done,
     unlockWorktree: done,
+    stopDetached: done,
     cleanUpWorktree: () => Promise.resolve(removeResult()),
     cleanUpFinishedWorktrees: () => Promise.resolve([]),
     mergedBranches: () => Promise.resolve([]),

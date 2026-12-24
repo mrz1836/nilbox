@@ -766,6 +766,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Copies:   workLog,
 		Procs:    procs.System{Run: runner},
 		Describe: procs.DetailOf,
+		Stop:     procs.Stop,
 		History:  workLog,
 		Agents:   follow.ledger,
 		Runs:     background,

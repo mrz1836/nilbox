@@ -125,6 +125,7 @@ export function WorktreeLine({
   launchFor,
   onCleanUp,
   onUnlock,
+  onStop,
   onRemove,
   onForceRemove,
   onPrune,
@@ -261,6 +262,7 @@ export function WorktreeLine({
                     onShowTerminal,
                     onCleanUp,
                     onUnlock,
+                    onStop,
                     onRemove,
                     onForceRemove,
                     onPrune,
@@ -327,6 +329,7 @@ export function WorktreeLine({
           onShowTerminal={onShowTerminal}
           onCleanUp={onCleanUp}
           onUnlock={onUnlock}
+          onStop={onStop}
           onRemove={onRemove}
           onForceRemove={onForceRemove}
           onPrune={onPrune}

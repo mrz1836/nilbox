@@ -325,7 +325,7 @@ a repository has no item: it is trusted, as the user's own repository is, so no 
 contributor's limit applies; no file is checked, so only a session running in the folder it would
 start in holds it back, which `Alongside` confirms; it always starts in a new worktree of its own
 (`WorktreeRequest.Task`, `deps-<YYYYMMDD>`, or a fix's `sec-<slug>-<YYYYMMDD>`, which the maker
-takes or passes for the first free name past it; see [internal/worktrees](worktrees.md)), and its
+takes or passes for the first free name past it; see [internal/worktrees](worktrees/README.md)), and its
 prompt is filled in again once the
 worktree is made (`fillRepo`: `prompts.RepoData` with the default branch the worktree starts from
 and the clone's remote, then `WithWorktree`, no item's field), since a launch made meanwhile may

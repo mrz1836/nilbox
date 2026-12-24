@@ -1541,6 +1541,7 @@ export const {
   RemoveAllClean: removeAllCleanWorktrees,
   Prune: pruneWorktrees,
   Unlock: unlockWorktree,
+  StopDetached: stopDetached,
   CleanUp: cleanUpWorktree,
   CleanUpFinished: cleanUpFinishedWorktrees,
   MergedBranches: mergedBranches,
