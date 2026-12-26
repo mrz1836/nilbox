@@ -50,8 +50,8 @@ type RateReading struct {
 
 // Purpose names what the app sent a request for, among the parts that spend a budget on
 // their own: the inbox's refresh, the routines' searches, the checks follower, Autopilot's
-// own reads, the Security tab's reads of each kind of alert, and the fix passes' telling of
-// the author.
+// own reads, the Security tab's reads of each kind of alert, the fix passes' telling of the
+// author, and Deps' look at where the clones' branches are.
 type Purpose string
 
 // The purposes a request can be sent for.
@@ -85,6 +85,10 @@ const (
 	// PurposeFixes is a fix pass telling its pull request's author: the one comment, and
 	// the reads and edits of the description's section.
 	PurposeFixes Purpose = "fixes"
+
+	// PurposeClones is Deps' Read again asking where the clones' branches are on GitHub
+	// (FetchBranchHeads), so only the clones that are behind are fetched.
+	PurposeClones Purpose = "clones"
 )
 
 // purposeKey is the context key WithPurpose stores a Purpose under.
