@@ -638,6 +638,16 @@ type refreshed struct {
 	markedRead bool
 }
 
+// baseOf is the branch the pull request it merges into, as the refresh's details read it,
+// or "" when they didn't.
+func (r refreshed) baseOf(it github.Item) string {
+	if r.details == nil {
+		return ""
+	}
+
+	return r.details.Items[it.NodeID].BaseRef
+}
+
 // downloadedAvatar is the viewer's avatar as a data URL, and where it came from.
 type downloadedAvatar struct {
 	dataURL string
@@ -899,7 +909,7 @@ func (w *writer) saveRefresh(ctx context.Context, got refreshed) (refreshTold, e
 		return refreshTold{}, err
 	}
 
-	told := refreshTold{arrivals: arrivals, outcomes: w.refreshOutcomes(inbox, got.closed, got.archived, before)}
+	told := refreshTold{arrivals: arrivals, outcomes: w.refreshOutcomes(got, before)}
 
 	return told, w.forgetRawTotals(ctx)
 }

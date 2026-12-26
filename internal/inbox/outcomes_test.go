@@ -18,6 +18,9 @@ import (
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
+// releaseBase is a base branch other than the default one, which a merge's outcome names.
+const releaseBase = "release/1.x"
+
 // recordingSink records every call it is told, and the state of the context it was told
 // with, and fails the test when it is told while the inbox holds its store lock or any
 // item's lock. then, when set, runs after each call is recorded, as a sink that calls the
@@ -743,11 +746,22 @@ func TestOutcomesCarryWhatTheItemCameToOnGitHub(t *testing.T) {
 		t.Parallel()
 
 		h, id := itemHarness(t)
+
+		details := prDetails()
+		details.BaseRef = releaseBase
+		h.client.items = map[string]*github.ItemUpdate{nodeID(1): {
+			Found: true, Item: pr(1, "OWNER", false), Details: details, RateLimit: itemRate(),
+		}}
+
+		_, err := h.svc.RefreshItem(t.Context(), id)
+		require.NoError(t, err)
+
 		sink := h.telling(t)
 
-		_, err := NewActor(h.svc).Act(t.Context(), id, acting(Acted{Merged: true}))
+		_, err = NewActor(h.svc).Act(t.Context(), id, acting(Acted{Merged: true}))
 		require.NoError(t, err)
-		assert.Equal(t, []GitHubFact{{State: github.StateMerged, At: h.clock.Now()}}, factsOf(sink.withFacts()))
+		assert.Equal(t, []GitHubFact{{State: github.StateMerged, Base: releaseBase, At: h.clock.Now()}},
+			factsOf(sink.withFacts()), "into the branch the card holds")
 	})
 
 	t.Run("a read that finds a pull request merged", func(t *testing.T) {
@@ -759,14 +773,16 @@ func TestOutcomesCarryWhatTheItemCameToOnGitHub(t *testing.T) {
 		mergedAt := h.clock.Now().Add(-3 * time.Minute)
 		merged := closedAs(pr(1, "OWNER", false), github.StateMerged)
 		merged.ClosedAt = mergedAt
+		details := prDetails()
+		details.BaseRef = releaseBase
 		h.client.items = map[string]*github.ItemUpdate{nodeID(1): {
-			Found: true, Item: merged, Details: prDetails(), RateLimit: itemRate(),
+			Found: true, Item: merged, Details: details, RateLimit: itemRate(),
 		}}
 
 		_, err := h.svc.RefreshItem(t.Context(), id)
 		require.NoError(t, err)
-		assert.Equal(t, []GitHubFact{{State: github.StateMerged, At: mergedAt}}, factsOf(sink.withFacts()),
-			"merged, at GitHub's time for it")
+		assert.Equal(t, []GitHubFact{{State: github.StateMerged, Base: releaseBase, At: mergedAt}},
+			factsOf(sink.withFacts()), "merged, at GitHub's time for it, into the branch the read names")
 	})
 
 	t.Run("a whole refresh that finds a pull request closed", func(t *testing.T) {

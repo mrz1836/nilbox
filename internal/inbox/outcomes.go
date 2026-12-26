@@ -103,10 +103,12 @@ type Outcome struct {
 // user's verdict (github.ReviewStateApproved or github.ReviewStateChangesRequested) with
 // Commit, the commit it was left on ("" when not known), or github.StateMerged or
 // github.StateClosed; At is GitHub's time for it, or the action's own for one the user took
-// from the inbox, and the read's when GitHub didn't say.
+// from the inbox, and the read's when GitHub didn't say. Base is the branch a pull request
+// that merged went into, "" when the inbox doesn't know it.
 type GitHubFact struct {
 	State  string
 	Commit string
+	Base   string
 	At     time.Time
 }
 
@@ -197,7 +199,9 @@ func pullOutcomes(row editRow, acted Acted, now time.Time) []Outcome {
 
 	switch {
 	case acted.Merged:
-		out.Kind, out.GitHub = OutcomeMerged, GitHubFact{State: github.StateMerged, At: now}
+		out.Kind, out.GitHub = OutcomeMerged, GitHubFact{
+			State: github.StateMerged, Base: store.Deref(row.BaseRef), At: now,
+		}
 	case acted.Closed:
 		out.Kind, out.GitHub = OutcomeClosed, GitHubFact{State: github.StateClosed, At: now}
 	case acted.Reviewed && decides(acted.ReviewEvent):
@@ -243,19 +247,24 @@ func seenClosed(w itemWrite, login string, ref item.Ref, now time.Time) []Outcom
 	}
 
 	return []Outcome{{
-		Kind: OutcomeSeenClosed, Login: login, Ref: ref, At: now, GitHub: closedFact(w.update.update.Item, now),
+		Kind: OutcomeSeenClosed, Login: login, Ref: ref, At: now, GitHub: closedFact(w.update.update.Item, w.update.update.Details.BaseRef, now),
 	}}
 }
 
-// closedFact is what the closed item it came to, as a read found it: merged or closed, at
-// GitHub's time for it, or now when GitHub didn't say.
-func closedFact(it github.Item, now time.Time) GitHubFact {
-	at := it.ClosedAt.UTC()
+// closedFact is what the closed item it came to, as a read found it: merged, into base, or
+// closed, at GitHub's time for it, or now when GitHub didn't say.
+func closedFact(it github.Item, base string, now time.Time) GitHubFact {
+	fact := GitHubFact{State: it.State, At: it.ClosedAt.UTC()}
+
 	if it.ClosedAt.IsZero() {
-		at = now
+		fact.At = now
 	}
 
-	return GitHubFact{State: it.State, At: at}
+	if it.State == github.StateMerged {
+		fact.Base = base
+	}
+
+	return fact
 }
 
 // triageItem is an item as a change to its triage tells it, with its triage before the
@@ -325,13 +334,13 @@ type listedRow = queries.ListListedRow
 // (archived), and that was in no list GitHub cut short this time, since it may still be in
 // one, past the page. It works out nothing while no sink listens. The caller has saved the
 // items (w.saved).
-func (w *writer) refreshOutcomes(inbox *github.Inbox, closed, archived []github.Item, before *listedBefore) []Outcome {
+func (w *writer) refreshOutcomes(got refreshed, before *listedBefore) []Outcome {
 	if !w.tellOutcomes || before == nil {
 		return nil
 	}
 
-	login := inbox.Viewer.Login
-	wasClosed, wasArchived, listed := keysOf(closed), keysOf(archived), w.savedListed()
+	inbox, login := got.inbox, got.inbox.Viewer.Login
+	wasClosed, wasArchived, listed := keysOf(got.closed), keysOf(got.archived), w.savedListed()
 	cut := cutShort{
 		reviewRequested: truncated(inbox.ReviewRequested), authored: truncated(inbox.Authored),
 		assigned: truncated(inbox.Assigned), reviewed: truncated(inbox.Reviewed),
@@ -344,7 +353,7 @@ func (w *writer) refreshOutcomes(inbox *github.Inbox, closed, archived []github.
 
 		if it, ok := wasClosed.find(r, ref); ok {
 			seen = append(seen, Outcome{
-				Kind: OutcomeSeenClosed, Login: login, Ref: ref, At: w.now, GitHub: closedFact(it, w.now),
+				Kind: OutcomeSeenClosed, Login: login, Ref: ref, At: w.now, GitHub: closedFact(it, got.baseOf(it), w.now),
 			})
 
 			continue
