@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/appdata"
+	"github.com/mrz1836/nilbox/internal/clonelock"
 	"github.com/mrz1836/nilbox/internal/flight"
 	"github.com/mrz1836/nilbox/internal/gitread"
 	"github.com/mrz1836/nilbox/internal/item"
@@ -22,13 +23,22 @@ import (
 	"github.com/mrz1836/nilbox/internal/worklog"
 )
 
-// This file is the only one allowed to make worktrees: to fetch a pull request's head, its
-// base, or a default branch, and to add a worktree. Nothing in the app changes a clone's own
-// checkout; only worktree creation fetches and adds worktrees (see the repoguard tests).
+// This file is the only one allowed to fetch and to make worktrees: to fetch a pull
+// request's head, its base, or a default branch, and to add a worktree; and, for a Fetcher,
+// to fetch one branch of origin's into the clone's own copy of it, after a merge or for
+// Deps' Read again. Nothing here changes a clone's own checkout (see the repoguard tests).
 
 const (
 	// ensureTimeout bounds one Ensure, fetches included.
 	ensureTimeout = 3 * time.Minute
+
+	// fetchTimeout bounds one Fetcher's fetch, its wait for the clone included: a launch or
+	// a run on that clone waits for it, so an origin that stopped answering doesn't hold
+	// them long.
+	fetchTimeout = time.Minute
+
+	// fetchRemote is the remote a Fetcher fetches from.
+	fetchRemote = "origin"
 
 	// remotesRef starts a remote-tracking branch's full ref.
 	remotesRef = "refs/remotes/"
@@ -354,6 +364,58 @@ func (m *Maker) fetchBase(ctx context.Context, g git, req EnsureRequest, f *foun
 	}
 
 	f.notice = strings.TrimSpace(f.notice + " " + notice)
+}
+
+// Fetcher brings a clone's own copy of one of origin's branches (refs/remotes/origin/<b>)
+// up to date with GitHub, outside any worktree's making: once a pull request into it
+// merged, and for Deps' Read again. It moves that one ref, forced as git's own refspec
+// forces it, and never a local branch, a tag, or the clone's checkout. It is kept apart from
+// Service, every exported method of which the window binds.
+type Fetcher struct {
+	s *Service
+}
+
+// NewFetcher returns a Fetcher over svc's git and clone locks.
+func NewFetcher(svc *Service) Fetcher {
+	return Fetcher{s: svc}
+}
+
+// Fetch fetches origin's branch into the clone's own copy of it, through the one fetch
+// worktree creation runs, under gitread's guards for a command that reaches a remote. It
+// holds the clone's lock, not act, which guards the worktrees it never touches: a worktree
+// change under way is waited for, and any other job, a run, fails it at once with an error
+// that names the run. A failure's words are the user's, git's own among them.
+func (f Fetcher) Fetch(ctx context.Context, clone, branch string) error {
+	if !filepath.IsAbs(clone) || !gitread.ValidBranch(branch) {
+		return fmt.Errorf("%w: fetch %q in %q", ErrInvalidRequest, branch, clone)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+
+	g, err := f.s.git()
+	if err != nil {
+		return err
+	}
+
+	unlock, err := f.s.holdCloneFor(ctx, clone, clonelock.KindFetch)
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	session := g.session(clone, fetchRemote)
+
+	stderr, err := session.fetchBranch(ctx, clone, fetchRemote, branch)
+	if err == nil {
+		return nil
+	}
+
+	extra, cause := remoteWhy(fetchRemote, err, stderr, session.setAside())
+
+	return uierr.New(fmt.Sprintf("Couldn't fetch %s/%s: %s", fetchRemote, branch, remoteSaid(err, cause, extra)),
+		fmt.Errorf("fetch %s/%s: %w", fetchRemote, branch, cause))
 }
 
 // fetched is the commit a worktree Ensure just made starts at, which it fetched from
@@ -892,7 +954,7 @@ func (g git) fetchBranch(ctx context.Context, dir, remote, branch string) ([]byt
 	return stderr, err
 }
 
-// fetchArgs is the one fetch worktree creation runs: refspec from remote, which updates
+// fetchArgs is the one fetch the app runs, worktree creation's and a Fetcher's: refspec from remote, which updates
 // only the ref refspec names, never one the clone's own remote.<name>.fetch maps
 // (--refmap=, as a forced map could name the branch the clone is on), and no tag; asking
 // for git's own upload-pack, so a remote.<name>.uploadpack in the clone's config runs

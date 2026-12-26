@@ -1,5 +1,5 @@
 // Package clonelock keeps one clone-changing job at a time on each clone: a worktree made
-// or removed, a release, a hooks install, a checks run, a script, or a pull. A tool updating
+// or removed, a release, a hooks install, a checks run, a script, a pull, or a fetch. A tool updating
 // itself, or being installed, holds its folder the same way. A job that finds its clone
 // busy learns what holds it, which the window shows: "A release is using acme-org/sdk
 // right now."
@@ -32,6 +32,12 @@ const (
 
 	// KindPull is a clone's branch pulled from origin, fast-forward only.
 	KindPull Kind = "gitPull"
+
+	// KindFetch is one of origin's branches fetched into the clone's own copy of it, after
+	// a merge or for Deps' Read again: a few seconds of background work the user never
+	// started on that clone, so a worktree change and a run wait for it rather than fail
+	// (IsFetch).
+	KindFetch Kind = "gitFetch"
 
 	// KindUpdate is a tool updating itself, which holds the folder its copy is in, and
 	// KindInstall the app installing a tool, which holds the folder it places it in.
@@ -85,9 +91,14 @@ func (h Holder) doer() string {
 func doers() map[Kind]string {
 	return map[Kind]string{
 		KindRelease: "A release", KindHooks: "A hooks install", KindChecks: "A checks run", KindScript: "A script",
-		KindWorktree: "A worktree change", KindPull: "A pull", KindUpdate: "A tool update", KindInstall: "A tool install",
+		KindWorktree: "A worktree change", KindPull: "A pull", KindFetch: "A fetch", KindUpdate: "A tool update", KindInstall: "A tool install",
 		KindOrphan: "A run from before " + brand.Name + " restarted", KindAgent: "An agent in the background",
 	}
+}
+
+// IsFetch reports a fetch's hold, which is let go of in seconds, for LockWaitingFor.
+func IsFetch(held Holder) bool {
+	return held.Kind == KindFetch
 }
 
 // BusyError is returned for a clone another job holds, naming it. Its text is the
