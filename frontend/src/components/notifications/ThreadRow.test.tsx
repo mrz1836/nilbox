@@ -60,8 +60,17 @@ describe('ThreadRow', () => {
 })
 
 describe('ThreadRow’s actions', () => {
-  it('offers a labelled Done first, then the quieter Show in inbox and Mark read', () => {
-    const [group] = threadGroups([githubThread()])
+  it.each([
+    {
+      line: 'an unread line the inbox lists',
+      unread: true,
+      listed: true,
+      before: ['Show in inbox: Add the widget cache', 'Mark read: Add the widget cache'],
+    },
+    { line: 'an unread line', unread: true, listed: false, before: ['Mark read: Add the widget cache'] },
+    { line: 'a read line', unread: false, listed: false, before: [] },
+  ])('keeps a labelled Done last, at the edge, on $line', ({ unread, listed, before }) => {
+    const [group] = threadGroups([githubThread({ unread })])
 
     if (group === undefined) {
       throw new Error('no line')
@@ -76,21 +85,21 @@ describe('ThreadRow’s actions', () => {
           onOpen={vi.fn()}
           onDone={vi.fn()}
           onRead={vi.fn()}
-          onShowInInbox={vi.fn()}
+          onShowInInbox={listed ? vi.fn() : undefined}
         />
       </ul>,
       { wrapper: at() },
     )
 
     const done = screen.getByRole('button', { name: 'Done: Add the widget cache' })
-    const actions = (done.parentElement as HTMLElement).querySelectorAll('button')
+    const actions = done.parentElement as HTMLElement
 
     expect(done).toHaveTextContent('Done')
     expect(done).toHaveClass('rounded-full')
-    expect([...actions].map((b) => b.getAttribute('aria-label'))).toEqual([
+    expect(actions).toHaveClass('right-2')
+    expect([...actions.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      ...before,
       'Done: Add the widget cache',
-      'Show in inbox: Add the widget cache',
-      'Mark read: Add the widget cache',
     ])
   })
 

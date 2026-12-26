@@ -186,6 +186,6 @@ type runFailures struct {
 func (n runFailures) Failed(ctx context.Context, f scriptrun.Failure) {
 	n.dispatcher.Gather(ctx, notify.Entry{
 		Kind: notify.KindRunFailed, Title: f.Title, Body: f.Body, RepoOwner: f.Repo.Owner, RepoName: f.Repo.Repo,
-		RunID: f.ID, RunStarted: clock.Format(f.Started),
+		RunID: f.ID, RunStarted: clock.Format(f.Started), Subject: runSubject(f),
 	})
 }

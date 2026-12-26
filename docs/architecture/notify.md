@@ -4,13 +4,14 @@
 
 `internal/notify/` is the app's own notifications: the history of what it told the user (the
 `notifications` table, which it alone owns), the `Dispatcher` that records each one and shows its
-native banner, the agent sessions' banners, and the bound `Service` the bell and the Notifications
-page read. Which kinds show a banner is [`internal/notifyprefs`](notifyprefs.md), a leaf the
-settings write through, so settings never imports this package (the repoguard boundary test
-forbids it), nor through it the inbox. Banners are posted by the desktop shell's `Poster`, and
-nothing leaves the Mac: the history is a local table, and a banner goes to the system's
-notification center. What the user sees is [Menu bar and notifications](../guide/menu-bar.md) and
-[The Notifications page](../guide/notifications-page.md); Autopilot's side is in
+native banner, the `Settler` that marks one read once what it told of is over, the agent sessions'
+banners, and the bound `Service` the bell and the Notifications page read. Which kinds show a banner
+is [`internal/notifyprefs`](notifyprefs.md), a leaf the settings write through, so settings never
+imports this package (the repoguard boundary test forbids it), nor through it the inbox. Banners are
+posted by the desktop shell's `Poster`, and nothing leaves the Mac: the history is a local table,
+and a banner goes to the system's notification center. What the user sees is [Menu bar and
+notifications](../guide/menu-bar.md) and [The Notifications page](../guide/notifications-page.md);
+Autopilot's side is in
 [Notices](autopilot/notices.md#the-notifications-side-internalnotify-internalnotifyprefs).
 
 ## The kinds
@@ -44,9 +45,11 @@ history forgets its oldest runs, and hands an id out again once cleared), `headi
 target (`autopilot_routine`, `autopilot_match`, `autopilot_run`, and `autopilot_created`),
 `once_key`, and `security_card` (`0120_notification_cards`: the key of the Security tab's card
 an entry of its kinds is about, `Entry.SecurityCard`, which a click opens in the tab; `''` for one
-that sums up many cards, every other kind, and every entry recorded before). The repository, number, title, and URL are copies, so an entry still reads once its
-item has left the inbox (`TestAnEntryOutlivesItsItem`). Times come from the injected
-`clock.Clock`, stored in UTC and read back as RFC 3339 (`clock.Format`).
+that sums up many cards, every other kind, and every entry recorded before), and `subject` and
+`settled_at` (`0134_notification_settling`: [Settling](#settling-settlego)). The repository, number,
+title, and URL are copies, so an entry still reads once its item has left the inbox
+(`TestAnEntryOutlivesItsItem`). Times come from the injected `clock.Clock`, stored in UTC and read
+back as RFC 3339 (`clock.Format`).
 
 Two calls record:
 
@@ -62,7 +65,10 @@ Two calls record:
   recorded again without it, its kind and number kept for its line; a negative `Number` is stored
   as 0. An entry whose `Key` the log holds already breaks the partial unique index
   `notifications_once_key` (`WHERE once_key <> ''`) and is refused with `ErrAlreadyTold`; an entry
-  with no key is never refused.
+  with no key is never refused. An entry the app settled itself holds no key back: it is replaced
+  (`ForgetSettled`), since what it told of came back, as a match the user gave their OK waits again
+  after a push. The unread entries about its `Subject` before it are settled in the same transaction
+  (`SettleSubject`).
 
 Each write ends with `TrimNotifications`, which deletes every row but the newest `Keep` (1,000), by
 `created_at` and then `id`, so of entries recorded at the same time the last recorded stay
@@ -70,10 +76,11 @@ Each write ends with `TrimNotifications`, which deletes every row but the newest
 `Log` reads at most `Keep` rows, newest first (`ListNotifications`), into a `Log`: `Items`, never
 nil, and `Unread`. A kind this build doesn't know, as another build may have written, is left out,
 and not counted. `MarkAllRead` stamps `read_at` on the unread alone; `MarkRead` marks read those of
-the ids given that are unread, and `MarkUnread` unread those that are read, each returning how many
-it changed (an empty list does nothing); `Clear` forgets every read notification
-(`ClearReadNotifications`, the rows with a `read_at`), and the unread stay, on the bell and in the
-page's New. The table also has an index on `created_at` (`notifications_created_at`).
+the ids given that are unread, and `MarkUnread` unread those that are read, stamping `settled_at` so
+the app never settles them, each returning how many it changed (an empty list does nothing); `Clear`
+forgets every read notification (`ClearReadNotifications`, the rows with a `read_at`), and the
+unread stay, on the bell and in the page's New. The table also has an index on `created_at`
+(`notifications_created_at`).
 
 `KeptItems` lists each `item_id` the history names, once (`ListNotifiedItems`). Core hands a
 `notify.NewStore` to the inbox among its `inbox.Keepers` (`itemKeepers`,
@@ -116,6 +123,46 @@ switches are read (`notifyprefs.DecodeBannersOff` over `notify.bannersOff` and
 logged and the rest still posted. The switches are read within the caller's context, and a read
 that fails is logged; once they are read, every banner of `Arrived` or `Notify` is posted whatever
 becomes of that context (`TestOnlyTheQuitCutsShortTheBannersShowing`).
+
+## Settling (`settle.go`)
+
+The bell holds only what still waits for the user, so an entry is marked read once what it told of
+is over, wherever that happened: a match approved in the Autopilot tab, a pull request reviewed on
+GitHub, an alert fixed. It stays in History. Two things settle one, each stamping `read_at` and
+`settled_at` alike:
+
+- **Newer news** of the same `Entry.Subject`, as it is recorded: a release published overtakes the
+  one that said it reached GitHub. An entry that is the last word on its subject (`Entry.Final`, a
+  service working again) is kept with no subject.
+- **The `Settler`** (`NewSettler`, a `desktop.Worker` in the deferred work), which looks as it
+  starts, for what ended while the app was closed, and `SettleDelay` (500 ms) after each change it
+  hears of (`Changed`), so a burst is looked at once. It reads the unread entries (`Unsettled`),
+  asks the `Source` of each kind which are over, marks those (`Settle`), and emits
+  `event.NotificationsUpdated` when it marked any. A `Source` that fails is logged and settles none
+  this time. With nothing unread it reads one query and asks no one, and no source ever asks GitHub.
+
+An entry the user marks unread is never settled again (`settled_at` set while `read_at` is NULL): it
+stays until they are done with it (`TestTheSettlerLeavesWhatTheUserMarkedUnread`).
+
+The sources are core's (`settleSources`, `internal/core/adapters_settle.go`), and
+`TestEveryKindIsSettledByOneSourceOrWaitsForTheUser` fails on a kind nobody decided about:
+
+| Kind | Over once |
+|---|---|
+| The inbox's three | The item merged or closed, was dismissed or snoozed, was reviewed or seen since, or left Review requested or Assigned (never while GitHub cut that list short), by `inbox.Store.Standings` |
+| Autopilot alert, Agent finished, Checks after a fix | The user saw, dismissed, or snoozed the item since, or it was reviewed or closed since, once the match can do neither itself: a routine's own later step never settles what it told of. A later verdict overtakes the match's one before |
+| Needs your OK | The match no longer waits (`autopilot.MatchStandings`); one that waits on something else overtakes it |
+| Autopilot problem | The engine's last cycle no longer found it (`autopilot.OpenProblems`) |
+| Run failed | The user saw the run, or the same thing succeeded in that folder since (`scriptrun.Handled`); the same thing failing again overtakes it |
+| Service status | It works again, or isn't watched any more; any later change overtakes it |
+| API budget draining fast | The budget refilled (`budget.AlertOver`, from the entry's key) |
+| New version | This build is that version or past it, from the entry's key; a newer version overtakes it |
+| Leaked secret, Critical, High | The card is no longer open in the Security tab, or the user's fix is under way; a summary of many, once no card of its kind asks |
+| Released, Published, Release workflow failed | Overtaken by any later news of the repository's releases |
+| Security alert fixed | Never: it asks nothing, and waits to be read |
+
+`settleOnChanges` wraps the app's events and wakes the Settler for those the sources read, and
+`inbox.Config.Seen` for the user's seen marks, which no event says.
 
 ## Gathering (`gather.go`)
 
@@ -199,7 +246,8 @@ after every call that succeeds, and `MarkRead` and `MarkUnread` only when one ch
 entry is marked read when the user opens it, clicks its banner, opens its item's sheet, or marks it
 done, which moves it to the page's History, and unread again only by the user (**Mark unread**,
 which moves it back to New and the bell; [Read without
-asking](../guide/menu-bar.md#read-without-asking)).
+asking](../guide/menu-bar.md#read-without-asking)). The Settler marks the rest
+([Settling](#settling-settlego)).
 
 ## The session banners (`sessions.go`)
 
@@ -226,7 +274,7 @@ svcstatus, update, scriptrun, and Autopilot, among others, off it):
   org; [`internal/inbox`](inbox/README.md)).
 - **A release** (`releaseNotices`, `internal/core/adapters_release.go`, the release `Notifier`):
   `Notify` with `release_done`, `release_published`, or `release_failed`, its title, body, page,
-  and repository ([`internal/release`](release.md)).
+  and repository, which is its subject too ([`internal/release`](release.md)).
 - **A failed run** (`runFailures`, `adapters_runs.go`, `scriptrun.Config.Failed`): `Gather` with
   `run_failed`, the run's title, body, and repository, its `RunID`, and its start as `RunStarted`
   ([`internal/scriptrun`](scriptrun.md)).

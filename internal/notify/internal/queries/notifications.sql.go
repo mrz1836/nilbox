@@ -21,15 +21,27 @@ func (q *Queries) ClearReadNotifications(ctx context.Context) error {
 	return err
 }
 
+const forgetSettled = `-- name: ForgetSettled :exec
+DELETE FROM notifications
+WHERE once_key = ?1 AND once_key <> '' AND read_at IS NOT NULL AND settled_at IS NOT NULL
+`
+
+// ForgetSettled removes the notification with once_key that the app settled itself, so what
+// it told of is told again once it comes back. One the user read, or that is unread, stays.
+func (q *Queries) ForgetSettled(ctx context.Context, onceKey string) error {
+	_, err := q.db.ExecContext(ctx, forgetSettled, onceKey)
+	return err
+}
+
 const insertNotification = `-- name: InsertNotification :one
 INSERT INTO notifications (
     kind, created_at, item_id, item_kind, repo_owner, repo_name, number, title, url, author, detail, run_id,
     run_started, heading, autopilot_routine, autopilot_match, autopilot_run, autopilot_created, once_key,
-    security_card
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    security_card, subject
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id, kind, created_at, read_at, item_id, item_kind, repo_owner, repo_name, number, title, url,
     author, detail, run_id, run_started, heading, autopilot_routine, autopilot_match, autopilot_run,
-    autopilot_created, once_key, security_card
+    autopilot_created, once_key, security_card, subject, settled_at
 `
 
 type InsertNotificationParams struct {
@@ -53,6 +65,7 @@ type InsertNotificationParams struct {
 	AutopilotCreated string
 	OnceKey          string
 	SecurityCard     string
+	Subject          string
 }
 
 // InsertNotification stores one notification and returns it as stored, with its id.
@@ -78,6 +91,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.AutopilotCreated,
 		arg.OnceKey,
 		arg.SecurityCard,
+		arg.Subject,
 	)
 	var i Notification
 	err := row.Scan(
@@ -103,6 +117,8 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		&i.AutopilotCreated,
 		&i.OnceKey,
 		&i.SecurityCard,
+		&i.Subject,
+		&i.SettledAt,
 	)
 	return i, err
 }
@@ -110,7 +126,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 const listNotifications = `-- name: ListNotifications :many
 SELECT id, kind, created_at, read_at, item_id, item_kind, repo_owner, repo_name, number, title, url,
     author, detail, run_id, run_started, heading, autopilot_routine, autopilot_match, autopilot_run,
-    autopilot_created, once_key, security_card
+    autopilot_created, once_key, security_card, subject, settled_at
 FROM notifications
 ORDER BY created_at DESC, id DESC
 LIMIT ?1
@@ -150,6 +166,8 @@ func (q *Queries) ListNotifications(ctx context.Context, rowLimit int64) ([]Noti
 			&i.AutopilotCreated,
 			&i.OnceKey,
 			&i.SecurityCard,
+			&i.Subject,
+			&i.SettledAt,
 		); err != nil {
 			return nil, err
 		}
@@ -193,18 +211,78 @@ func (q *Queries) ListNotifiedItems(ctx context.Context) ([]*int64, error) {
 	return items, nil
 }
 
-const markAllRead = `-- name: MarkAllRead :exec
-UPDATE notifications SET read_at = ?1 WHERE read_at IS NULL
+const listUnsettled = `-- name: ListUnsettled :many
+SELECT id, kind, created_at, read_at, item_id, item_kind, repo_owner, repo_name, number, title, url,
+    author, detail, run_id, run_started, heading, autopilot_routine, autopilot_match, autopilot_run,
+    autopilot_created, once_key, security_card, subject, settled_at
+FROM notifications
+WHERE read_at IS NULL AND settled_at IS NULL
+ORDER BY id
 `
 
-// MarkAllRead marks every unread notification read at read_at.
+// ListUnsettled returns the unread notifications the app may settle, in the order they were
+// recorded: every one but those the user marked unread again.
+func (q *Queries) ListUnsettled(ctx context.Context) ([]Notification, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettled)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Notification{}
+	for rows.Next() {
+		var i Notification
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.CreatedAt,
+			&i.ReadAt,
+			&i.ItemID,
+			&i.ItemKind,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.Number,
+			&i.Title,
+			&i.URL,
+			&i.Author,
+			&i.Detail,
+			&i.RunID,
+			&i.RunStarted,
+			&i.Heading,
+			&i.AutopilotRoutine,
+			&i.AutopilotMatch,
+			&i.AutopilotRun,
+			&i.AutopilotCreated,
+			&i.OnceKey,
+			&i.SecurityCard,
+			&i.Subject,
+			&i.SettledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markAllRead = `-- name: MarkAllRead :exec
+UPDATE notifications SET read_at = ?1, settled_at = NULL WHERE read_at IS NULL
+`
+
+// MarkAllRead marks every unread notification read at read_at, by the user.
 func (q *Queries) MarkAllRead(ctx context.Context, readAt *time.Time) error {
 	_, err := q.db.ExecContext(ctx, markAllRead, readAt)
 	return err
 }
 
 const markRead = `-- name: MarkRead :execrows
-UPDATE notifications SET read_at = ?1 WHERE read_at IS NULL AND id IN (/*SLICE:ids*/?)
+UPDATE notifications SET read_at = ?1, settled_at = NULL
+WHERE read_at IS NULL AND id IN (/*SLICE:ids*/?)
 `
 
 type MarkReadParams struct {
@@ -212,8 +290,8 @@ type MarkReadParams struct {
 	Ids    []int64
 }
 
-// MarkRead marks the unread notifications among ids read at read_at, and returns how many it
-// marked.
+// MarkRead marks the unread notifications among ids read at read_at, by the user, and
+// returns how many it marked.
 func (q *Queries) MarkRead(ctx context.Context, arg MarkReadParams) (int64, error) {
 	query := markRead
 	var queryParams []interface{}
@@ -233,20 +311,27 @@ func (q *Queries) MarkRead(ctx context.Context, arg MarkReadParams) (int64, erro
 	return result.RowsAffected()
 }
 
-const markUnread = `-- name: MarkUnread :execrows
-UPDATE notifications SET read_at = NULL WHERE read_at IS NOT NULL AND id IN (/*SLICE:ids*/?)
+const markSettled = `-- name: MarkSettled :execrows
+UPDATE notifications SET read_at = ?1, settled_at = ?1
+WHERE read_at IS NULL AND notifications.settled_at IS NULL AND id IN (/*SLICE:ids*/?)
 `
 
-// MarkUnread marks the read notifications among ids unread again, and returns how many it
-// marked.
-func (q *Queries) MarkUnread(ctx context.Context, ids []int64) (int64, error) {
-	query := markUnread
+type MarkSettledParams struct {
+	SettledAt *time.Time
+	Ids       []int64
+}
+
+// MarkSettled settles, at settled_at, the notifications among ids that are still unread and
+// that the user didn't mark unread again, and returns how many it settled.
+func (q *Queries) MarkSettled(ctx context.Context, arg MarkSettledParams) (int64, error) {
+	query := markSettled
 	var queryParams []interface{}
-	if len(ids) > 0 {
-		for _, v := range ids {
+	queryParams = append(queryParams, arg.SettledAt)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
 			queryParams = append(queryParams, v)
 		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
 	} else {
 		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
 	}
@@ -255,6 +340,56 @@ func (q *Queries) MarkUnread(ctx context.Context, ids []int64) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const markUnread = `-- name: MarkUnread :execrows
+UPDATE notifications SET read_at = NULL, settled_at = ?1
+WHERE read_at IS NOT NULL AND id IN (/*SLICE:ids*/?)
+`
+
+type MarkUnreadParams struct {
+	KeptAt *time.Time
+	Ids    []int64
+}
+
+// MarkUnread marks the read notifications among ids unread again, and returns how many it
+// marked. kept_at, kept in settled_at, keeps the app from settling them.
+func (q *Queries) MarkUnread(ctx context.Context, arg MarkUnreadParams) (int64, error) {
+	query := markUnread
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.KeptAt)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const settleSubject = `-- name: SettleSubject :exec
+UPDATE notifications SET read_at = ?1, settled_at = ?1
+WHERE subject = ?2 AND subject <> '' AND read_at IS NULL AND notifications.settled_at IS NULL
+    AND id <> ?3
+`
+
+type SettleSubjectParams struct {
+	SettledAt *time.Time
+	Subject   string
+	ID        int64
+}
+
+// SettleSubject settles, at settled_at, the unread notifications about subject recorded
+// before the one with id, but those the user marked unread again.
+func (q *Queries) SettleSubject(ctx context.Context, arg SettleSubjectParams) error {
+	_, err := q.db.ExecContext(ctx, settleSubject, arg.SettledAt, arg.Subject, arg.ID)
+	return err
 }
 
 const trimNotifications = `-- name: TrimNotifications :exec

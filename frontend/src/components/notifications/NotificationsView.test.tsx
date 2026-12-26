@@ -539,12 +539,12 @@ describe('NotificationsView', () => {
       expect(threads.markRead).toHaveBeenLastCalledWith([4])
       expect(screen.queryByRole('button', { name: 'Mark read: Fix the parser' })).not.toBeInTheDocument()
 
-      // Done is the labelled action, first; read lines stay until it.
+      // Done is the labelled action, last, at the line's edge; read lines stay until it.
       const done = screen.getByRole('button', { name: 'Done: Add the widget cache' })
       const actions = within(done.parentElement as HTMLElement).getAllByRole('button')
 
       expect(done).toHaveTextContent('Done')
-      expect(actions[0]).toBe(done)
+      expect(actions.at(-1)).toBe(done)
       expect(screen.getByRole('button', { name: own('Fix the parser') })).toBeInTheDocument()
       await userEvent.click(done)
       expect(threads.markDone).toHaveBeenCalledExactlyOnceWith([1, 2])

@@ -70,7 +70,8 @@ export interface Notification {
 
     /**
      * Read reports whether the user is done with it: opened it, clicked its banner, opened
-     * its item, or marked it done. Opening the history marks nothing.
+     * its item, or marked it done, or the app settled it, once what it told of was over
+     * (Settler). Opening the history marks nothing.
      */
     "read": boolean;
 

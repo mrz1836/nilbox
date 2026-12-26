@@ -17,8 +17,9 @@ import (
 // actions record no time of GitHub's.
 //
 // A mark that changed an item empties the kept snapshot, so the next read shows it, but
-// tells no one the inbox changed: the window changes the card itself, and InboxUpdated
-// would wake Autopilot's engine on every sheet opening. Nothing is written to GitHub.
+// says nothing of the inbox changing: the window changes the card itself, and InboxUpdated
+// would wake Autopilot's engine on every sheet opening. Only Config.Seen hears of it, for
+// the notifications the user is done with. Nothing is written to GitHub.
 
 // MarkSeen records that the user saw the items with ids: each one's seen stamp becomes the
 // later of its last activity and now, so a read that lands after the mark with activity
@@ -75,9 +76,15 @@ func (s *Service) signedIn(ctx context.Context) (int64, error) {
 }
 
 // marked empties the kept snapshot once a mark changed n items, so the next read shows
-// them, and tells no one.
+// them, and tells Config.Seen alone.
 func (s *Service) marked(n int64) {
-	if n > 0 {
-		s.snapshots.empty()
+	if n == 0 {
+		return
+	}
+
+	s.snapshots.empty()
+
+	if s.seenSink != nil {
+		s.seenSink()
 	}
 }

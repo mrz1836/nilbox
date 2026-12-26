@@ -17,8 +17,9 @@ Notifications**, all on by default, and the **Autopilot** type on the
 A routine can turn its own banners on or off, whatever the switches say. More than three at once
 arrive as one banner that sums them up (*4 new from Autopilot*). Clicking an alert about an item
 opens the item, as an inbox arrival does, and the entry is marked read when the item's sheet
-opens; clicking one about no item, as a problem is, opens the Autopilot tab at its routine. When
-what it names is gone, as after **Clear history**, a toast says so.
+opens, or once you have [dealt with it](../menu-bar.md#read-without-asking), as when you give a
+match your OK in Activity; clicking one about no item, as a problem is, opens the Autopilot tab at
+its routine. When what it names is gone, as after **Clear history**, a toast says so.
 
 While Autopilot (beta) is on and a routine exists, the [menu bar](../menu-bar.md) menu has an
 **Autopilot** group after your lists: each agent working, *1 needs your OK* (*3 need your OK*),

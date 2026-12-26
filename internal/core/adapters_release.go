@@ -337,10 +337,13 @@ func (n releaseNotices) WorkflowFailed(ctx context.Context, notice release.Notic
 	n.notify(ctx, notify.Entry{Kind: notify.KindReleaseFailed}, notice)
 }
 
-// notify records notice as a notification of entry's kind, and shows its banner.
+// notify records notice as a notification of entry's kind, and shows its banner. It is the
+// newest word on the repository's releases, so it overtakes the ones before it: published,
+// that the tag reached GitHub; a release after it, that a workflow failed.
 func (n releaseNotices) notify(ctx context.Context, entry notify.Entry, notice release.Notice) {
 	entry.Title, entry.Body, entry.URL = notice.Title, notice.Body, notice.URL
 	entry.RepoOwner, entry.RepoName = notice.Repo.Owner, notice.Repo.Repo
+	entry.Subject = "release:" + notice.Repo.Key()
 
 	n.dispatcher.Notify(ctx, entry)
 }

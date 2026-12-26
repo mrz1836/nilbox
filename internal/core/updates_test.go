@@ -125,10 +125,12 @@ func TestTheUpdateNotificationSaysReadyOrAvailable(t *testing.T) {
 
 	assert.Equal(t, notify.Entry{
 		Kind: notify.KindUpdateReady, Title: brand.Name + " 0.3.0 is ready", Body: "Restart to update when you're ready.",
+		Key: "update:0.3.0", Subject: "update",
 	}, updateEntry(update.Notice{Version: "0.3.0", Ready: true}))
 
 	assert.Equal(t, notify.Entry{
 		Kind: notify.KindUpdateReady, Title: brand.Name + " 0.3.0 is available", Body: "Update when you're ready.",
+		Key: "update:0.3.0", Subject: "update",
 	}, updateEntry(update.Notice{Version: "0.3.0"}), "an entry with no URL brings the window forward")
 }
 

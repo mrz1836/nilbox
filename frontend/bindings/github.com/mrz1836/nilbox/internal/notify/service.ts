@@ -55,7 +55,8 @@ export function MarkRead(ids: number[] | null): $CancellablePromise<void> {
 
 /**
  * MarkUnread marks the notifications with ids unread again, which puts them back in the
- * bell's quick view. The window is told only when one was read.
+ * bell's quick view, where they stay until the user is done with them: the app settles none
+ * of them. The window is told only when one was read.
  */
 export function MarkUnread(ids: number[] | null): $CancellablePromise<void> {
     return $Call.ByID(2420423797, ids);

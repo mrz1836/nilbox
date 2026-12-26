@@ -21,6 +21,13 @@ RETURNING id;
 -- GetMatch returns one match, or sql.ErrNoRows.
 SELECT * FROM autopilot_matches WHERE id = sqlc.arg(id);
 
+-- name: ListMatchStandings :many
+-- ListMatchStandings returns where the matches among ids stand: when each was made, its
+-- state, and when it closed.
+SELECT id, state, created_at, closed_at FROM autopilot_matches
+WHERE id IN (sqlc.slice(ids))
+ORDER BY id;
+
 -- name: ListOpenMatches :many
 -- ListOpenMatches returns every open match, oldest first.
 SELECT * FROM autopilot_matches

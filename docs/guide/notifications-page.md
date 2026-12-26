@@ -30,9 +30,10 @@ or not a banner was shown, in two lists, each entry in exactly one:
 - **New** (where the tab opens) lists the unread, which the bell and the tab count. **Mark all
   done** marks them all read. With nothing new, it says *You're all caught up*, with **Show
   history**.
-- **History** lists the read: what you opened or marked done. **Clear history** forgets every
-  read notification, after asking; unread ones, banners, and settings stay. With nothing read yet,
-  it says *No history yet*.
+- **History** lists the read: what you opened or marked done, and what [cleared
+  itself](menu-bar.md#read-without-asking) once you had dealt with it. **Clear history** forgets
+  every read notification, after asking; unread ones, banners, and settings stay. With nothing read
+  yet, it says *No history yet*.
 
 **Type** is **Reviews**, **Assigned**, **Snoozes**, **Releases**, **Runs**, **Status**, **API
 budget**, **Updates**, **Autopilot** (its five kinds together, offered while Autopilot (beta) is
@@ -52,13 +53,14 @@ and **Settings**. It says why GitHub refuses the token, why the last check faile
 holds more than the newest 1,000. **Type** is **Pull requests**, **Issues**, **Releases**,
 **Actions** (workflow runs), or **Other**. A line whose item is merged or closed says so. Click a
 line to open it on GitHub, which marks its unread notifications read there, as GitHub does; the line
-stays in Inbox until it's done. Point at it for **✓ Done**, the labelled action, first, which takes
-it out of your GitHub inbox, then the quieter **Show in inbox** (while the inbox lists its item) and
-**Mark read**. With nothing left, it says *Your GitHub inbox is empty*. A large backlog of read
-notifications counts until it's done: [Mark all done](#mark-all-done) clears it. Each mark goes to
-GitHub at once, one line at a time, through the same paced lane as clearing. While Nilbox doesn't
-read your GitHub notifications, the tab says so and offers **Turn on**, which checks GitHub straight
-after.
+stays in Inbox until it's done. Point at it for **✓ Done**, the labelled action, which takes it out
+of your GitHub inbox. It is always at the line's right edge, so you can mark one line after another
+done without moving the pointer; the quieter **Show in inbox** (while the inbox lists its item) and
+**Mark read** come before it. With nothing left, it says *Your GitHub inbox is empty*. A large
+backlog of read notifications counts until it's done: [Mark all done](#mark-all-done) clears it.
+Each mark goes to GitHub at once, one line at a time, through the same paced lane as clearing. While
+Nilbox doesn't read your GitHub notifications, the tab says so and offers **Turn on**, which checks
+GitHub straight after.
 
 ## Mark all done
 

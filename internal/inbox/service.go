@@ -220,6 +220,10 @@ type Config struct {
 	// on it. It is told outside every lock and must return promptly. Nil tells no one.
 	Changed func(ids []int64)
 
+	// Seen is told that the user marked items read or unread, which InboxUpdated says nothing
+	// of (see seen.go). It must return promptly. Nil tells no one.
+	Seen func()
+
 	// Keep names the stored items something outside the inbox refers to, which the prune
 	// of old items keeps (see pruneOld); Keepers joins several. Nil keeps none beyond the
 	// inbox's own.
@@ -256,9 +260,11 @@ type Service struct {
 	logger   *slog.Logger
 
 	// watchSource gives the routines' searches, changedSink hears the items stored outside
-	// a whole refresh, and keep names the items something else refers to.
+	// a whole refresh, seenSink the user's marks, and keep names the items something else
+	// refers to.
 	watchSource WatchSource
 	changedSink func(ids []int64)
+	seenSink    func()
 	keep        ItemKeeper
 	marks       MarkKeeper
 
@@ -324,7 +330,7 @@ func NewService(cfg Config) *Service {
 		db: cfg.Pool, q: queries.New(cfg.Pool), prefs: prefs.New(cfg.Pool, c), tokens: cfg.Tokens,
 		client: cfg.Client, clock: c, events: event.Or(cfg.Events), arrivals: cfg.Arrivals, outcomes: cfg.Outcomes,
 		usage: cfg.Usage, logger: logging.Or(cfg.Logger), watchSource: cfg.Watches, changedSink: cfg.Changed,
-		keep: cfg.Keep, marks: cfg.Marks, passes: watchPasses{jobs: make(chan *watchJob, 1), ended: make(chan struct{})},
+		seenSink: cfg.Seen, keep: cfg.Keep, marks: cfg.Marks, passes: watchPasses{jobs: make(chan *watchJob, 1), ended: make(chan struct{})},
 		merges: merges, closes: newCloseQueue(merges.wake),
 		order: orderOf(cfg.Store), progressEvery: progress.Every,
 	}

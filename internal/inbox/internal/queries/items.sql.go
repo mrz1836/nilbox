@@ -1754,6 +1754,80 @@ func (q *Queries) ListRunningChecks(ctx context.Context, arg ListRunningChecksPa
 	return items, nil
 }
 
+const listStandings = `-- name: ListStandings :many
+SELECT i.id, i.state, i.closed_at, i.reason_review_requested, i.reason_pushed, i.reason_assigned,
+    i.viewer_review_at, i.seen_activity_at, ls.dismissed_at, ls.snoozed_until, ls.set_aside_by,
+    ls.updated_at AS triaged_at
+FROM items i
+LEFT JOIN item_local_state ls ON ls.item_id = i.id
+WHERE i.id IN (/*SLICE:ids*/?)
+ORDER BY i.id
+`
+
+type ListStandingsRow struct {
+	ID                    int64
+	State                 string
+	ClosedAt              *time.Time
+	ReasonReviewRequested bool
+	ReasonPushed          bool
+	ReasonAssigned        bool
+	ViewerReviewAt        *time.Time
+	SeenActivityAt        *time.Time
+	DismissedAt           *time.Time
+	SnoozedUntil          *time.Time
+	SetAsideBy            *int64
+	TriagedAt             *time.Time
+}
+
+// ListStandings returns where each stored item among ids stands: its state and when it
+// closed, the lists it is in, when the user's standing verdict on it was submitted, the
+// activity they last saw, and its triage, with when and by which routine it was last set.
+func (q *Queries) ListStandings(ctx context.Context, ids []int64) ([]ListStandingsRow, error) {
+	query := listStandings
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStandingsRow{}
+	for rows.Next() {
+		var i ListStandingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.State,
+			&i.ClosedAt,
+			&i.ReasonReviewRequested,
+			&i.ReasonPushed,
+			&i.ReasonAssigned,
+			&i.ViewerReviewAt,
+			&i.SeenActivityAt,
+			&i.DismissedAt,
+			&i.SnoozedUntil,
+			&i.SetAsideBy,
+			&i.TriagedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listViewerReviewSeen = `-- name: ListViewerReviewSeen :many
 SELECT node_id, viewer_review_seen_at FROM items
 WHERE account_id = ?1 AND viewer_review_seen_at IS NOT NULL

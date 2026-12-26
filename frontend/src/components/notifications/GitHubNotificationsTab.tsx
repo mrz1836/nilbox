@@ -129,7 +129,8 @@ export interface GitHubNotificationsTabProps {
 // with the counts, when GitHub was last checked, and Check now. Inbox lists every one still in the
 // GitHub inbox, read and unread, as the tab counts them: Done, not a read, takes one out. A line
 // opens on GitHub and is marked read there, and stays until Done; while the pointer or the focus is
-// on it, it offers ✓ Done first, then Show in inbox (while the inbox lists its item) and Mark read.
+// on it, it offers Show in inbox (while the inbox lists its item), Mark read, and, always at its
+// edge, ✓ Done.
 // Cleared shows what clearing is about to do, with Undo, and what it did. Every such mark goes to
 // GitHub at once, one line at a time. Mark all done… marks a backlog done in bulk, by age and
 // repository (BulkDoneDialog), in the background, with a band under the header that says how it

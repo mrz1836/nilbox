@@ -54,6 +54,7 @@ func reasonFlagDecisions() map[string]string {
 
 		// The reads for the routines.
 		"ListItemsByID":     "reads listed and watched items alike, for the Watching list",
+		"ListStandings":     "none: it tells whether an item is in the lists still; a pushed one waits for the user's review",
 		"ListWatchedItems":  "the routine's lists, and its searches' rows; GitHub's own lists only",
 		"PruneItems":        "prunes only an item in no list nor the fourth search, watched by no search, with no triage",
 		"ListWatchBaseline": "tells a listed item, whose details the refresh read, from a watched one; pushed is listed",

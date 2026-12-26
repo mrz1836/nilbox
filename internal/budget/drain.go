@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/brand"
@@ -193,8 +194,24 @@ func alertFor(d drainage, loc *time.Location) Alert {
 			brand.Name, countText(d.others), budgetLabel(d.resource), minutes(d.span)),
 		Body: fmt.Sprintf("At this pace it runs out around %s, before it refills at %s.",
 			d.runsOut.In(loc).Format("3:04 PM"), d.resetAt.In(loc).Format("3:04 PM")),
-		Key: "budget-draining-" + d.resource + "-" + strconv.FormatInt(d.resetAt.Unix(), 10),
+		Key: alertKeyPrefix + d.resource + "-" + strconv.FormatInt(d.resetAt.Unix(), 10),
 	}
+}
+
+// alertKeyPrefix starts every Alert's Key, before its budget and when that refills.
+const alertKeyPrefix = "budget-draining-"
+
+// AlertOver reports whether the budget the alert with key warned of has refilled by now, so
+// there is nothing left to do about it; false for a key no Alert has.
+func AlertOver(key string, now time.Time) bool {
+	rest, ok := strings.CutPrefix(key, alertKeyPrefix)
+	if !ok {
+		return false
+	}
+
+	reset, err := strconv.ParseInt(rest[strings.LastIndexByte(rest, '-')+1:], 10, 64)
+
+	return err == nil && !now.Before(time.Unix(reset, 0))
 }
 
 // countText writes n with a comma between each three digits: 1,800.

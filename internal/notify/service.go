@@ -252,9 +252,10 @@ func (s *Service) MarkRead(ctx context.Context, ids []int64) error {
 }
 
 // MarkUnread marks the notifications with ids unread again, which puts them back in the
-// bell's quick view. The window is told only when one was read.
+// bell's quick view, where they stay until the user is done with them: the app settles none
+// of them. The window is told only when one was read.
 func (s *Service) MarkUnread(ctx context.Context, ids []int64) error {
-	n, err := s.store.MarkUnread(ctx, ids)
+	n, err := s.store.MarkUnread(ctx, s.clock.Now(), ids)
 	if err != nil {
 		return err
 	}

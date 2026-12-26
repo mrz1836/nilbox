@@ -302,6 +302,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 		Deferred: []desktop.Worker{
 			c.Deferred, c.ToolFinder, c.Runs, c.ReleaseFollower, c.ServiceStatusChecker, c.UpdateWorker,
 			c.AutopilotEngine, c.PushWatcher, c.DescribeItWorker, c.SecuritySweeper, c.FixFollower,
+			c.NotificationSettler,
 		},
 		Updates:        c.Updates,
 		Autopilot:      c.ShellAutopilot,

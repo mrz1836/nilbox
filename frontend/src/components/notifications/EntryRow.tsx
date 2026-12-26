@@ -77,9 +77,14 @@ export const rowActionClass =
 export const rowDoneClass =
   'inline-flex h-7 items-center gap-1 rounded-full border border-border bg-surface pr-2.5 pl-2 text-xs font-medium text-text transition hover:border-accent/45 hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:cursor-default'
 
-// rowActionsClass shows a row's actions only while the pointer or the focus is on it.
-const rowActionsClass =
-  'absolute top-1.5 right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'
+// rowActionsShownClass shows a row's actions only while the pointer or the focus is on it.
+// They fade in, but go at once, as the time they cover comes back at once: fading out, they
+// would lie over it.
+export const rowActionsShownClass =
+  'opacity-0 group-focus-within:opacity-100 group-focus-within:transition-opacity group-hover:opacity-100 group-hover:transition-opacity'
+
+// rowActionsClass places a row's actions at its edge.
+const rowActionsClass = `absolute top-1.5 right-2 flex items-center gap-0.5 ${rowActionsShownClass}`
 
 export interface EntryRowProps {
   entry: AppNotification

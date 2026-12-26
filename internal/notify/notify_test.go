@@ -863,11 +863,11 @@ func TestMarkReadAndUnreadByID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, log.Unread)
 
-	n, err = s.MarkUnread(t.Context(), nil)
+	n, err = s.MarkUnread(t.Context(), testNow, nil)
 	require.NoError(t, err)
 	assert.Zero(t, n, "an empty list marks nothing")
 
-	n, err = s.MarkUnread(t.Context(), []int64{rows[0].ID, rows[2].ID, 9999})
+	n, err = s.MarkUnread(t.Context(), testNow, []int64{rows[0].ID, rows[2].ID, 9999})
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), n, "one already unread, and one the log doesn't hold, are left alone")
 	assert.Empty(t, stamp(t, f.pool, "read_at", rows[0].ID))
@@ -877,7 +877,7 @@ func TestMarkReadAndUnreadByID(t *testing.T) {
 
 	_, err = s.MarkRead(t.Context(), testNow, []int64{rows[0].ID})
 	require.ErrorContains(t, err, "mark the notifications read")
-	_, err = s.MarkUnread(t.Context(), []int64{rows[0].ID})
+	_, err = s.MarkUnread(t.Context(), testNow, []int64{rows[0].ID})
 	require.ErrorContains(t, err, "mark the notifications unread")
 }
 
