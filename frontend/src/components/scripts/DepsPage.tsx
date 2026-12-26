@@ -22,6 +22,7 @@ import { formatAge, formatAgo } from '../../lib/time'
 import type { ManifestsState } from '../../lib/useManifests'
 import { useMutation } from '../../lib/useMutation'
 import { useNowAs } from '../../lib/useNow'
+import { usePulls } from '../../lib/usePulls'
 import { useQuery } from '../../lib/useQuery'
 import { useSections, type OnSection, type StoredSections } from '../../lib/useSections'
 import { useSessions } from '../../lib/useSessions'
@@ -115,8 +116,9 @@ export interface DepsPageProps {
 // repository up to date, which moves it to Fresh at once, or unmarks it (a mark that fails
 // says why in the head). Its head says how many clones and modules it
 // lists and when it read them, or, in that place, how far the read under way has got, so
-// the rows never move; a way to read every clone again; which clones it leaves out; and
-// how old the page is when the last read failed. Above the groups sit a search over every
+// the rows never move; a way to fetch what is new on GitHub and read every clone again;
+// which clones it leaves out; how old the page is when the last read failed; and that GitHub
+// couldn't be asked. A clone that is behind offers its pull on its row (usePulls). Above the groups sit a search over every
 // group, which opens them all, a chip for each kind of module that keeps only the clones
 // with one, and a sort of each group (the dependencies that changed longest ago first, by
 // name, or the most modules first, the pinned repositories ahead in every one) remembered
@@ -148,6 +150,8 @@ export function DepsPage({
   // shower brings an upgrade's terminal tab forward from its row's tag, and its error says
   // in the head why it couldn't, until the next try.
   const shower = useMutation((sessionId: string) => focusSession(sessionId))
+  // pulls are the pulls the rows start, whose failure the head says.
+  const pulls = usePulls()
   const { page, error, refreshing, refreshError, progress, refresh, mark, marking, markError } = manifests
   const clones = page?.clones ?? noClones
   // placed is each clone's group as the clock stands, in the clones' order (groupsAt): the
@@ -236,6 +240,10 @@ export function DepsPage({
                           void mark(clone.repo, checked)
                         }}
                         marking={marking}
+                        onPull={() => {
+                          void pulls.pull(clone)
+                        }}
+                        pulling={pulls.pulling.has(clone.dir)}
                       />
                     ))}
                   </ul>
@@ -272,6 +280,7 @@ export function DepsPage({
           <button
             type="button"
             disabled={refreshing}
+            title="Fetch what is new on GitHub, then read every clone again"
             onClick={() => {
               void refresh()
             }}
@@ -284,12 +293,19 @@ export function DepsPage({
         {leftOut !== '' && <p className="text-xs text-muted">{leftOut}</p>}
         <ErrorText error={refreshError === '' ? '' : `Couldn’t read the clones again: ${refreshError}`} />
         <ErrorText error={markError} />
+        <ErrorText error={pulls.error} />
         <ErrorText error={shower.error} />
         {page !== null && page.error !== '' && (
           <p role="note" className="flex items-center gap-1.5 text-xs text-warning" title={page.error}>
             <AlertIcon className="size-3.5 shrink-0" />
             Couldn’t read the clones · <RelativeTime iso={page.checkedAt} show={oldAs} />
             <span className="sr-only">: {page.error}</span>
+          </p>
+        )}
+        {page !== null && page.upstreamError !== '' && (
+          <p role="note" className="flex items-center gap-1.5 text-xs text-warning">
+            <AlertIcon className="size-3.5 shrink-0" />
+            Couldn’t ask GitHub for newer commits, so this is what each clone last fetched: {page.upstreamError}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">

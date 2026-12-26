@@ -90,7 +90,11 @@ the row's empty space, unfolds `DepsDrawer.tsx`. The notes are the upgrade an ag
 (`upgradeSessions`, the sessions of number 0 and kind '' in `useSessions`' `byItem`, the one shown
 picked as a card's is, `cardSession`), then when the user marked it (`checkedAgo`, *checked 3d ago*,
 as of the clock, `checkedTitle` in its tooltip), then `cloneNotes` (none counted, or age unknown,
-base branch, or base branch not fetched, read at HEAD, shallow, not all read). The upgrade's tag, `UpgradeTag`, is a button while the
+base branch, or base branch not fetched, read at HEAD, shallow, not all read), before them all
+*couldn't fetch*, in amber, and *2 behind*, with why it wasn't pulled after the merge in its tooltip.
+While the clone is behind, **Pull** comes before its mark: `lib/usePulls.ts` starts
+`scripts.PullBranch` for it, holds the row's button at *Pulling…* until that run ends
+(`scriptruns:updated`), several clones' at once, and has the head say why one couldn't. The upgrade's tag, `UpgradeTag`, is a button while the
 session is `showable` (`lib/sessions`: not ended, and `canFocus`, the field a card's Show terminal
 waits on), which calls the page's `onShowTerminal`: `DepsPage` holds one `useMutation` over
 `focusSession` for every row's tag and shows its error in the head, beside `markError`, until the
@@ -114,7 +118,8 @@ one under way holds every mark back (`marking`), and one that fails says why in 
 
 `ScriptsView` reads the page through `lib/useManifests.ts` (`listManifests`, with refresh for Read
 again, following `manifests:progress`) each time the tab shows while Scripts is on, whichever page
-is open, for the rail's count of the clones in Stale (`staleCount`), and keeps one sheet or dialog
+is open, for the rail's count of the clones in Stale (`staleCount`), and again on every
+`clones:updated`, as after a merge, which Repo scripts' `BranchCheck` hears too; and keeps one sheet or dialog
 open at a time: a release request or a run it opens closes the Upgrade dialog.
 
 **Upgrade…** opens `DepsUpgradeSheet.tsx`, a dialog in the launch options' own frame (`LaunchFrame`,

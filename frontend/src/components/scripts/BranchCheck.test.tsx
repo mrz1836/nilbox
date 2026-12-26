@@ -39,6 +39,17 @@ describe('BranchCheck', () => {
     expect(screen.queryByRole('button', { name: /^Pull/ })).not.toBeInTheDocument()
   })
 
+  it('checks again once the clone moved without a click, as after a merge', async () => {
+    renderCheck()
+    await screen.findByText('Up to date')
+
+    platform.getBranchStatus.mockResolvedValue(branchStatus({ dir: '~/projects/sdk', state: 'behind' }))
+    send('clones:updated', {})
+
+    expect(await screen.findByText('Update available')).toBeVisible()
+    expect(platform.getBranchStatus).toHaveBeenLastCalledWith('~/projects/sdk', false)
+  })
+
   it('offers a pull when origin has newer commits', async () => {
     renderCheck(behind)
 

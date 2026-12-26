@@ -27,6 +27,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/backup"
 	"github.com/mrz1836/nilbox/internal/brand"
 	"github.com/mrz1836/nilbox/internal/budget"
+	"github.com/mrz1836/nilbox/internal/catchup"
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/clonelock"
 	"github.com/mrz1836/nilbox/internal/describeit"
@@ -404,6 +405,12 @@ type Core struct {
 	// bound.
 	ManifestsScans manifests.Scans
 
+	// CatchUp brings the clones of a repository up to date with GitHub once the inbox sees a
+	// pull request merge into it: the branch is fetched, and a clone on it pulled while
+	// Settings → Worktrees says to. The desktop shell runs it as deferred work, after Runs,
+	// which its pulls run through. It is not bound.
+	CatchUp *catchup.Service
+
 	// tokens holds the GitHub token the inbox and the worktree service borrow, until
 	// Close forgets it.
 	tokens *github.TokenSource
@@ -664,6 +671,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	sheetNotes := &sheetOutcomes{logger: logger}
 	// The Security tab hears the pull requests the inbox sees merge, once it is built, below.
 	securityNotes := &securityOutcomes{}
+	// The clones of a repository a pull request merges into are brought up to date; what does
+	// it is built once the worktrees and Repo scripts are, below.
+	cloneNotes := &catchUpOutcomes{}
 	// The push watch hears every change to the inbox, so it watches a pull request newly
 	// listed at once; it is built once the inbox is, below.
 	pushes := &pushWaker{}
@@ -681,7 +691,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Arrivals: dispatcher,
 		Outcomes: outcomesFanOut{
 			threads: ghThreadOutcomes{settler: ghthreads.NewSettler(ghThreads)}, engine: engine, sessions: sessionNotes,
-			sheets: sheetNotes, security: securityNotes,
+			sheets: sheetNotes, security: securityNotes, clones: cloneNotes,
 		},
 		Usage:   tracker,
 		Watches: watchSource,
@@ -935,8 +945,23 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The routines follow every change to the prompt library and the user's scripts; the
 	// follower is filled in once Autopilot's service is built, below.
 	routineFollows := &routineFollow{logger: logger}
-	repoScripts := newScripts(pool, opts, logger, deps, inboxStore, func(ctx context.Context) { routineFollows.follow(ctx) })
-	depsPage := newManifests(pool, opts, logger, deps, inboxStore, depsBases{store: defaultsStore})
+	// What shows the clones hears of each one a merge had fetched or pulled, and of each pull.
+	moved := &clonesMoved{events: opts.Events}
+	repoScripts := newScripts(pool, opts, logger, deps, inboxStore, scriptHooks{
+		changed: func(ctx context.Context) { routineFollows.follow(ctx) },
+		working: cloneWork{procs: procs.System{Run: runner}, agents: follow.ledger, runs: background}.Working,
+		pulled:  moved.Pulled,
+	})
+	// The clones are brought up to date with GitHub once a pull request merges, and before a
+	// read of the Deps page the user asks for.
+	cloneCatchUp := newCatchUp(catchUpDeps{
+		settings: prefs, store: inboxStore, tokens: tokens, client: client, runner: runner, git: shellGit,
+		locations: locations, sweeps: sweeps, scripts: repoScripts, listener: moved, opts: opts, logger: logger,
+	})
+	cloneNotes.clones = cloneCatchUp
+	depsPage := newManifests(pool, opts, logger, deps, inboxStore, depsBases{store: defaultsStore},
+		depsUpstream{clones: cloneCatchUp})
+	moved.deps, moved.scripts = depsPage, repoScripts
 
 	// What reads the inbox, the running checks, the Release page's running checks, and the
 	// worktrees again on its own does so as often as the settings say, and works its next
@@ -1161,6 +1186,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Scripts:               repoScripts,
 		Manifests:             depsPage,
 		ManifestsScans:        manifests.NewScans(depsPage),
+		CatchUp:               cloneCatchUp,
 		Updates:               update.NewService(updateEngine),
 		Autopilot:             routines,
 		AutopilotEngine:       engine.engine,
@@ -1299,14 +1325,23 @@ func newHooks(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps) *h
 	return svc
 }
 
+// scriptHooks are what the rest of the app hears of Repo scripts, every change to the
+// user's own scripts and the clone of each pull that ended, and tells it: who works in a
+// clone, for a pull after a merge.
+type scriptHooks struct {
+	changed func(context.Context)
+	working func(ctx context.Context, dir string) (string, error)
+	pulled  func(dir string)
+}
+
 // newScripts builds Repo scripts' service over the same clones, read-only git, runner, and
 // shell environment as the Hooks page's: magex as the integrations found it, the settings'
 // sources and where runs go, the default branches the inbox stored, and the trusted
 // commands in script_trust. The same read-only git reads a clone's branch status, and the
 // runner runs its pull. Run again works a script, or a pull, out afresh through its
-// Rerunner. changed hears every change to the user's own scripts.
+// Rerunner. hooks are what the rest of the app hears of it and tells it.
 func newScripts(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps, branches scripts.DefaultBranches,
-	changed func(context.Context),
+	hooks scriptHooks,
 ) *scripts.Service {
 	var runner func([]string, string) execpath.Runner
 
@@ -1319,7 +1354,7 @@ func newScripts(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps, 
 		BranchGit: deps.git, Branches: branches, Tools: scriptsTools{tools: deps.tools},
 		Settings: integrationSettings{settings: deps.settings}, Runs: deps.runs, History: deps.history, DB: pool,
 		Env: deps.shellEnv.Env, Shell: deps.shellEnv.Shell, Runner: runner, Home: opts.Home, Clock: opts.Clock,
-		Logger: logger, Changed: changed,
+		Logger: logger, Changed: hooks.changed, Working: hooks.working, Pulled: hooks.pulled,
 	})
 
 	rerun := scripts.NewRerunner(svc)
@@ -1336,14 +1371,15 @@ func newScripts(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps, 
 // the inbox stored, the base branches the launch defaults set (bases), the terminal the runs open in for a row's Open in terminal, and Finder
 // for a manifest's Reveal in Finder, and the database it keeps the repositories marked up to
 // date in. It reads every clone from its own git objects alone, so it needs no runner, lock,
-// or shell environment beyond git's.
+// or shell environment beyond git's; upstream has those behind GitHub fetched before a read
+// the user asks for.
 func newManifests(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps, branches manifests.DefaultBranches,
-	bases manifests.BaseBranches,
+	bases manifests.BaseBranches, upstream manifests.Upstream,
 ) *manifests.Service {
 	return manifests.NewService(manifests.Config{
 		Clones: hooksClones{settings: deps.settings, home: opts.Home, git: deps.runner, reader: deps.locations},
 		Git:    deps.git, Rules: releaseRules{prefs: prefsstore.New(pool, opts.Clock)}, Branches: branches, Bases: bases,
-		Terminal: &worktreeTerminal{opener: deps.terminal}, Reveal: revealer(deps.runner), DB: pool, Home: opts.Home,
+		Upstream: upstream, Terminal: &worktreeTerminal{opener: deps.terminal}, Reveal: revealer(deps.runner), DB: pool, Home: opts.Home,
 		Clock: opts.Clock, Events: opts.Events, Logger: logger,
 	})
 }

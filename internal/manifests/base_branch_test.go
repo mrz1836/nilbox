@@ -89,8 +89,8 @@ func TestTheSecurityTabReadsTheDefaultBranchBesideABaseBranch(t *testing.T) {
 	// Both reads are kept by their commit: a second read of the clones reads neither again.
 	r.git.counted()
 	r.list(true)
-	assert.Equal(t, map[string]int{callTrackingCommit: 2}, r.git.counted(),
-		"an unchanged clone with a base branch costs two rev-parses")
+	assert.Equal(t, map[string]int{callTrackingCommit: 2, callHead: 1, callCurrentBranch: 1}, r.git.counted(),
+		"an unchanged clone with a base branch costs three rev-parses, and one look at the branch it is on, not that one")
 
 	// With both branches at one commit, the default branch's read is the base branch's.
 	r.git.update(filepath.Join(r.root, "api"), func(fr *fakeRepo) { fr.tracking[mainBranch] = commitID(2) })

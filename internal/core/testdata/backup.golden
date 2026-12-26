@@ -21,6 +21,7 @@
     "codexApiKey": false,
     "worktreeAutoCleanup": true,
     "worktreeReviewCleanup": true,
+    "pullAfterMerge": true,
     "branches": {
       "own": true,
       "pullRequest": true,

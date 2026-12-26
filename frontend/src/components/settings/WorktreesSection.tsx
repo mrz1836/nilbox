@@ -5,6 +5,7 @@ import { useSettingsSave } from '../../lib/useSettingsSave'
 import {
   setBranchRules,
   setWorktreeAutoCleanup,
+  setPullAfterMerge,
   setWorktreeReviewCleanup,
   sweepWorktrees,
   type BranchRules,
@@ -17,7 +18,7 @@ import { useListChange } from './useListChange'
 
 // Field is where a refusal shows: under a cleanup switch, under the branch switches, or
 // under the protected branch field.
-type Field = 'cleanup' | 'review' | 'rules' | 'protected'
+type Field = 'cleanup' | 'review' | 'pull' | 'rules' | 'protected'
 
 // sameList reports whether two lists hold the same patterns in the same order.
 function sameList(a: readonly string[], b: readonly string[]): boolean {
@@ -58,7 +59,8 @@ const ruleSwitches: readonly RuleSwitch[] = [
 ]
 
 // WorktreesSection is the settings page's Worktrees section: whether finished worktrees
-// are cleaned up on their own, after merging and after reviewing, which branches go with a
+// are cleaned up on their own, after merging and after reviewing, whether a clone is pulled
+// after a merge into the branch it is on, which branches go with a
 // worktree or with the cleanup of merged branches, and the branches that never go.
 export function WorktreesSection({ settings: stored, onSaved }: SectionProps) {
   const id = useId()
@@ -143,6 +145,26 @@ export function WorktreesSection({ settings: stored, onSaved }: SectionProps) {
                 field: 'review',
                 // Turned on, it sweeps at once rather than at the next check.
                 ...(worktreeReviewCleanup ? { then: sweepNow } : {}),
+              })
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Pull after merging"
+          controlId={`${id}-pull`}
+          description="Pulls your clone, fast-forward only, once a pull request merges into the branch it’s on, unless it has uncommitted changes or commits of its own, or an agent is running in it. Whether or not this is on, what merged is fetched, so Deps stays current and your files stay as they are until you pull."
+          error={errorOf('pull')}
+        >
+          <Switch
+            id={`${id}-pull`}
+            checked={settings.pullAfterMerge}
+            disabled={busy}
+            describedBy={rowDescribedBy(`${id}-pull`, errorOf('pull'))}
+            onChange={(pullAfterMerge) => {
+              store({
+                shows: { pullAfterMerge },
+                call: () => setPullAfterMerge(pullAfterMerge),
+                field: 'pull',
               })
             }}
           />

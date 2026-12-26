@@ -19,6 +19,12 @@
 // package registry, through gitread's allowlist, so reading a clone runs no program it
 // names and reaches no network.
 //
+// Only a read the user asks for (List's refresh) reaches further, through Upstream, which
+// asks GitHub once where every clone's branches are and has the clones that are behind
+// fetched before they are read; and a clone fetched or pulled after a merge is told of
+// (Tell, Pulled), so the next List reads the clones again. A row says how far the clone's
+// own branch is behind what was read.
+//
 // A clone is as old as its stalest module that counts (Uncounted): a manifest that names
 // no dependency, or one under a fixtures or examples folder, is listed but doesn't count,
 // and a clone none of whose modules counts has no age. The user may mark a repository up
@@ -27,7 +33,7 @@
 // counted change (Clone.AgeFrom), put on the page as it is served, never read from a clone.
 //
 // What a clone's read found is kept in memory, by its folder and the commit read, so
-// reading an unchanged clone again costs one rev-parse; the page is kept FreshFor, while
+// reading an unchanged clone again costs a rev-parse or two; the page is kept FreshFor, while
 // the repository locations and the pinned and muted repositories stay as they were. A
 // read of the clones runs apart from the caller that started it, within ScanTimeout, and
 // Scans holds it to the app's lifetime.
@@ -153,6 +159,12 @@ type Page struct {
 	// failed while the one before it is shown, "" when it didn't.
 	CheckedAt string `json:"checkedAt"`
 	Error     string `json:"error"`
+
+	// UpstreamAt is when GitHub was last asked where the clones' branches are, those behind
+	// fetched then, RFC 3339, "" while the app runs without it having been; UpstreamError
+	// says why it couldn't be the last time the user asked, "" when it could.
+	UpstreamAt    string `json:"upstreamAt"`
+	UpstreamError string `json:"upstreamError"`
 }
 
 // Clone is one clone, as the page lists it.
@@ -220,6 +232,17 @@ type Clone struct {
 	FetchedAt string `json:"fetchedAt"`
 	Shallow   bool   `json:"shallow"`
 	Truncated bool   `json:"truncated"`
+
+	// Behind is how many commits the clone's own branch, Branch, is behind Tip, when the
+	// clone is on that branch with no commits of its own, so a pull brings it level; 0, with
+	// no Branch, otherwise. HeldWhy says why it wasn't pulled after the last merge, "" when
+	// nothing held it back. FetchError says why the clone couldn't be brought up to date with
+	// GitHub the last time that was tried, so Tip may be older than what is there, "" when
+	// it could.
+	Branch     string `json:"branch"`
+	Behind     int    `json:"behind"`
+	HeldWhy    string `json:"heldWhy"`
+	FetchError string `json:"fetchError"`
 
 	// Error says why the clone couldn't be read, "" when it could.
 	Error string `json:"error"`

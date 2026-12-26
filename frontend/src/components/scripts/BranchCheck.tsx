@@ -4,6 +4,7 @@ import { attempt } from '../../lib/call'
 import { isLive } from '../../lib/scriptRuns'
 import { formatDateTime } from '../../lib/time'
 import { useMutation } from '../../lib/useMutation'
+import { useOn } from '../../lib/useOn'
 import { useQuery } from '../../lib/useQuery'
 import { getBranchStatus, getScriptRun, on, pullBranch, type BranchState, type BranchStatus } from '../../platform'
 import { quietButtonClass } from '../controls'
@@ -70,7 +71,8 @@ interface BranchCheckProps {
 // commits on the branch the clone follows, and offers Pull only then: git's
 // fast-forward-only pull, which shows as a run beside the scripts. Origin's answer is kept
 // five minutes, and the refresh button asks it again. Once a pull ends, the status is read
-// again, from the answer the pull's own fetch left, and the page's scripts too. Each clone
+// again, from the answer the pull's own fetch left, and the page's scripts too; and it is
+// read again whenever a clone moved without a click, as after a merge. Each clone
 // has a check of its own: another clone starts afresh, never with a refresh asked or a pull
 // under way in the one before.
 export function BranchCheck(props: BranchCheckProps) {
@@ -125,6 +127,11 @@ function CloneBranchCheck({ dir, onStarted, onPulled }: BranchCheckProps) {
       void settle(pulling)
     })
   }, [pulling])
+
+  // A clone fetched or pulled after a merge has its status read again.
+  useOn('clones:updated', () => {
+    checkAgain(false)
+  })
 
   const startPull = async () => {
     const started = await pull.run()

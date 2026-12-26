@@ -14,6 +14,7 @@ export type {
     AutopilotTarget,
     AutopilotUpdated,
     BudgetUpdated,
+    ClonesUpdated,
     DescribeItProposals,
     DescribeItUpdated,
     EndedTogetherRequested,

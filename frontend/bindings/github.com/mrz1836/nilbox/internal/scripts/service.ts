@@ -91,6 +91,15 @@ export function Pull(dir: string): $CancellablePromise<number> {
 }
 
 /**
+ * PullBranch is Pull for a caller that knows the branch the clone at dir is on from its own
+ * read of it, as a Deps row does: it pulls branch, and is refused, as Pull is, once the
+ * clone is on another.
+ */
+export function PullBranch(dir: string, branch: string): $CancellablePromise<number> {
+    return $Call.ByID(3218236693, dir, branch);
+}
+
+/**
  * RepoNames returns the GitHub repositories of the clones in the repository locations,
  * owner/name, each once, sorted: what a script for chosen repositories can choose from,
  * and, through core, the launch defaults' targets (the Pinned and muted field and Add

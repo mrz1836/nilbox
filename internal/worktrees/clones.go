@@ -10,12 +10,20 @@ import (
 )
 
 // holdClone takes clone's lock for a worktree change and returns its release. While
-// another worktree change holds the clone it waits, until ctx ends: those are short, and
-// none waits on act while it holds a clone. Any other job, a run, fails it at once with an
-// error that names the run for the user, so nothing waits behind a run that could take
-// half an hour, least of all a removal holding act, which every launch then queues behind.
+// another worktree change, or a fetch, holds the clone it waits, until ctx ends: those are
+// short, and none waits on act while it holds a clone. Any other job, a run, fails it at
+// once with an error that names the run for the user, so nothing waits behind a run that
+// could take half an hour, least of all a removal holding act, which every launch then
+// queues behind.
 func (s *Service) holdClone(ctx context.Context, clone string) (func(), error) {
-	release, err := s.clones.LockWaitingFor(ctx, clone, s.worktreeHolder(clone), isWorktreeChange)
+	return s.holdCloneFor(ctx, clone, clonelock.KindWorktree)
+}
+
+// holdCloneFor is holdClone for a job of kind: a worktree change, or a Fetcher's fetch.
+func (s *Service) holdCloneFor(ctx context.Context, clone string, kind clonelock.Kind) (func(), error) {
+	holder := clonelock.Holder{Kind: kind, Repo: s.display(clone)}
+
+	release, err := s.clones.LockWaitingFor(ctx, clone, holder, isShort)
 
 	switch busy, isBusy := errors.AsType[*clonelock.BusyError](err); {
 	case isBusy:
@@ -50,7 +58,7 @@ func (s *Service) checkNoRun(clone string) error {
 func (s *Service) runUsing(clone string) (clonelock.Holder, bool) {
 	held, busy := s.clones.Holder(clone)
 
-	return held, busy && !isWorktreeChange(held)
+	return held, busy && !isShort(held)
 }
 
 // skippedClones returns the repositories a run is using, which the sweep leaves as they
@@ -80,7 +88,8 @@ func (s *Service) worktreeHolder(clone string) clonelock.Holder {
 	return clonelock.Holder{Kind: clonelock.KindWorktree, Repo: s.display(clone)}
 }
 
-// isWorktreeChange reports a holder that is a worktree change.
-func isWorktreeChange(held clonelock.Holder) bool {
-	return held.Kind == clonelock.KindWorktree
+// isShort reports a holder that lets go within seconds, a worktree change or a fetch, which
+// is waited for rather than named to the user.
+func isShort(held clonelock.Holder) bool {
+	return held.Kind == clonelock.KindWorktree || clonelock.IsFetch(held)
 }

@@ -311,6 +311,26 @@ func TestABusyCloneNamesItsHolderAndNeverQueues(t *testing.T) {
 	assert.Empty(t, h.e.slots, "no slot was taken")
 }
 
+func TestARunWaitsForAFetchTheAppRunsOnItsOwn(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	spec := h.spec(testutil.FakeRun{})
+
+	release, _, ok := h.locks.TryLock(spec.Dir, clonelock.Holder{Kind: clonelock.KindFetch, Repo: "acme-org/sdk"})
+	require.True(t, ok)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+
+	_, err := h.e.Start(ctx, spec)
+	require.ErrorIs(t, err, context.DeadlineExceeded, "the click waits, rather than fail for work the user never started")
+	assert.Empty(t, h.e.slots, "and leaves no slot taken")
+
+	time.AfterFunc(20*time.Millisecond, release)
+	h.start(spec)
+}
+
 func TestASecondRunOnACloneFailsWhileTheFirstGoes(t *testing.T) {
 	t.Parallel()
 

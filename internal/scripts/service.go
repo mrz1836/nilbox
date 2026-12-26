@@ -64,6 +64,7 @@ type BranchGit interface {
 	IndexLocked(ctx context.Context, dir string) (bool, error)
 	RemoteSetup(ctx context.Context, dir string) (gitread.Setup, error)
 	CloneConfig(ctx context.Context, dir string) error
+	Changes(ctx context.Context, dir string) ([]gitread.Change, error)
 }
 
 // DefaultBranches reads the default branch the app last stored for a repository, "" when
@@ -131,6 +132,16 @@ type Config struct {
 	// deleted, or copied, so what names one, as a routine's step does, follows it: a
 	// routine that runs a script renamed writes its new name. Optional.
 	Changed func(context.Context)
+
+	// Working says who works in the clone at dir itself, never in one of its worktrees, as
+	// in "Claude is running there", or "" for no one, so a pull after a merge
+	// (MergePulls) leaves the clone's files alone. Optional.
+	Working func(ctx context.Context, dir string) (string, error)
+
+	// Pulled is told the folder of each clone a pull ran in, once the pull has ended and let
+	// go of it, however it went, so what is shown of the clone is read again. It must return
+	// promptly. Optional.
+	Pulled func(dir string)
 }
 
 // Service lists each clone's scripts and runs them, asking first for a command from the
@@ -154,6 +165,10 @@ type Service struct {
 	clock     clock.Clock
 	logger    *slog.Logger
 	changed   func(context.Context)
+	working   func(ctx context.Context, dir string) (string, error)
+
+	// pulledClone is Config.Pulled.
+	pulledClone func(dir string)
 
 	// listing lists one copy of magex's built-ins at a time, and asking asks one clone's
 	// origin for its branches at a time.
@@ -185,6 +200,7 @@ func NewService(cfg Config) *Service {
 		settings: cfg.Settings, runs: cfg.Runs, history: cfg.History, trust: newTrustStore(cfg.DB, cfg.Clock),
 		yours: newYourStore(cfg.DB, cfg.Clock), env: cfg.Env, shell: cfg.Shell, runner: cfg.Runner,
 		scratch: cfg.Scratch, home: cfg.Home, clock: clock.Or(cfg.Clock), logger: logging.Or(cfg.Logger), changed: cfg.Changed,
+		working: cfg.Working, pulledClone: cfg.Pulled,
 		listed: map[string]listedBuiltins{}, mages: map[string]keptMagefiles{}, origins: map[string]keptOrigin{},
 		heads: map[string]keptHeads{}, shown: map[string]string{},
 	}

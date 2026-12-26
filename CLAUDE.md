@@ -161,17 +161,18 @@ These hold across packages, and most have a guard test in `internal/repoguard`.
 - **Processes.** Only `internal/execpath` starts a process (`TestOnlyExecpathStartsProcesses`,
   with named exceptions), and nothing runs `go install` or `sudo` (`TestNoGoInstall`,
   `TestNoSudo`).
-- **Git.** Nothing the app runs changes a clone's own checkout (`TestNoGitCommandChangesAClone`):
-  only `internal/worktrees/create.go` fetches or runs `git worktree add`, and the only
-  exceptions, each on the user's click, are a release's magex and Repo scripts' **Pull**
-  (`internal/scripts/pull.go`). A branch is deleted only with the conditional `git update-ref
-  -d <ref> <oid>`, never `git branch -d/-D`. Release, hooks, Repo scripts, and Deps read git
-  only through `internal/gitread`'s allowlist, and the commands that change a clone (a worktree's
-  creation, Pull) run under its guarded setups.
+- **Git.** Nothing the app runs changes a clone's own checkout (`TestNoGitCommandChangesAClone`)
+  but a release's magex, on the user's click, and the one pull (`internal/scripts/pull.go`), on
+  a click or, while **Pull after merging** is on, after a merge. Only
+  `internal/worktrees/create.go` fetches (`internal/catchup` through it) or runs `git worktree
+  add`. A branch is deleted only with the conditional `git update-ref -d <ref> <oid>`, never
+  `git branch -d/-D`. Release, hooks, Repo scripts, and Deps read git only through
+  `internal/gitread`'s allowlist, and the commands that change a clone run under its guarded
+  setups.
 - **Clone locks.** Every job that changes a clone holds that clone's lock from
   `internal/clonelock`, one `Set` that core builds and hands to each, keyed by
   `paths.Resolved`. Lock `act` before a clone's lock, never after. A run is never waited for:
-  a launch or a click fails at once with a sentence naming the run.
+  a launch or a click fails at once with a sentence naming the run (a fetch is waited for).
 - **Stable UUIDs.** Prompts, the user's scripts, and routines carry a `uuid` that never changes;
   a reference resolves it first (`draft.PromptIndex`, `draft.FindScript`), its name the fallback.
 - **Untrusted files.** A file a repository or an agent controls is read only through
@@ -274,13 +275,13 @@ that before changing the package, and put new design detail there, never here
 - [`internal/threadrules`](docs/architecture/threadrules.md): the rules for clearing
   GitHub notifications.
 - [`internal/ghthreads`](docs/architecture/ghthreads.md): mirrors the user's GitHub
-  notifications, marks threads done or read, and marks them done in bulk.
+  notifications, and marks threads done or read, in bulk too.
 - [`internal/statusprefs`](docs/architecture/statusprefs.md): the service status
   catalog and what the user watches.
 - [`internal/svcstatus`](docs/architecture/svcstatus.md): follows GitHub's, Claude's,
   and OpenAI's status pages.
 - [`internal/milestones`](docs/architecture/milestones.md): the log of the inbox at
-  nil: the streak, the achievements, and confetti at most once a day.
+  nil: the streak, the achievements, and confetti.
 - [`internal/secalerts`](docs/architecture/secalerts/README.md): the Security tab's alerts (Labs).
 
 **The sheets**
@@ -291,11 +292,11 @@ that before changing the package, and put new design detail there, never here
   close, labels and assignees, and the issue cache.
 - [`internal/timeline`](docs/architecture/timeline.md): the conversation both sheets show.
 - [`internal/avatars`](docs/architecture/avatars.md): the profile pictures the sheets
-  and the inbox's cards show, people's and bots'.
+  and the inbox's cards show.
 - [`internal/people`](docs/architecture/people.md): the local directory of who works on
-  each repository and who can be assigned there, and contacts.
+  each repository and can be assigned there, and contacts.
 - [`internal/assignees`](docs/architecture/assignees.md): whom both sheets' assignee
-  pickers offer, and when a read of GitHub is due.
+  pickers offer.
 - [`internal/bump`](docs/architecture/bump.md): reads a dependency update from a bot's pull request.
 
 **Agents and launches**
@@ -304,25 +305,27 @@ that before changing the package, and put new design detail there, never here
 - [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions launches start.
 - [`internal/endedtogether`](docs/architecture/endedtogether.md): resumes sessions that ended together.
 - [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist (`internal/fixlist`), and tells the author.
-- [`internal/pane`](docs/architecture/pane.md): drives the Pane app through its CLI.
+- [`internal/pane`](docs/architecture/pane.md): drives Pane through its CLI.
 
 **Clones and worktrees**
 
 - [`internal/localrepos`](docs/architecture/localrepos.md): finds the user's clones in
   the repository locations.
 - [`internal/pushwatch`](docs/architecture/pushwatch.md): notices a push made on this
-  Mac to an inbox pull request, by its branch's ref, and has it read again.
+  Mac to an inbox pull request, and has it read again.
+- [`internal/catchup`](docs/architecture/catchup.md): brings clones up to date
+  after a merge, and for Deps.
 - [`internal/worktrees`](docs/architecture/worktrees/README.md): makes (one per
   item per clone), records (`worklog`), and safely removes worktrees and their branches.
 - [`internal/gitread`](docs/architecture/gitread.md): the allowlisted read-only git, and
-  the guarded setups for the git commands that change a clone.
+  the guarded setups for what changes a clone.
 
 **Integrations and runs**
 
 - [`internal/integrations`](docs/architecture/integrations.md): finds, installs, and
   updates magex and go-pre-commit (`toolinstall` downloads and checks a release).
 - [`internal/scriptrun`](docs/architecture/scriptrun.md): runs and follows the
-  integrations' commands and a routine's background agent, never Describe it's turns.
+  integrations' commands and a routine's background agent.
 - [`internal/release`](docs/architecture/release.md): the Release page.
 - [`internal/hooks`](docs/architecture/hooks.md): the Hooks page.
 - [`internal/scripts`](docs/architecture/scripts.md): Repo scripts, and Pull.

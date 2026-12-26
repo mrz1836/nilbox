@@ -161,6 +161,34 @@ from the commit `Before` read is pulled. Core registers the `Verifier` (`scripts
 pulls, so one left going at a quit comes back after a restart with Stop held again and that same
 `Finish`. Run again pulls the same branch, its `Before` checking everything afresh.
 
+The bound `PullBranch(dir, branch)` is `Pull` for a caller that read the clone itself, as a Deps
+row does: it names the branch rather than take the one the last status was worked out on, and its
+`Before` refuses a clone since moved to another all the same. Every pull, once it has let go of the
+clone, tells `Config.Pulled`, so core has the Deps page read the clones again.
+
+## A pull after a merge
+
+`MergePulls` (`mergepull.go`, its own type, never bound) is the same pull with no click, for
+[internal/catchup](catchup.md): `Pull(ctx, dir, branch, number)` runs it as a run of its own, titled
+*Pull main after #146 merged* on the Runs page, and returns once it has ended. It follows its own
+setting, **Pull after merging**, not the Scripts integration's switch. No one is watching, so it
+holds back (`ErrHeld`, whose words the Deps row shows) wherever a pull could be unwelcome:
+
+- git in the middle of something there (`readBranch`, as a click's);
+- commits origin's branch lacks, which a fast-forward would fail on;
+- a tracked file changed. An untracked one holds nothing back: a fast-forward leaves it alone, and
+  git refuses one that would write over it;
+- a coding agent working in the clone itself (`Config.Working`, core's `cloneWork`): a session the
+  app follows, one started by hand (`agent.OfProcess`), or a routine's run, by its working folder. One
+  in a worktree inside the clone, whose folder has a `.git` of its own, doesn't count, nor does a
+  shell or an editor. When the processes can't be listed, it holds back too.
+
+A clone that doesn't follow the branch merged into where it is checked out is `ErrElsewhere`, with
+nothing to pull. One another job is using fails at once, naming it, and catchup tries again. The
+pull's own `Before` still checks the branch and works out git's guards under the clone's lock, so
+nothing here loosens what a click's pull may do. `ForgetOrigin` drops origin's branches as kept, for
+a clone catchup fetched.
+
 ## A routine's run of one of the user's scripts
 
 `Routines` (`routines.go`, its own type, never bound, since a `RoutineRun` holds a function) is how

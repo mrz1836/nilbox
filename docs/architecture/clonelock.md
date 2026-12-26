@@ -3,7 +3,7 @@
 [Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/clonelock`](../../internal/clonelock) · See also: [`internal/worktrees`](worktrees/README.md), [`internal/scriptrun`](scriptrun.md)
 
 `internal/clonelock/` keeps one clone-changing job at a time on each clone: a worktree made or
-removed, a release, a hooks install, a checks run, a script, or a pull. A tool updating itself, or
+removed, a release, a hooks install, a checks run, a script, a pull, or a fetch. A tool updating itself, or
 being installed, holds its folder the same way, and a routine's agent in the background holds the
 item's worktree. A job that finds its clone busy learns what holds it, which the window shows: "A
 release is using acme-org/sdk right now." The locks are in-process: they keep the app's own jobs
@@ -36,6 +36,10 @@ holds the clone.
 - **`TryLock(path, holder)`** takes the clone for the holder when it is free and returns its
   release, or returns the job that holds it and `false`, without waiting. The release may be
   called more than once (`sync.OnceFunc`): it drops the hold and closes `done`.
+- **A fetch** (`KindFetch`) is work the app does on its own, after a merge or for Deps' Read again
+  ([internal/catchup](catchup.md)), and lets go in seconds. So it is the one job a run waits for
+  (`IsFetch`, the engine's `lockClone`), and a worktree change waits for it as for another: the user's
+  click never fails for work they didn't start.
 - **`LockWaitingFor(ctx, path, holder, waitFor)`** waits while a job that `waitFor` accepts holds
   the clone, until `ctx` ends, and fails at once with a `*BusyError` naming a holder `waitFor`
   refuses. It fails at once, too, when `ctx` has already ended, even on a free clone, and a `ctx`

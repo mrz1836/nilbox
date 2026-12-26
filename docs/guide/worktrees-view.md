@@ -231,6 +231,23 @@ With [Pane](pane.md#after-a-worktree-is-removed) as your terminal, each worktree
 here or by the cleanup below, has its pane archived in Pane, and the item's next launch brings that
 pane back.
 
+## Pulling after a merge
+
+Once a pull request merges, whether you merged it in Nilbox or it shows merged at the next refresh,
+Nilbox brings your clones of that repository up to date with the branch it merged into. With **Pull
+after merging** on (**Settings → Worktrees**, on by default), a clone that is on that branch is
+pulled, as you would with `git pull`: fast-forward only, never a merge or a rebase, and listed on the
+[Runs page](runs.md) as *Pull main after #146 merged*. A clone is left as it is while:
+
+- a file git tracks there has uncommitted changes (files git doesn't track are fine, and stay);
+- its branch has commits that aren't on GitHub;
+- git is in the middle of a merge, a rebase, a cherry-pick, or a revert there;
+- a coding agent is running in the clone itself. One in a worktree doesn't count.
+
+Then, and for a clone on another branch, or with the setting off, Nilbox only fetches: it updates
+the clone's copy of GitHub's branch (`origin/main`), so [Deps](deps.md) is current, and touches none
+of your branches or files. The clone's row in Deps says why it wasn't pulled, and offers **Pull**.
+
 ## Cleaning up after a merge or a review
 
 A worktree stays after its session ends, so the next launch on the item resumes it, and no agent

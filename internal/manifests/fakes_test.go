@@ -44,6 +44,9 @@ const (
 	callBlob           = "Blob"
 	callShallow        = "Shallow"
 	callFetchHead      = "FetchHead"
+	callCurrentBranch  = "CurrentBranch"
+	callIsAncestor     = "IsAncestor"
+	callCommitsBetween = "CommitsBetween"
 )
 
 // fakeRepo is one clone as the fake git answers for it.
@@ -53,6 +56,12 @@ type fakeRepo struct {
 	originHead string
 	tracking   map[string]string
 	head       string
+
+	// branch is the branch the clone is on, behind how many commits its HEAD is behind any
+	// other commit, and diverged a HEAD with commits of its own.
+	branch   string
+	behind   int
+	diverged bool
 
 	// trees are each commit's files, blobs each object's contents, and changes each
 	// module's newest change, by changeKey.
@@ -209,6 +218,33 @@ func (g *fakeGit) FetchHead(_ context.Context, dir string) (string, error) {
 	}
 
 	return r.fetchHead, nil
+}
+
+func (g *fakeGit) CurrentBranch(_ context.Context, dir string) (string, error) {
+	r, ok := g.called(callCurrentBranch, dir)
+	if !ok {
+		return "", errNotARepo
+	}
+
+	return r.branch, nil
+}
+
+func (g *fakeGit) IsAncestor(_ context.Context, dir, _, _ string) (bool, error) {
+	r, ok := g.called(callIsAncestor, dir)
+	if !ok {
+		return false, errNotARepo
+	}
+
+	return !r.diverged, nil
+}
+
+func (g *fakeGit) CommitsBetween(_ context.Context, dir, _, _ string) (int, error) {
+	r, ok := g.called(callCommitsBetween, dir)
+	if !ok {
+		return 0, errNotARepo
+	}
+
+	return r.behind, nil
 }
 
 // set has the fake answer for the clone at dir from r.

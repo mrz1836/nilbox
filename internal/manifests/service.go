@@ -53,8 +53,8 @@ type BaseBranches interface {
 
 // Git is the read-only git Deps reads clones with, through gitread's allowlist: the
 // default branch's tip as the clone last fetched it, HEAD, a commit's tree, the newest
-// commit to change a manifest, a blob, whether the clone is shallow, and where its
-// FETCH_HEAD is. *gitread.Git.
+// commit to change a manifest, a blob, whether the clone is shallow, where its FETCH_HEAD
+// is, and how far the branch it is on is behind. *gitread.Git.
 type Git interface {
 	OriginHead(ctx context.Context, dir string) (string, error)
 	TrackingCommit(ctx context.Context, dir, branch string) (string, error)
@@ -64,6 +64,9 @@ type Git interface {
 	Blob(ctx context.Context, dir, oid string) ([]byte, error)
 	Shallow(ctx context.Context, dir string) (bool, error)
 	FetchHead(ctx context.Context, dir string) (string, error)
+	CurrentBranch(ctx context.Context, dir string) (string, error)
+	IsAncestor(ctx context.Context, dir, oid, of string) (bool, error)
+	CommitsBetween(ctx context.Context, dir, from, to string) (int, error)
 }
 
 // Config holds a Service's dependencies. Clones and Git are required.
@@ -81,6 +84,10 @@ type Config struct {
 	// reads a clone at when it has fetched it (see resolveTip). Without it, every clone is
 	// read at its default branch.
 	Bases BaseBranches
+
+	// Upstream brings the clones up to date with GitHub before a read the user asks for.
+	// Without it, every read is of what the clones last fetched.
+	Upstream Upstream
 
 	// Terminal opens the user's terminal in a clone, for a row's Open in terminal, and
 	// Reveal shows a manifest in Finder, for its Reveal in Finder. Without them, each
@@ -106,6 +113,7 @@ type Service struct {
 	rules    RuleSource
 	branches DefaultBranches
 	bases    BaseBranches
+	upstream Upstream
 	terminal FolderOpener
 	reveal   Revealer
 	checks   checkStore
@@ -117,6 +125,10 @@ type Service struct {
 	// scanning runs one read of the clones per set of locations at a time; a caller that
 	// comes while one runs gets its answer.
 	scanning flight.Group[struct{}]
+
+	// turn is held by the read of the clones going now, so one asked for since they moved,
+	// which shares no flight with it, starts from what it kept and is kept after it.
+	turn chan struct{}
 
 	// lifeMu guards what holds the page's calls and their reads to the app's lifetime
 	// (Scans): quitting refuses one once the app quits, and cancels ends each under way, by
@@ -134,7 +146,11 @@ type Service struct {
 	// for holding no module too); what each clone's last reads found (kept), by its folder
 	// resolved; and the pinned and muted repositories and the base branches as last read
 	// (lastRules, lastBases), and the repositories marked up to date (lastChecks), which
-	// stand while they can't be read.
+	// stand while they can't be read. moves counts the times a clone was told to have moved
+	// (Tell, Pulled), and scannedMoves is what it was as the last read began, so a read that
+	// began before a move is out of date; notes are what the last tries to bring the clones
+	// up to date left to say, by folder resolved; and upstreamAt and upstreamFailure are
+	// when GitHub was last asked, and why it couldn't be since.
 	mu         sync.Mutex
 	has        bool
 	roots      localrepos.Roots
@@ -148,25 +164,36 @@ type Service struct {
 	lastRules  reporules.Rules
 	lastBases  map[string]string
 	lastChecks map[string]time.Time
+
+	moves           int
+	scannedMoves    int
+	notes           map[string]upstreamNote
+	upstreamAt      time.Time
+	upstreamFailure string
 }
 
 // NewService returns a Service over cfg.
 func NewService(cfg Config) *Service {
 	return &Service{
-		clones: cfg.Clones, git: cfg.Git, rules: cfg.Rules, branches: cfg.Branches, bases: cfg.Bases,
+		clones: cfg.Clones, git: cfg.Git, rules: cfg.Rules, branches: cfg.Branches, bases: cfg.Bases, upstream: cfg.Upstream,
 		terminal: cfg.Terminal, reveal: cfg.Reveal, checks: newCheckStore(cfg.DB), home: cfg.Home,
 		clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
 		cancels: map[uint64]context.CancelFunc{}, kept: map[keptKey]keptClone{}, page: emptyPage(),
 		based: map[string]string{}, lastBases: map[string]string{}, lastChecks: map[string]time.Time{},
+		turn: make(chan struct{}, 1), notes: map[string]upstreamNote{},
 	}
 }
 
 // List returns the Deps page. It serves the last read of the clones while it is under
 // FreshFor old and was read from the repository locations, under the pinned and muted
-// repositories, and under the repositories' base branches, as they are now; refresh, or
-// anything else, reads every clone again, which costs one rev-parse for each clone whose
-// commit to read is unchanged (two for one with a base branch), and tells the window how
-// far it has got (event.ManifestsProgress). A read that fails keeps the
+// repositories, and under the repositories' base branches, as they are now, and no clone
+// was told to have moved since; anything else reads every clone again, which costs two
+// rev-parses for each clone whose commit to read is unchanged (three for one with a base
+// branch), and tells the window how far it has got (event.ManifestsProgress). refresh, the
+// user's click, reads them again whatever the last read's age, and first brings them up to
+// date with GitHub (Config.Upstream): one query says where every clone's branches are, and
+// only the clones that are behind are fetched. When GitHub can't be asked, the page says so
+// and shows what the clones last fetched. A read that fails keeps the
 // last page, with its error, until one succeeds. A read runs apart from the caller that
 // started it, within ScanTimeout: a caller whose context ends stops waiting, and the read
 // goes on for the next. The whole call runs within the app's lifetime (Scans): the app's
@@ -198,8 +225,8 @@ func (s *Service) readPage(ctx context.Context, refresh bool) (Page, error) {
 // readClones has the last read of the clones current, as List serves it: kept as it is
 // while it is under FreshFor old and was read from the repository locations, under the
 // pinned and muted repositories, and under the base branches, as they are now; read again
-// otherwise, or when refresh is set, a read the callers share, apart from the one that
-// started it, within ScanTimeout.
+// otherwise, or when refresh is set, once the clones are brought up to date with GitHub: a
+// read the callers share, apart from the one that started it, within ScanTimeout.
 func (s *Service) readClones(ctx context.Context, refresh bool) error {
 	roots, err := s.clones.Roots(ctx)
 	if err != nil {
@@ -223,20 +250,50 @@ func (s *Service) readClones(ctx context.Context, refresh bool) error {
 
 		defer done()
 
-		return struct{}{}, s.scanAll(ctx, roots, rules, bases)
+		if refresh {
+			s.catchUp(ctx, roots, rules, bases)
+		}
+
+		return struct{}{}, s.scanInTurn(ctx, roots, rules, bases, refresh)
 	}
 
-	_, err = s.scanning.Do(ctx, scanKey+roots.Key(), detached)
+	_, err = s.scanning.Do(ctx, s.scanKey(roots, refresh), detached)
 
 	return err
 }
 
-// scanKey starts the key a read of the clones runs under, one at a time, with the
-// locations' key after it.
-const scanKey = "all\x00"
+// scanInTurn reads the clones once the read going now has ended, unless that one left a
+// read that may be served as it is and refresh isn't set.
+func (s *Service) scanInTurn(ctx context.Context, roots localrepos.Roots, rules reporules.Rules,
+	bases map[string]string, refresh bool,
+) error {
+	select {
+	case s.turn <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	defer func() { <-s.turn }()
+
+	if !refresh && s.fresh(roots, rules, bases) {
+		return nil
+	}
+
+	return s.scanAll(ctx, roots, rules, bases)
+}
+
+// scanKey is the key a read of the clones runs under, one at a time: whether it brings them
+// up to date first, how many times a clone was told to have moved, so a caller that comes
+// after one never gets the answer of a read begun before it, and the locations.
+func (s *Service) scanKey(roots localrepos.Roots, refresh bool) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return fmt.Sprintf("%t\x00%d\x00%s", refresh, s.moves, roots.Key())
+}
 
 // fresh reports whether the last read may be served as it is: one landed under FreshFor
-// ago, from roots, under rules and bases.
+// ago, from roots, under rules and bases, with no clone told to have moved since it began.
 func (s *Service) fresh(roots localrepos.Roots, rules reporules.Rules, bases map[string]string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -244,7 +301,7 @@ func (s *Service) fresh(roots localrepos.Roots, rules reporules.Rules, bases map
 	age := s.clock.Now().Sub(s.scanned)
 
 	return s.has && s.roots.Equal(roots) && s.ruled.Equal(rules) && maps.Equal(s.based, bases) && age >= 0 &&
-		age < FreshFor
+		age < FreshFor && s.scannedMoves == s.moves
 }
 
 // readRules reads the pinned and muted repositories as they are now. Rules that can't be
@@ -324,6 +381,7 @@ func (s *Service) lastPage() Page {
 	}
 
 	out.CheckedAt, out.Error = stamp(s.scanned), s.failure
+	out.UpstreamAt, out.UpstreamError = stamp(s.upstreamAt), s.upstreamFailure
 
 	return out
 }

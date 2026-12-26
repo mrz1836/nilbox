@@ -59,6 +59,7 @@ func TestWindowEventsGoOnToThePage(t *testing.T) {
 		event.HooksUpdated{},
 		event.WorktreesProgress{},
 		event.ManifestsProgress{},
+		event.ClonesUpdated{},
 		event.GHThreadsUpdated{},
 		event.GHThreadsBulk{},
 		event.ServiceStatusUpdated{},

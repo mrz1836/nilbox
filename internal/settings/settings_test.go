@@ -81,6 +81,7 @@ func TestPrefDefaults(t *testing.T) {
 		WorktreeDefault:       true,
 		WorktreeAutoCleanup:   true,
 		WorktreeReviewCleanup: true,
+		PullAfterMerge:        true,
 		Terminal:              "iterm2",
 		FollowSessions:        true,
 		PaneAddsClones:        true,
@@ -357,6 +358,7 @@ func TestSettersPersist(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(svc.SetDefaultAgent(t.Context(), agent.Codex)))
 	require.NoError(t, testutil.ErrOf(svc.SetDefaultProfile(t.Context(), agent.Codex, "work")))
 	require.NoError(t, testutil.ErrOf(svc.SetWorktreeDefault(t.Context(), false)))
+	require.NoError(t, testutil.ErrOf(svc.SetPullAfterMerge(t.Context(), false)))
 	require.NoError(t, testutil.ErrOf(svc.SetWorktreeAutoCleanup(t.Context(), false)))
 	require.NoError(t, testutil.ErrOf(svc.SetWorktreeReviewCleanup(t.Context(), false)))
 	require.NoError(t, testutil.ErrOf(svc.SetTerminal(t.Context(), TerminalApp)))
@@ -860,6 +862,10 @@ func TestSettersReturnTheStoredSettings(t *testing.T) {
 		{
 			"worktree cleanup", func() (Settings, error) { return svc.SetWorktreeAutoCleanup(ctx, false) },
 			func(s Settings) any { return s.WorktreeAutoCleanup }, false,
+		},
+		{
+			"pull after merging", func() (Settings, error) { return svc.SetPullAfterMerge(ctx, false) },
+			func(s Settings) any { return s.PullAfterMerge }, false,
 		},
 		{
 			"worktree cleanup after reviewing", func() (Settings, error) { return svc.SetWorktreeReviewCleanup(ctx, false) },

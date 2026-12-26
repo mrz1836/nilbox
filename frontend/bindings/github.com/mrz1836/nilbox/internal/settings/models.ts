@@ -449,6 +449,12 @@ export interface Settings {
     "worktreeReviewCleanup": boolean;
 
     /**
+     * PullAfterMerge pulls the clone, fast-forward only, once a pull request merged into the
+     * branch it is on, when nothing there would be in the way.
+     */
+    "pullAfterMerge": boolean;
+
+    /**
      * Terminal is TerminalITerm2, TerminalWarp, TerminalApp, or TerminalPane.
      */
     "terminal": terminal$0.ID;

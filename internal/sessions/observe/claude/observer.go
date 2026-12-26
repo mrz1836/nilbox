@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -627,16 +626,12 @@ func (s *processScan) in(ctx context.Context, dir string) (pid int, others, ok b
 	return pid, others, true
 }
 
-// versionName is the name of a Claude Code build as its native installer lays it out, a
-// file named for its version, such as 2.1.319, which the OS then reports as the command.
-var versionName = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-
 // isClaudeCommand reports a process running Claude Code: the claude command, or a build
-// named for its version.
+// named for its version (agent.OfProcess).
 func isClaudeCommand(command string) bool {
-	name := filepath.Base(command)
+	a, ok := agent.OfProcess(command)
 
-	return name == agentInfo().Command || versionName.MatchString(name)
+	return ok && a.ID == agent.Claude
 }
 
 // agentInfo is Claude Code's spec.

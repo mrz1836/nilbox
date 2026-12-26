@@ -243,6 +243,7 @@ before changing it.
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [`internal/localrepos`](architecture/localrepos.md)  | Finds the user's clones in the clone root and the other repository locations                  |
 | [`internal/pushwatch`](architecture/pushwatch.md)    | Notices a push made on this Mac to an inbox pull request, and has it read again               |
+| [`internal/catchup`](architecture/catchup.md)        | Fetches, or pulls, a repository's clones after a merge, and those behind when Deps is read again |
 | [`internal/worktrees`](architecture/worktrees/README.md)    | Makes the app's worktrees, records them, and removes them and their branches safely           |
 | [In use, and agent locks](architecture/worktrees/in-use.md) | The running processes that hold a worktree, stopping one left behind, and Claude Code's locks |
 | [`internal/gitread`](architecture/gitread.md)        | The allowlisted read-only git, and the guarded setups for the git commands that change a clone |

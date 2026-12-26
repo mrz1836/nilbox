@@ -594,10 +594,26 @@ func (h holds) free() {
 	}
 }
 
+// lockClone takes the clone's lock for spec's run and returns its release. A clone another
+// job holds fails it at once, naming the job for the user, but a fetch the app runs on its
+// own, which lets go in seconds, is waited for.
+func (e *Engine) lockClone(ctx context.Context, spec Spec) (func(), error) {
+	release, err := e.locks.LockWaitingFor(ctx, spec.Dir, clonelock.Holder{
+		Kind: spec.Kind.lockKind(), Repo: e.where(spec.Repo, spec.Dir), Title: spec.Title,
+	}, clonelock.IsFetch)
+
+	if busy, ok := errors.AsType[*clonelock.BusyError](err); ok {
+		return nil, uierr.New(busy.Error(), busy)
+	}
+
+	return release, err
+}
+
 // hold takes, for a run in the app, a slot, then the clone's lock, then runs spec.Before,
 // which may set spec's command. The slot comes first, so a run that waits for one never
-// holds its clone while it waits: the clone's lock is only ever tried, and a busy clone
-// fails the start at once.
+// holds its clone while it waits: a busy clone fails the start at once, unless a fetch the
+// app runs on its own holds it (clonelock.IsFetch), which lets go in seconds and is waited
+// for, so background work never fails the user's click.
 func (e *Engine) hold(ctx context.Context, spec *Spec) (holds, error) {
 	var h holds
 
@@ -610,15 +626,11 @@ func (e *Engine) hold(ctx context.Context, spec *Spec) (holds, error) {
 		h.slot = slot
 	}
 
-	release, held, ok := e.locks.TryLock(spec.Dir, clonelock.Holder{
-		Kind: spec.Kind.lockKind(), Repo: e.where(spec.Repo, spec.Dir), Title: spec.Title,
-	})
-	if !ok {
+	release, err := e.lockClone(ctx, *spec)
+	if err != nil {
 		h.free()
 
-		busy := &clonelock.BusyError{Holder: held}
-
-		return holds{}, uierr.New(busy.Error(), busy)
+		return holds{}, err
 	}
 
 	h.lock = release

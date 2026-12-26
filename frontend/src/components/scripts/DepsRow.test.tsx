@@ -74,6 +74,33 @@ function edge(row: HTMLElement): Element | null {
 }
 
 describe('DepsRow', () => {
+  it('offers Pull only while the clone is behind', async () => {
+    const onPull = vi.fn<() => void>()
+    const behind = manifestsClone({ branch: 'master', behind: 3 })
+
+    renderRow(behind, { onPull })
+    expect(screen.getByText('3 behind')).toBeVisible()
+
+    const button = screen.getByRole('button', { name: 'Pull master in acme-org/api-server' })
+    expect(button).toHaveAttribute('title', 'Fast-forward master by 3 commits to origin/master')
+
+    await userEvent.click(button)
+    expect(onPull).toHaveBeenCalledOnce()
+  })
+
+  it('holds Pull back while it pulls, and offers none on a clone that is level', () => {
+    renderRow(manifestsClone({ branch: 'master', behind: 3 }), { onPull: vi.fn(), pulling: true })
+    expect(screen.getByRole('button', { name: 'Pulling master in acme-org/api-server' })).toBeDisabled()
+
+    renderRow(manifestsClone({ repo: 'acme-org/level' }), { onPull: vi.fn() })
+    expect(screen.queryByRole('button', { name: /in acme-org\/level/ })).not.toBeInTheDocument()
+  })
+
+  it('marks a clone that couldn’t be fetched in amber, with why', () => {
+    renderRow(manifestsClone({ fetchError: 'Couldn’t fetch origin/master: no route.' }))
+    expect(screen.getByTitle(/no route/)).toHaveClass('text-warning')
+  })
+
   it('lays a clone out on one line: its edge, repository, modules, tools, stalest manifest, and age', () => {
     const { row } = renderRow()
     const r = within(row())

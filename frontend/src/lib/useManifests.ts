@@ -25,7 +25,8 @@ export interface ManifestsState {
   // progress is how far the read under way has got, or null while none is, or before it
   // first says.
   progress: ManifestsProgress | null
-  // refresh reads every clone again now, whatever the page's age.
+  // refresh reads every clone again now, whatever the page's age, once those behind GitHub
+  // have been fetched.
   refresh: () => Promise<void>
   // mark marks the repository "owner/name" up to date (checked) or unmarks it, and shows
   // the page the service returns, every clone of it moved to its group at once; marking
@@ -37,7 +38,8 @@ export interface ManifestsState {
 
 // useManifests reads the Deps page's clones each time the tab shows (the service serves
 // its last read while it is under five minutes old, and reads every clone again after,
-// which costs one rev-parse for each clone whose commit is unchanged), and follows how
+// which costs two rev-parses for each clone whose commit is unchanged), and again whenever
+// the shell says a clone moved, as one fetched or pulled after a merge, and follows how
 // far each read has got. While enabled is false, as while the Scripts integration is off,
 // nothing is read.
 export function useManifests(enabled: boolean): ManifestsState {
@@ -52,6 +54,14 @@ export function useManifests(enabled: boolean): ManifestsState {
     'manifests:progress',
     (progress) => {
       setHeard(progress)
+    },
+    enabled,
+  )
+
+  useOn(
+    'clones:updated',
+    () => {
+      void query.refetch()
     },
     enabled,
   )

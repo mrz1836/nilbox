@@ -159,7 +159,7 @@ export const sectionInfo: Readonly<Record<SettingsSection, { label: string; desc
   worktrees: {
     label: 'Worktrees',
     description:
-      'How the worktrees sessions run in are cleaned up, which branches go with them, and the branches that never go.',
+      'How the worktrees sessions run in are cleaned up, whether a merge pulls your clone, which branches go with a worktree, and the branches that never go.',
   },
   profiles: {
     label: 'Profiles',
@@ -736,6 +736,7 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       label: 'Clean up after reviewing',
       keywords: ['review worktrees', 'approved', 'changes requested', 'temporary worktrees', 'sweep'],
     },
+    { label: 'Pull after merging', keywords: ['git pull', 'fast-forward', 'fetch', 'update clones', 'deps'] },
     { label: 'Branches', keywords: ['delete branches', 'branch rules'] },
     { label: 'Delete the worktree’s own branch', keywords: ['own branch'] },
     { label: 'Delete the pull request’s branch', keywords: ['PR branch', 'head branch'] },

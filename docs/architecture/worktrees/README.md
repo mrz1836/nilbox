@@ -24,9 +24,12 @@ fetched and no copy was fetched before, the error wraps `ErrStartUnfetched`, whi
 words with where a base branch was set; the package itself knows nothing of launch defaults.
 
 Only `internal/worktrees/create.go` fetches or runs `git worktree add` (Repo scripts' pull, in
-[internal/scripts](../scripts.md), fetches only as `git pull` itself does), and nothing the app runs
+[internal/scripts](../scripts.md), fetches only as `git pull` itself does). Its `Fetcher`, never bound,
+is the same fetch outside any worktree's making, of one of origin's branches into the clone's own
+copy of it, for [internal/catchup](../catchup.md); it holds the clone's lock but not `act`, since it
+touches no worktree. Nothing the app runs
 changes a clone's own checkout; `TestNoGitCommandChangesAClone` in `internal/repoguard` fails the
-build otherwise. There are two exceptions, each on the user's click. A tool the user turned on: a
+build otherwise. There are two exceptions. A tool the user turned on: a
 release's magex switches to the branch, pulls, tags, and pushes the tag (`internal/release`), and
 the app only starts it and checks afterwards where the tag and the clone are. And Repo scripts'
 **Pull**: a fast-forward-only pull of the branch a clone is on from the branch it follows on origin
@@ -98,7 +101,7 @@ protected, or a remote's default never is.
 
 Every job that changes a clone holds that clone's lock from `internal/clonelock`, one `Set` that
 core builds and hands to each, keyed by `paths.Resolved`. Lock `act` before a clone's lock, never
-after. Worktree changes wait only for one another. A run (a release, checks, a script) is never
+after. Worktree changes wait only for one another and for a fetch. A run (a release, checks, a script) is never
 waited for: a launch or a click fails at once with a sentence naming the run, and the sweep and a
 listing's forgetting of a record skip the clone until next time.
 

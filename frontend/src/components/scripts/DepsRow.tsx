@@ -12,6 +12,7 @@ import {
   markTitle,
   modulesText,
   modulesTitle,
+  pullTitle,
   staleTone,
   toolsText,
   type DepsGroup,
@@ -248,10 +249,13 @@ function UpgradeTag({ session, agents, onShow }: UpgradeTagProps) {
   )
 }
 
-// NoteMark is one note about how a clone was read, muted, its sentence in its tooltip.
+// NoteMark is one note about how a clone was read, muted, or in amber for one that couldn't
+// be fetched, whose ages may be out of date; its sentence is in its tooltip.
 function NoteMark({ note }: { note: DepsNote }) {
+  const tone = note.kind === 'unfetched' ? 'text-warning' : 'text-muted'
+
   return (
-    <span title={note.title} className="inline-flex min-w-0 cursor-help items-center text-muted">
+    <span title={note.title} className={`inline-flex min-w-0 cursor-help items-center ${tone}`}>
       <span className="truncate">{note.text}</span>
     </span>
   )
@@ -342,6 +346,10 @@ export interface DepsRowProps {
   // none.
   onMark?: ((checked: boolean) => void) | undefined
   marking?: boolean
+  // onPull pulls the clone's branch, and pulling reports that pull under way; without onPull
+  // the row offers none.
+  onPull?: (() => void) | undefined
+  pulling?: boolean
 }
 
 // noAgents names no agent, until the agents are listed: each goes by its ID.
@@ -352,7 +360,8 @@ const noAgents: readonly AgentInfo[] = []
 // each kind it holds, the tools it is set up for, its stalest manifest (or why it couldn't
 // be read), what to know about it (an upgrade an agent works on there, whose tag brings its
 // terminal tab forward while it can, when the user marked it up to date, then how it was
-// read), that manifest's age, its mark up to date (a quiet icon, green while the mark
+// read), that manifest's age, Pull while its own branch is behind what was read, its mark up
+// to date (a quiet icon, green while the mark
 // holds, and marking again one that aged: markAction), Upgrade…, quiet until the row is
 // hovered, and the chevron that unfolds its drawer, which gets the upgrade too. A click on the row's empty space unfolds it too, a pointer's
 // shortcut for the chevron, which the keyboard reaches: → unfolds, ← folds, and ↑ and ↓
@@ -369,6 +378,8 @@ export function DepsRow({
   onUpgrade,
   onMark,
   marking = false,
+  onPull,
+  pulling = false,
 }: DepsRowProps) {
   const drawerId = useId()
   const tone = useNowAs((now) => staleTone(now, clone))
@@ -441,6 +452,18 @@ export function DepsRow({
           data-row-controls
           className="col-start-8 row-start-1 flex items-center gap-1 justify-self-end @max-xl:col-start-4"
         >
+          {onPull !== undefined && (clone.behind > 0 || pulling) && (
+            <button
+              type="button"
+              aria-label={`${pulling ? 'Pulling' : 'Pull'} ${clone.branch} in ${clone.repo}`}
+              title={pullTitle(clone)}
+              disabled={pulling}
+              onClick={onPull}
+              className={rowButtonClass}
+            >
+              {pulling ? 'Pulling…' : 'Pull'}
+            </button>
+          )}
           {onMark !== undefined && action !== null && (
             <button
               type="button"

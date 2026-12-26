@@ -6,8 +6,28 @@
 is on GitHub, with each Go module's `go.mod` and each JavaScript package's `package.json` in it
 and how long ago their dependencies last changed, and upgrades any of them with a coding agent
 that works in a fresh worktree and opens a pull request. The page reads your clones' own git
-history alone: it never asks GitHub or a package registry what is out of date, so it works
-offline and signed out, and finding what is outdated is the agent's job.
+history: it never asks a package registry what is out of date, which is the agent's job to find, and
+it works offline and signed out, showing what each clone last fetched.
+
+## Staying current
+
+- **After a merge:** once a pull request merges, in Nilbox or on GitHub, Nilbox fetches what merged
+  into your clones of that repository, and the page changes by itself: an upgrade that merged moves
+  its clone to Fresh with no click. A clone that is on that branch is pulled too, while **Settings →
+  Worktrees → Pull after merging** is on, unless something there is in the way
+  ([Pulling after a merge](worktrees-view.md#pulling-after-a-merge)).
+- **Read again** catches up with everything else, such as a merge by someone else in a repository
+  whose pull requests aren't in your inbox. It asks GitHub once where every clone's default branch
+  is (and its base branch, where one is set), fetches only the clones that are behind, then reads
+  them all. The head says how far it has got (*Asking GitHub for newer commits…*, *Fetching newer
+  commits · 12 of 83*). It never pulls. When GitHub can't be asked, as offline or signed out, the head
+  says so and the page shows what each clone last fetched.
+- **2 behind** on a row says your own branch hasn't caught up with what the page read, and why it
+  wasn't pulled after the merge, in its tooltip. **Pull** beside it fast-forwards it. The ages don't
+  wait for it: they are read at GitHub's branch either way.
+- **couldn't fetch**, in amber, says the last try to fetch that clone failed, and why, in its
+  tooltip, so its ages may be older than GitHub's. After a merge, Nilbox tries again by itself, after
+  30 seconds, 2 minutes, and 10 minutes.
 
 ## The page
 
@@ -71,8 +91,9 @@ offline and signed out, and finding what is outdated is the agent's job.
   · 37 with no go.mod or package.json*). While it reads, the counts give way to how far it has
   got (*Finding your clones…*, then *Reading go.mod and package.json · 45 of 151 clones*), so the
   rows never move.
-- **Read again** reads every clone now. Otherwise the page serves its last read for five
-  minutes, and reading again a clone whose commit hasn't moved costs only a look at its refs,
+- **Read again** fetches what is new on GitHub and reads every clone now
+  ([above](#staying-current)). Otherwise the page serves its last read for five minutes, or until a
+  merge moves a clone, and reading again a clone whose commit hasn't moved costs only a look at its refs,
   so it stays quick across hundreds of clones. The Scripts tab reads it each time it shows,
   whichever page is open, so the rail's count is current. A read that fails keeps the last
   one, marked *Couldn’t read the clones · 14m old*, with why in its tooltip.

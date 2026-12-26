@@ -38,6 +38,27 @@ describe('useManifests', () => {
     expect(result.current.progress).toBeNull()
   })
 
+  it('reads the clones again once one moved without a click, as after a merge', async () => {
+    const { result, rerender } = renderManifests()
+
+    await waitFor(() => {
+      expect(result.current.page).not.toBeNull()
+    })
+
+    const upgraded = manifestsPage({ clones: [manifestsClone({ oldest: '2026-06-15T11:58:00Z' })] })
+
+    platform.listManifests.mockResolvedValueOnce(upgraded)
+    send('clones:updated', {})
+
+    await waitFor(() => {
+      expect(result.current.page).toEqual(upgraded)
+    })
+    expect(platform.listManifests).toHaveBeenLastCalledWith(false)
+
+    rerender({ on: false })
+    expect(listening('clones:updated')).toBe(0)
+  })
+
   it('says how far a read has got only while one runs', async () => {
     const answer = held()
     const { result } = renderManifests()

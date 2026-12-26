@@ -372,7 +372,7 @@ next read puts it right. The other way round, the inbox's own Unassign me reache
 `InboxEdits` (`NewInboxEdits`, apart from the bound `Service`, since only core calls it) has
 `Unassigned` take the user off the cached assignees (`cacheStore.takeOffAssignee`, through the same
 `rewriteAssignees` as `setAssignees`, with the row's own `context_at`), which core's
-`sheetOutcomes`, the last sink of the inbox's `outcomesFanOut`, calls for each
+`sheetOutcomes`, a sink of the inbox's `outcomesFanOut`, calls for each
 `inbox.OutcomeUnassigned` of a pull request (`Outcome.ItemID`). A sheet opened in the next moments,
 whose read under 20 seconds old is served again (`recent`), shows the user gone at once, and the
 next read, which may still name them in the moment after the edit, comes no sooner. A pull request

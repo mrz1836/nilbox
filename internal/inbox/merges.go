@@ -282,12 +282,7 @@ func (s *Service) noteMergedClosed(accountID int64, got refreshed) {
 			continue
 		}
 
-		var base string
-		if got.details != nil {
-			base = got.details.Items[it.NodeID].BaseRef
-		}
-
-		s.noteMerged(it.NodeID, accountID, it.Ref(), base)
+		s.noteMerged(it.NodeID, accountID, it.Ref(), got.baseOf(it))
 	}
 }
 

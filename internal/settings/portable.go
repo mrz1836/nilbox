@@ -61,6 +61,7 @@ type Portable struct {
 	CodexAPIKey         *bool                `json:"codexApiKey,omitempty"`
 	WorktreeAutoCleanup *bool                `json:"worktreeAutoCleanup,omitempty"`
 	ReviewCleanup       *bool                `json:"worktreeReviewCleanup,omitempty"`
+	PullAfterMerge      *bool                `json:"pullAfterMerge,omitempty"`
 	Branches            *branchrules.Rules   `json:"branches,omitempty"`
 	TrustedBots         *[]string            `json:"trustedBots,omitempty"`
 	SnoozeDays          *int                 `json:"snoozeDays,omitempty"`
@@ -211,7 +212,8 @@ func portableOf(set Settings) Portable {
 		RunsTerminal:    portableRunsTerminal(set.RunsTerminal),
 		WorktreeDefault: &set.WorktreeDefault, FollowSessions: &set.FollowSessions, PaneAddsClones: &set.PaneAddsClones, PaneShowsItem: &set.PaneShowsItem, CodexEffort: &set.CodexEffort,
 		CodexFast: &set.CodexFast, ClaudeAPIKey: &set.ClaudeAPIKey, CodexAPIKey: &set.CodexAPIKey,
-		WorktreeAutoCleanup: &set.WorktreeAutoCleanup, ReviewCleanup: &set.WorktreeReviewCleanup, Branches: &set.Branches,
+		WorktreeAutoCleanup: &set.WorktreeAutoCleanup, ReviewCleanup: &set.WorktreeReviewCleanup,
+		PullAfterMerge: &set.PullAfterMerge, Branches: &set.Branches,
 		TrustedBots: &set.TrustedBots, SnoozeDays: &set.SnoozeDays, SnoozeWake: &set.SnoozeWake,
 		SensitiveScope: &set.SensitiveFiles.Scope, SensitiveOff: &set.SensitiveFiles.Off,
 		SensitivePatterns: &set.SensitiveFiles.Patterns, MenuBar: &set.MenuBar, BannersOff: &set.BannersOff,
@@ -477,6 +479,7 @@ func (s *Service) portableFields() []portableField {
 			func(p Portable) *bool { return p.WorktreeAutoCleanup }),
 		boolField("Clean up reviewed worktrees", tellsNothing, KeyWorktreeReviewCleanup,
 			func(p Portable) *bool { return p.ReviewCleanup }),
+		boolField("Pull after merging", tellsNothing, KeyPullAfterMerge, func(p Portable) *bool { return p.PullAfterMerge }),
 		pointerField("Branch rules", tellsNothing, func(p Portable) *branchrules.Rules { return p.Branches },
 			func(_ context.Context, r branchrules.Rules) (map[string]string, error) { return r.Encode() }, nil),
 		pointerField("Trusted bots", tellsNothing, func(p Portable) *[]string { return p.TrustedBots },

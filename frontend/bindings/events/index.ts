@@ -29,6 +29,11 @@ export const AutopilotUpdated = "autopilot:updated";
 export const BudgetUpdated = "budget:updated";
 
 /**
+ * Name of the custom event "clones:updated".
+ */
+export const ClonesUpdated = "clones:updated";
+
+/**
  * Name of the custom event "describeit:proposals".
  */
 export const DescribeitProposals = "describeit:proposals";

@@ -29,6 +29,7 @@ import {
   noneCounted,
   noStaleText,
   pageText,
+  pullTitle,
   readStep,
   sortClones,
   staleCount,
@@ -261,6 +262,50 @@ describe('the rows', () => {
     expect(cloneNotes(manifestsClone({ baseWhy: why }))).toEqual([
       { kind: 'nobase', text: 'base branch not fetched', title: why },
     ])
+  })
+
+  it('says how far a clone is behind, and why it was left so', () => {
+    const behind = manifestsClone({ branch: 'master', behind: 1 })
+    const where =
+      'master is 1 commit behind origin/master on this Mac. The ages here are read at origin/master, so they are ' +
+      'current either way.'
+
+    expect(cloneNotes(behind)).toEqual([{ kind: 'behind', text: '1 behind', title: where }])
+    expect(cloneNotes({ ...behind, heldWhy: 'The clone has uncommitted changes.' })).toEqual([
+      {
+        kind: 'behind',
+        text: '1 behind',
+        title: `${where}\nIt wasn’t pulled after the merge: The clone has uncommitted changes.`,
+      },
+    ])
+    expect(pullTitle({ ...behind, behind: 1204 })).toBe('Fast-forward master by 1,204 commits to origin/master')
+  })
+
+  it('says first that a clone couldn’t be fetched', () => {
+    expect(
+      cloneNotes(manifestsClone({ fetchError: 'Couldn’t fetch origin/master: no route.', shallow: true })),
+    ).toEqual([
+      {
+        kind: 'unfetched',
+        text: 'couldn’t fetch',
+        title:
+          'Couldn’t fetch origin/master: no route.\nThis is what the clone last fetched, which may be older than what ' +
+          'is on GitHub.',
+      },
+      expect.objectContaining({ kind: 'shallow' }),
+    ])
+  })
+
+  it('words asking GitHub, and the fetches it leads to', () => {
+    expect(readStep({ phase: 'asking', done: 0, total: 0 })).toEqual({
+      text: 'Asking GitHub for newer commits…',
+      share: null,
+    })
+    expect(readStep({ phase: 'fetching', done: 12, total: 48 })).toEqual({
+      text: 'Fetching newer commits · 12 of 48',
+      share: 0.25,
+    })
+    expect(readStep({ phase: 'fetching', done: 0, total: 0 }).share).toBeNull()
   })
 
   it('says when a clone was marked up to date in its age’s tooltip', () => {
