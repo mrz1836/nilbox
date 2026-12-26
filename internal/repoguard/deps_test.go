@@ -270,7 +270,16 @@ func boundaries() []boundary {
 				"DefaultBranches, and BaseBranches, and opens the " +
 				"terminal and Finder through its own FolderOpener and Revealer, which core adapts; it keeps what it " +
 				"reads in memory, and only the repositories the user marked up to date in its own table, through " +
-				"its own queries, never the store; it starts no run, and asks nothing of GitHub or a registry",
+				"its own queries, never the store; it starts no run, asks nothing of a registry, and has the clones " +
+				"brought up to date with GitHub only through its own Upstream",
+		},
+		{
+			pkg: "internal/catchup",
+			forbidden: append(slices.Clone(noService), "internal/worktrees", "internal/scripts", "internal/scriptrun",
+				"internal/manifests", "internal/sessions", "internal/desktop"),
+			why: "catchup lists the clones, fetches, pulls, asks GitHub, and tells what came of it through its own Clones, " +
+				"Origins, Fetcher, Puller, Switch, GitHub, and Listener interfaces, which core adapts; it runs no git that " +
+				"changes a clone, and stores nothing",
 		},
 		{
 			pkg:       "internal/shellenv",

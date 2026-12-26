@@ -2,6 +2,7 @@ package manifests
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -36,6 +37,10 @@ type dirRead struct {
 // changed. A read cut short, as by ScanTimeout or the app's quit, keeps no page.
 func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules reporules.Rules, bases map[string]string,
 ) error {
+	s.mu.Lock()
+	moves := s.moves
+	s.mu.Unlock()
+
 	page, read, rows, err := s.scan(ctx, roots, rules, bases)
 	if err == nil {
 		err = ctx.Err()
@@ -60,15 +65,18 @@ func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules rep
 	}
 
 	s.has, s.roots, s.ruled, s.based, s.scanned, s.failure, s.page = true, roots, rules, bases, s.clock.Now(), "", page
-	s.read = rows
-
-	for key := range s.kept {
-		if !read[key.clone] {
-			delete(s.kept, key) // a clone no longer read keeps nothing
-		}
-	}
+	s.read, s.scannedMoves = rows, moves
+	s.forgetUnread(read)
 
 	return nil
+}
+
+// forgetUnread drops what is kept of each clone no longer read, those in read by folder
+// resolved: what its reads found, and what the last try to bring it up to date left to say.
+// The caller holds mu.
+func (s *Service) forgetUnread(read map[string]bool) {
+	maps.DeleteFunc(s.kept, func(key keptKey, _ keptClone) bool { return !read[key.clone] })
+	maps.DeleteFunc(s.notes, func(key string, _ upstreamNote) bool { return !read[key] })
 }
 
 // scan lists the clones in roots and reads each under rules and bases, scanParallel at a
@@ -139,20 +147,30 @@ func (s *Service) readDir(ctx context.Context, dir string, rules reporules.Rules
 	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 
+	c, outcome := s.candidateAt(ctx, dir, rules, bases)
+	if outcome != outcomeRead {
+		return dirRead{outcome: outcome}
+	}
+
+	return dirRead{outcome: outcomeRead, key: c.key, row: s.readClone(ctx, c)}
+}
+
+// candidateAt works out whether the clone at dir is read, reading its origin alone, and,
+// for one that is, what its read starts from.
+func (s *Service) candidateAt(ctx context.Context, dir string, rules reporules.Rules, bases map[string]string,
+) (candidate, dirOutcome) {
 	name, onGitHub, err := s.clones.Origin(ctx, dir)
 
 	switch {
 	case err != nil || !onGitHub:
-		return dirRead{outcome: outcomeOffGitHub}
+		return candidate{}, outcomeOffGitHub
 	case rules.IsMuted(name):
-		return dirRead{outcome: outcomeMuted}
+		return candidate{}, outcomeMuted
 	}
 
-	c := candidate{
+	return candidate{
 		dir: dir, key: paths.Resolved(dir), name: name, pinned: rules.IsPinned(name), base: bases[name.Key()],
-	}
-
-	return dirRead{outcome: outcomeRead, key: c.key, row: s.readClone(ctx, c)}
+	}, outcomeRead
 }
 
 // assemble makes the page of reads: the clones that hold a module or couldn't be read, in

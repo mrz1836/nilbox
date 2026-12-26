@@ -308,7 +308,7 @@ func TestARealCloneReadAgainCostsOnlyItsCommitsRead(t *testing.T) {
 	assert.Equal(t, 1, r.git.counted(example)[callTree])
 
 	r.list(t, true)
-	assert.Equal(t, map[string]int{callTrackingCommit: 1}, r.git.counted(example), "an unchanged clone costs one rev-parse")
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1}, r.git.counted(example), "an unchanged clone costs two rev-parses")
 
 	seed := filepath.Join(r.home, "seed")
 	testutil.WriteFile(t, filepath.Join(seed, "tools", "go.sum"), "github.com/acme-org/tool v0.1.0 h1:def=\n")

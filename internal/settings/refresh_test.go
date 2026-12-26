@@ -192,3 +192,33 @@ func TestSetWatchPushesWakesWhatRefreshes(t *testing.T) {
 	require.Error(t, err)
 	assert.Len(t, events.All(), 2, "nothing is said of a switch that was not stored")
 }
+
+func TestPullAfterMerge(t *testing.T) {
+	t.Parallel()
+
+	svc, db, _ := newTestService(t)
+
+	on, err := svc.PullAfterMerge(t.Context())
+	require.NoError(t, err)
+	assert.True(t, on, "on unless turned off")
+
+	saved, err := svc.SetPullAfterMerge(t.Context(), false)
+	require.NoError(t, err)
+	assert.False(t, saved.PullAfterMerge)
+
+	on, err = svc.PullAfterMerge(t.Context())
+	require.NoError(t, err)
+	assert.False(t, on)
+
+	setPref(t, db, KeyPullAfterMerge, "sometimes")
+
+	on, err = svc.PullAfterMerge(t.Context())
+	require.NoError(t, err)
+	assert.True(t, on, "a value that isn't one is the default")
+
+	require.NoError(t, db.Close())
+
+	on, err = svc.PullAfterMerge(t.Context())
+	require.Error(t, err)
+	assert.True(t, on)
+}

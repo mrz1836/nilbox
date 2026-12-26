@@ -72,8 +72,8 @@ many read (`PUT /notifications`, `PUT /repos/{owner}/{name}/notifications`).
 
 Every request carries what it was sent for (`github.WithPurpose`: the inbox's refresh, the routines'
 searches, the checks follower, Autopilot's own reads, one of the Security tab's three reads, which
-name their own ([the security reads](security-alerts.md)), or a fix pass telling its pull request's author,
-`PurposeFixes`), and the `Tracker` splits each budget's spend by it (`Reading.Purposes`, which add
+name their own ([the security reads](security-alerts.md)), a fix pass telling its pull request's author,
+`PurposeFixes`, or Deps' Read again asking where the clones' branches are, `PurposeClones`), and the `Tracker` splits each budget's spend by it (`Reading.Purposes`, which add
 up to `Spent`: the Security tab's three reads count as one share, `Security`, the fix passes' as
 `Fixes`, and a purpose the gauge has no share for counts in `Other`; a restart keeps each apart);
 the budget menu says Autopilot's share in one line, only once it spent something, and the Security

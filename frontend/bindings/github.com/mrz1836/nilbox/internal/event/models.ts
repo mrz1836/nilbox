@@ -46,6 +46,14 @@ export interface BudgetUpdated {
 }
 
 /**
+ * ClonesUpdated says a clone moved without the window having read it since: one of origin's
+ * branches was fetched into it after a merge, or its branch was pulled. The window reads
+ * again what it shows of the clones: the Deps page, and Repo scripts' branch.
+ */
+export interface ClonesUpdated {
+}
+
+/**
  * DescribeItProposals says the cards from the user's own Claude Code changed: one came, or
  * one was dealt with. The window reads them again, and the left nav's count.
  */
@@ -186,7 +194,7 @@ export interface IssueProgress {
 /**
  * ManifestsPhase is how far a read of the Deps page's clones has got.
  */
-export type ManifestsPhase = "clones" | "reading";
+export type ManifestsPhase = "clones" | "asking" | "fetching" | "reading";
 
 /**
  * The values of ManifestsPhase, by the names of their Go constants.
@@ -201,6 +209,17 @@ export const ManifestsPhase = {
     ManifestsFindingClones: "clones",
 
     /**
+     * ManifestsAskingGitHub is GitHub being asked where the clones' branches are, for a read
+     * that brings them up to date first. It counts nothing.
+     */
+    ManifestsAskingGitHub: "asking",
+
+    /**
+     * ManifestsFetchingClones is each clone that is behind GitHub being fetched, counted.
+     */
+    ManifestsFetchingClones: "fetching",
+
+    /**
      * ManifestsReadingClones is each clone's go.mod and package.json files being read, at
      * the commit its row shows, counted.
      */
@@ -209,8 +228,8 @@ export const ManifestsPhase = {
 
 /**
  * ManifestsProgress says how far a read of the Deps page's clones has got, while it runs:
- * its phase, and how many of the phase's clones are done. Finding the clones counts
- * nothing. It comes a few times a second at most, and the page's own answer follows it.
+ * its phase, and how many of the phase's clones are done. Finding the clones, and asking
+ * GitHub, count nothing. It comes a few times a second at most, and the page's own answer follows it.
  */
 export interface ManifestsProgress {
     "phase": ManifestsPhase;

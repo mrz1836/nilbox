@@ -588,6 +588,7 @@ function answers(
     setWorktreeDefault: (worktreeDefault) => stored({ worktreeDefault }),
     setWorktreeAutoCleanup: (worktreeAutoCleanup) => stored({ worktreeAutoCleanup }),
     setWorktreeReviewCleanup: (worktreeReviewCleanup) => stored({ worktreeReviewCleanup }),
+    setPullAfterMerge: (pullAfterMerge) => stored({ pullAfterMerge }),
     setFollowSessions: (followSessions) => stored({ followSessions }),
     setPaneAddsClones: (paneAddsClones) => stored({ paneAddsClones }),
     setPaneShowsItem: (paneShowsItem) => stored({ paneShowsItem }),
@@ -739,6 +740,7 @@ function answers(
     moveUserScript: done,
     getBranchStatus: (dir) => Promise.resolve(branchStatus({ dir })),
     pullBranch: () => Promise.resolve(51),
+    pullCloneBranch: () => Promise.resolve(52),
 
     listHooks: () => Promise.resolve(hooksList()),
     installHook: () => Promise.resolve(11),

@@ -16,6 +16,7 @@ declare module "@wailsio/runtime" {
             "autopilot:run": event$0.AutopilotRun;
             "autopilot:updated": event$0.AutopilotUpdated;
             "budget:updated": event$0.BudgetUpdated;
+            "clones:updated": event$0.ClonesUpdated;
             "describeit:proposals": event$0.DescribeItProposals;
             "describeit:updated": event$0.DescribeItUpdated;
             "fixes:updated": event$0.FixesUpdated;

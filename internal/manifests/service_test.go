@@ -124,7 +124,7 @@ func TestAnUnchangedCloneCostsOneRevParse(t *testing.T) {
 	assert.Equal(t, 4, first[callBlob], "one blob per manifest")
 
 	r.list(true)
-	assert.Equal(t, map[string]int{callTrackingCommit: 2}, r.git.counted(), "an unchanged clone costs one rev-parse")
+	assert.Equal(t, map[string]int{callTrackingCommit: 2, callHead: 2}, r.git.counted(), "an unchanged clone costs two rev-parses")
 
 	r.git.update(api, func(fr *fakeRepo) {
 		moved := moduleRepo(commitID(9), daysAgo(1), daysAgo(1))
@@ -152,7 +152,7 @@ func TestWithoutAStoredDefaultAnUnchangedCloneAlsoReadsOriginsHead(t *testing.T)
 	r.git.counted()
 
 	r.list(true)
-	assert.Equal(t, map[string]int{callOriginHead: 1, callTrackingCommit: 1}, r.git.counted())
+	assert.Equal(t, map[string]int{callOriginHead: 1, callTrackingCommit: 1, callHead: 1}, r.git.counted())
 }
 
 func TestTheLastReadIsServedForFiveMinutes(t *testing.T) {
@@ -173,16 +173,16 @@ func TestTheLastReadIsServedForFiveMinutes(t *testing.T) {
 	assert.Equal(t, clock.Format(rigStart), page.CheckedAt)
 
 	page = r.list(true)
-	assert.Equal(t, map[string]int{callTrackingCommit: 1}, r.git.counted(), "refresh reads every clone again")
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1}, r.git.counted(), "refresh reads every clone again")
 	assert.Equal(t, clock.Format(rigStart.Add(FreshFor-time.Second)), page.CheckedAt)
 
 	r.clock.Advance(FreshFor)
 	r.list(false)
-	assert.Equal(t, map[string]int{callTrackingCommit: 1}, r.git.counted(), "a read five minutes old is read again")
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1}, r.git.counted(), "a read five minutes old is read again")
 
 	r.clock.Advance(-time.Hour)
 	r.list(false)
-	assert.Equal(t, map[string]int{callTrackingCommit: 1}, r.git.counted(), "and one from the future")
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1}, r.git.counted(), "and one from the future")
 }
 
 func TestRulesOrLocationsThatChangeReadAgain(t *testing.T) {
@@ -198,7 +198,7 @@ func TestRulesOrLocationsThatChangeReadAgain(t *testing.T) {
 	r.rules.set(t, owner+"/api", reporules.RulePinned)
 	page = r.list(false)
 	assert.True(t, page.Clones[0].Pinned)
-	assert.Equal(t, map[string]int{callTrackingCommit: 1}, r.git.counted())
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1}, r.git.counted())
 
 	r.rules.set(t, owner+"/api", reporules.RuleMuted)
 	page = r.list(false)
@@ -219,7 +219,7 @@ func TestRulesOrLocationsThatChangeReadAgain(t *testing.T) {
 	other := testutil.RealTempDir(t)
 	r.clones.SetExtra(localrepos.Location{Path: other, Kind: localrepos.KindFolder})
 	r.list(false)
-	assert.Equal(t, map[string]int{callTrackingCommit: 1}, r.git.counted(), "other locations read every clone again")
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1}, r.git.counted(), "other locations read every clone again")
 }
 
 func TestTheCommitReadFollowsTheDefaultBranch(t *testing.T) {
@@ -276,7 +276,7 @@ func TestAGuessedDefaultBranchIsReadOnce(t *testing.T) {
 	calls := r.git.counted()
 	assert.Equal(t, 2, calls[callTrackingCommit], "origin/main, then origin/master, whose commit is the one read")
 	assert.Equal(t, 1, calls[callOriginHead])
-	assert.Zero(t, calls[callHead])
+	assert.Equal(t, 1, calls[callHead], "the clone's own HEAD, against the commit read")
 }
 
 func TestAShallowCloneAndWhenItFetched(t *testing.T) {
@@ -302,7 +302,7 @@ func TestAShallowCloneAndWhenItFetched(t *testing.T) {
 	c = r.list(true).Clones[0]
 	assert.False(t, c.Shallow, "a fetch that moved nothing has the clone read again for whether it is shallow")
 	assert.Equal(t, clock.Format(daysAgo(1)), c.FetchedAt)
-	assert.Equal(t, map[string]int{callTrackingCommit: 1, callShallow: 1}, r.git.counted())
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1, callShallow: 1}, r.git.counted())
 
 	require.NoError(t, os.Remove(fetchHead))
 
@@ -406,7 +406,7 @@ func TestAManifestGitPrintsTooMuchOfIsKept(t *testing.T) {
 	r.git.counted()
 
 	r.list(true)
-	assert.Equal(t, map[string]int{callTrackingCommit: 1}, r.git.counted(), "it would again at the same commit")
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1}, r.git.counted(), "it would again at the same commit")
 }
 
 func TestAModuleWhoseHistoryCantBeReadIsListedLast(t *testing.T) {

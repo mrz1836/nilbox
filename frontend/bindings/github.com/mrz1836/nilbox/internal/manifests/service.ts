@@ -26,10 +26,14 @@ export function ClearChecked(name: string): $CancellablePromise<$models.Page> {
 /**
  * List returns the Deps page. It serves the last read of the clones while it is under
  * FreshFor old and was read from the repository locations, under the pinned and muted
- * repositories, and under the repositories' base branches, as they are now; refresh, or
- * anything else, reads every clone again, which costs one rev-parse for each clone whose
- * commit to read is unchanged (two for one with a base branch), and tells the window how
- * far it has got (event.ManifestsProgress). A read that fails keeps the
+ * repositories, and under the repositories' base branches, as they are now, and no clone
+ * was told to have moved since; anything else reads every clone again, which costs two
+ * rev-parses for each clone whose commit to read is unchanged (three for one with a base
+ * branch), and tells the window how far it has got (event.ManifestsProgress). refresh, the
+ * user's click, reads them again whatever the last read's age, and first brings them up to
+ * date with GitHub (Config.Upstream): one query says where every clone's branches are, and
+ * only the clones that are behind are fetched. When GitHub can't be asked, the page says so
+ * and shows what the clones last fetched. A read that fails keeps the
  * last page, with its error, until one succeeds. A read runs apart from the caller that
  * started it, within ScanTimeout: a caller whose context ends stops waiting, and the read
  * goes on for the next. The whole call runs within the app's lifetime (Scans): the app's

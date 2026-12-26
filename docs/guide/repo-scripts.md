@@ -44,7 +44,8 @@ origin, with one `git ls-remote` whose answer is kept five minutes.
   its own within thirty minutes, and quitting leaves it to finish; after a restart it still can't
   be stopped, and says what it did once it ends. One its limit cuts off says it was cut off
   partway, where it left the branch, whether git's index is still locked, and to open the clone
-  in a terminal and run `git status`. Nothing is checked or pulled while Scripts is off.
+  in a terminal and run `git status`. Nothing is checked or pulled from here while Scripts is off;
+  the pull [after a merge](worktrees-view.md#pulling-after-a-merge) has a setting of its own.
 - **The sources, in order:** **Yours** (below), then **From t3.json**, **From
   .vscode/tasks.json**, and **magex**, each as Settings → Integrations turns it on (the Scripts
   card's **Show magex targets** and **Read t3.json and VS Code tasks**). A file that can't be

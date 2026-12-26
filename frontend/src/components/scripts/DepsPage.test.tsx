@@ -134,6 +134,42 @@ function heldRead(): (page: ManifestsPage) => void {
 }
 
 describe('DepsPage', () => {
+  it('shows a merged upgrade by itself, and pulls a clone that is behind from its row', async () => {
+    const old = manifestsPage()
+
+    platform.listManifests.mockResolvedValueOnce(old)
+    renderPage()
+    await screen.findByText('acme-org/', { exact: false })
+
+    // The upgrade merged and was fetched, but the clone wasn't pulled.
+    const upgraded = manifestsClone({
+      oldest: fromNow(0).toISOString(),
+      ageFrom: fromNow(0).toISOString(),
+      branch: 'master',
+      behind: 1,
+    })
+
+    platform.listManifests.mockResolvedValue(manifestsPage({ clones: [upgraded] }))
+    send('clones:updated', {})
+
+    expect(await screen.findByText('No clone has stale dependencies.')).toBeVisible()
+    await userEvent.click(group(/^Fresh/))
+    platform.pullCloneBranch.mockRejectedValueOnce(new Error('A release is using acme-org/api-server right now.'))
+    await userEvent.click(screen.getByRole('button', { name: 'Pull master in acme-org/api-server' }))
+
+    expect(platform.pullCloneBranch).toHaveBeenCalledExactlyOnceWith('~/projects/api-server', 'master')
+    expect(await screen.findByText('A release is using acme-org/api-server right now.')).toBeVisible()
+  })
+
+  it('says when GitHub couldn’t be asked for newer commits', async () => {
+    platform.listManifests.mockResolvedValue(manifestsPage({ upstreamError: 'You’re not signed in to GitHub.' }))
+    renderPage()
+
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      'Couldn’t ask GitHub for newer commits, so this is what each clone last fetched: You’re not signed in to GitHub.',
+    )
+  })
+
   it('says it reads the clones and how far it has got, then what it read and what it left out', async () => {
     const answer = heldRead()
 

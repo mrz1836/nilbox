@@ -16,7 +16,8 @@ on GitHub or can't be read, and those read that hold no manifest are counted (`P
 why (`Clone.Error`). Everything is read from the clone's own git objects at one commit, never
 its worktree or a package registry, through gitread's allowlist
 ([internal/gitread](gitread.md)), so reading a clone runs no program it names and reaches
-no network, and nothing it reads is stored: what it reads is kept in memory alone, and all it
+no network (only Read again reaches GitHub first, [below](#bringing-the-clones-up-to-date)), and
+nothing it reads is stored: what it reads is kept in memory alone, and all it
 keeps in the database is the user's own marks up to date (below).
 
 ## The commit read
@@ -30,6 +31,29 @@ inbox's store), else the one the clone's `refs/remotes/origin/HEAD` names, else 
 origin's `main` and `master` the clone has, that guess's own read kept so it reads once. A clone
 with no such ref (one that never fetched the branch, say) or no default branch known is read at
 HEAD, which its row says (`AtHead`, and `AtHeadWhy` in words).
+
+## Bringing the clones up to date
+
+What a clone last fetched can be days old, so `List` with refresh set, the user's Read again, first
+has the clones brought up to date with GitHub through the service's own `Upstream` interface, which
+core adapts to [internal/catchup](catchup.md): one query says where every clone's branches are, and
+only those behind are fetched, within `upstreamTimeout` (two minutes), the window told how far it
+has got (`ManifestsAskingGitHub`, then `ManifestsFetchingClones`, counted). The read that follows
+never waits on its success. When GitHub couldn't be asked, `Page.UpstreamError` says why, and
+`UpstreamAt` keeps when it last could be; a clone that couldn't be fetched says why in
+`Clone.FetchError`. No other `List` asks anyone anything.
+
+A clone also moves with no click: fetched or pulled after a merge, or pulled from its row. Core then
+calls `Tell`, with why each couldn't be fetched or wasn't pulled, or `Pulled`, functions the window
+never reaches, and the next `List` reads the clones again whatever the last read's age. Each counts
+a move (`moves`), which is part of a read's flight key, so a caller that comes after a move never
+gets the answer of a read begun before it; two reads then under way take turns (`turn`), and the
+later is the one kept (`TestAMoveDuringAReadIsReadAfterIt`).
+
+The clone's own checkout may still be behind the commit read. When it is on that branch with no
+commit of its own, the row says how far (`Behind`, on `Branch`), which a pull brings level, and why
+it wasn't pulled after the last merge (`HeldWhy`). A clone on another branch, or that has diverged,
+says nothing.
 
 ## A repository's base branch
 
@@ -125,7 +149,7 @@ the read takes (`Truncated`), and each `go.mod` (its path, whether it was read w
 requirements), and when the read landed. It reads the clones first, as `List` does, when the last read isn't current (under
 `FreshFor`, from the same locations and rules): one the Deps page made five minutes ago or less
 runs no git; any other is the page's own read, shared with a window's that runs meanwhile
-(`readClones`), at one rev-parse for each clone whose commit is unchanged (two with no default
+(`readClones`), at two rev-parses for each clone whose commit is unchanged (three with no default
 branch stored), plus its origin's read, and a tree, a blob, and a log for each module of one
 whose commit moved. A read that fails keeps the last one, as the page does, and the call is held
 to the app's lifetime (`Scans`). `FuzzParseGoMod` holds any bytes to plain-word requirements, one
@@ -174,14 +198,15 @@ What a clone's read found is kept in memory (`keptClone`), its `go.mod` files' r
 included, by its folder resolved (`paths.Resolved`) and the commit read (`keptKey`: a clone read at
 its base branch keeps its default branch's read beside it, `ofDefault`, each reused while its commit
 stands, and drops it once no base branch is read), with where its `FETCH_HEAD` is and its time, so reading the clone again at the
-same commit runs no git beyond what found the commit: one rev-parse when the app stored the default
-branch, and one more, origin's HEAD, when it didn't. Whether it is shallow is read again only once
+same commit runs no git beyond what found the commit, one rev-parse when the app stored the default
+branch and one more, origin's HEAD, when it didn't, and the clone's own HEAD, one more, which says
+whether it is behind. Whether it is shallow is read again only once
 it fetched since. A read in which a git read failed in a way the next may not is not kept, but one
 git cut off for printing more than its cap (`execpath.ErrOutputLimit`) is, since it would again at
 that commit; a clone no longer read keeps nothing. The page itself is served as it is for `FreshFor`
 (five minutes) while the repository locations, the pinned and muted repositories, and the base
-branches are as it was read under; `List` with refresh set reads every clone again, as does any call once the page is older
-or either changed.
+branches are as it was read under and no clone was told to have moved; `List` with refresh set reads
+every clone again, as does any call once the page is older or any of those changed.
 
 ## A read of the clones
 
@@ -217,4 +242,4 @@ the package off the store, the GitHub client, settings, the inbox, core, scriptr
 the worktrees, release, hooks,
 scripts, setup, integrations, the desktop shell, and notify: it reads the clones through gitread and
 its own interfaces, which core adapts, keeps its marks through its own queries rather than the
-store, starts no run, and asks nothing of GitHub or a registry.
+store, starts no run, and asks nothing of a registry, nor of GitHub but through its `Upstream`.

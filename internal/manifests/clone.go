@@ -96,6 +96,7 @@ func (s *Service) readClone(ctx context.Context, c candidate) Clone {
 
 	row.DefaultBranch, row.BaseWhy = def.branch, notBase
 	s.readAt(ctx, c, t, keptKey{clone: c.key}, &row)
+	s.standing(ctx, c, t, &row)
 
 	switch {
 	case !t.base:

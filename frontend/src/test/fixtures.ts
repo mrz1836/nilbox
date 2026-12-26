@@ -1384,6 +1384,7 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     worktreeDefault: true,
     worktreeAutoCleanup: true,
     worktreeReviewCleanup: true,
+    pullAfterMerge: true,
     terminal: 'iterm2',
     runsTerminal: null,
     followSessions: true,
@@ -5927,6 +5928,10 @@ export function manifestsClone(overrides: Partial<ManifestsClone> = {}): Manifes
     fetchedAt: '2026-06-12T12:00:00Z',
     shallow: false,
     truncated: false,
+    branch: '',
+    behind: 0,
+    heldWhy: '',
+    fetchError: '',
     error: '',
     ...overrides,
   }
@@ -5943,6 +5948,8 @@ export function manifestsPage(overrides: Partial<ManifestsPage> = {}): Manifests
     modules: 2,
     checkedAt: '2026-06-15T11:59:00Z',
     error: '',
+    upstreamAt: '',
+    upstreamError: '',
     ...overrides,
   }
 }

@@ -11,8 +11,9 @@ backup of the user's setup, the service status check, the first-run setup, the a
 Autopilot's routines, [Describe it](describeit.md), and the Security tab's alerts
 ([internal/secalerts](secalerts/README.md), whose GitHub, repositories, settings, budget, the inbox's
 pull requests, the sessions running, Autopilot, and notices `adapters_secalerts.go` adapts, which
-also hands it the inbox's merges as the last sink of `outcomesFanOut` and the shell its cards
-for the menu bar's Security group, `ShellSecurity`).
+also hands it the inbox's merges as a sink of `outcomesFanOut` and the shell its cards
+for the menu bar's Security group, `ShellSecurity`). The last sink hands those merges to
+[internal/catchup](catchup.md), which brings the repository's clones up to date.
 Some building blocks are built once and handed to every service that needs them, so what they
 hold is shared: the clone locks (`clonelock.Set`), the profile pictures (`avatars.Service`), and
 the assignee Finder both sheets offer people to assign through (`assignees.Finder`, over the

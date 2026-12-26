@@ -69,6 +69,10 @@ const (
 	// launched there (see the worktrees package for what is checked).
 	KeyWorktreeReviewCleanup = "worktrees.reviewCleanup"
 
+	// KeyPullAfterMerge is whether a clone on the branch a pull request merged into is
+	// pulled once the merge is seen, fast-forward only (see the catchup package for when).
+	KeyPullAfterMerge = "clones.pullAfterMerge"
+
 	// KeyTerminal is the terminal app launches open in.
 	KeyTerminal = "launch.terminal"
 
@@ -133,6 +137,7 @@ const (
 	DefaultWorktreeDefault = true
 	DefaultAutoCleanup     = true
 	DefaultReviewCleanup   = true
+	DefaultPullAfterMerge  = true
 	DefaultTerminal        = TerminalITerm2
 	DefaultCloneRoot       = "~/projects"
 	DefaultFollowSessions  = true
@@ -175,6 +180,10 @@ type Settings struct {
 	// user approved it or requested changes after the latest session launched there, and
 	// cleans it up on its own then.
 	WorktreeReviewCleanup bool `json:"worktreeReviewCleanup"`
+
+	// PullAfterMerge pulls the clone, fast-forward only, once a pull request merged into the
+	// branch it is on, when nothing there would be in the way.
+	PullAfterMerge bool `json:"pullAfterMerge"`
 
 	// Terminal is TerminalITerm2, TerminalWarp, TerminalApp, or TerminalPane.
 	Terminal terminal.ID `json:"terminal"`
@@ -654,6 +663,24 @@ func (s *Service) SetWorktreeReviewCleanup(ctx context.Context, on bool) (Settin
 	return s.save(ctx, setting(KeyWorktreeReviewCleanup, prefval.EncodeBool(on)))
 }
 
+// PullAfterMerge returns whether a clone is pulled after a merge into the branch it is on:
+// the stored setting, or DefaultPullAfterMerge when none is stored or it cannot be read.
+func (s *Service) PullAfterMerge(ctx context.Context) (bool, error) {
+	stored, _, err := s.prefs.Get(ctx, KeyPullAfterMerge)
+	if err != nil {
+		return DefaultPullAfterMerge, fmt.Errorf("read whether to pull after a merge: %w", err)
+	}
+
+	return prefval.Bool(stored, DefaultPullAfterMerge), nil
+}
+
+// SetPullAfterMerge stores whether a clone is pulled after a merge into the branch it is
+// on, and returns the settings with it. While it is off, origin's branch is still fetched
+// after a merge, and the clone's own is left for the user to pull.
+func (s *Service) SetPullAfterMerge(ctx context.Context, on bool) (Settings, error) {
+	return s.save(ctx, setting(KeyPullAfterMerge, prefval.EncodeBool(on)))
+}
+
 // SetPaneAddsClones stores whether a launch in Pane saves a clone Pane doesn't have, and
 // returns the settings with it.
 func (s *Service) SetPaneAddsClones(ctx context.Context, on bool) (Settings, error) {
@@ -915,6 +942,7 @@ func fromStored(stored map[string]string) Settings {
 		WorktreeDefault:       prefval.Bool(stored[KeyWorktreeDefault], DefaultWorktreeDefault),
 		WorktreeAutoCleanup:   prefval.Bool(stored[KeyWorktreeAutoCleanup], DefaultAutoCleanup),
 		WorktreeReviewCleanup: prefval.Bool(stored[KeyWorktreeReviewCleanup], DefaultReviewCleanup),
+		PullAfterMerge:        prefval.Bool(stored[KeyPullAfterMerge], DefaultPullAfterMerge),
 		Terminal:              DefaultTerminal,
 		FollowSessions:        prefval.Bool(stored[KeyFollowSessions], DefaultFollowSessions),
 		PaneAddsClones:        prefval.Bool(stored[KeyPaneAddsClones], DefaultPaneAddsClones),
@@ -1123,7 +1151,7 @@ func settingKeys() []string {
 	}
 
 	return append(append(keys,
-		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyTerminal, KeyRunsTerminal, KeyFollowSessions, KeyPaneAddsClones, KeyPaneShowsItem, KeyCodexEffort, KeyCodexFast,
+		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyPullAfterMerge, KeyTerminal, KeyRunsTerminal, KeyFollowSessions, KeyPaneAddsClones, KeyPaneShowsItem, KeyCodexEffort, KeyCodexFast,
 		KeyClaudeAPIKey, KeyCodexAPIKey, KeyCloneRoot, KeyCloneLocations, KeyTrustedBots,
 		KeySnoozeDays, KeyWindowSize,
 		snooze.PrefWakeCommits, snooze.PrefWakeReviews, snooze.PrefWakeComments, snooze.PrefWakeReady,

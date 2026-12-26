@@ -92,6 +92,19 @@ export interface Clone {
     "truncated": boolean;
 
     /**
+     * Behind is how many commits the clone's own branch, Branch, is behind Tip, when the
+     * clone is on that branch with no commits of its own, so a pull brings it level; 0, with
+     * no Branch, otherwise. HeldWhy says why it wasn't pulled after the last merge, "" when
+     * nothing held it back. FetchError says why the clone couldn't be brought up to date with
+     * GitHub the last time that was tried, so Tip may be older than what is there, "" when
+     * it could.
+     */
+    "branch": string;
+    "behind": number;
+    "heldWhy": string;
+    "fetchError": string;
+
+    /**
      * Error says why the clone couldn't be read, "" when it could.
      */
     "error": string;
@@ -203,6 +216,14 @@ export interface Page {
      */
     "checkedAt": string;
     "error": string;
+
+    /**
+     * UpstreamAt is when GitHub was last asked where the clones' branches are, those behind
+     * fetched then, RFC 3339, "" while the app runs without it having been; UpstreamError
+     * says why it couldn't be the last time the user asked, "" when it could.
+     */
+    "upstreamAt": string;
+    "upstreamError": string;
 }
 
 /**

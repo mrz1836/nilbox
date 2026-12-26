@@ -81,7 +81,36 @@ func (s *Service) Pull(ctx context.Context, dir string) (int64, error) {
 		return 0, cantPull("Check "+c.display()+"'s branch again before pulling it.", nil)
 	}
 
-	id, err := s.runs.Start(ctx, s.pullSpec(c, branch))
+	return s.startPull(ctx, c, s.pullSpec(c, branch))
+}
+
+// PullBranch is Pull for a caller that knows the branch the clone at dir is on from its own
+// read of it, as a Deps row does: it pulls branch, and is refused, as Pull is, once the
+// clone is on another.
+func (s *Service) PullBranch(ctx context.Context, dir, branch string) (int64, error) {
+	if s.runs == nil || s.branchGit == nil {
+		return 0, ErrNotSetUp
+	}
+
+	if !gitread.ValidBranch(branch) {
+		return 0, fmt.Errorf("%w: the branch %q", ErrInvalidRequest, branch)
+	}
+
+	if err := s.pullsOff(ctx); err != nil {
+		return 0, err
+	}
+
+	c, err := s.cloneAt(ctx, dir)
+	if err != nil {
+		return 0, err
+	}
+
+	return s.startPull(ctx, c, s.pullSpec(c, branch))
+}
+
+// startPull starts spec, a pull of c, and returns its run's ID.
+func (s *Service) startPull(ctx context.Context, c clone, spec scriptrun.Spec) (int64, error) {
+	id, err := s.runs.Start(ctx, spec)
 	if err != nil {
 		return id, err
 	}
@@ -122,8 +151,9 @@ func (s *Service) pullSpec(c clone, branch string) scriptrun.Spec {
 
 // pullCallbacks are the callbacks of run, a pull, built alike for the run pullSpec starts
 // and for one from before the app restarted, which the Verifier picks up: git's output
-// read for its last error line, Stop held back for its whole run (pullProgress), and a
-// Finish that reads what the pull did (finishPull).
+// read for its last error line, Stop held back for its whole run (pullProgress), a Finish
+// that reads what the pull did (finishPull), and, once it has let go of the clone,
+// Config.Pulled told, however it ended.
 func (s *Service) pullCallbacks(run *pullRun) scriptrun.Callbacks {
 	out := newPullOutput()
 
@@ -132,6 +162,11 @@ func (s *Service) pullCallbacks(run *pullRun) scriptrun.Callbacks {
 		Progress: pullProgress,
 		Finish: func(ctx context.Context, end scriptrun.Ending, engine scriptrun.Outcome) scriptrun.Outcome {
 			return s.finishPull(ctx, run, out, end, engine)
+		},
+		Released: func(int64) {
+			if s.pulledClone != nil {
+				s.pulledClone(run.c.dir)
+			}
 		},
 	}
 }

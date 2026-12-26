@@ -302,7 +302,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 		Deferred: []desktop.Worker{
 			c.Deferred, c.ToolFinder, c.Runs, c.ReleaseFollower, c.ServiceStatusChecker, c.UpdateWorker,
 			c.AutopilotEngine, c.PushWatcher, c.DescribeItWorker, c.SecuritySweeper, c.FixFollower,
-			c.NotificationSettler,
+			c.NotificationSettler, c.CatchUp,
 		},
 		Updates:        c.Updates,
 		Autopilot:      c.ShellAutopilot,
@@ -492,6 +492,7 @@ func registerEvents() {
 	application.RegisterEvent[event.HooksUpdated](event.NameHooksUpdated)
 	application.RegisterEvent[event.WorktreesProgress](event.NameWorktreesProgress)
 	application.RegisterEvent[event.ManifestsProgress](event.NameManifestsProgress)
+	application.RegisterEvent[event.ClonesUpdated](event.NameClonesUpdated)
 	application.RegisterEvent[event.GHThreadsUpdated](event.NameGHThreadsUpdated)
 	application.RegisterEvent[event.GHThreadsBulk](event.NameGHThreadsBulk)
 	application.RegisterEvent[event.ServiceStatusUpdated](event.NameServiceStatusUpdated)

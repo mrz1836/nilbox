@@ -871,6 +871,27 @@ describe('SettingsView', () => {
     )
   })
 
+  it('turns the pull after a merge off and on, and shows a refusal', async () => {
+    const { onSaved } = renderSettings()
+    await openSection('Worktrees')
+
+    const toggle = screen.getByRole('switch', { name: 'Pull after merging' })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/fast-forward only, once a pull request merges into the branch it’s on/)
+
+    await userEvent.click(toggle)
+
+    expect(platform.setPullAfterMerge).toHaveBeenCalledWith(false)
+    await vi.waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith(settings({ pullAfterMerge: false }))
+    })
+
+    platform.setPullAfterMerge.mockRejectedValue(new Error('database is locked'))
+    await userEvent.click(screen.getByRole('switch', { name: 'Pull after merging' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('database is locked')
+  })
+
   it('sweeps when the automatic cleanup is turned on, and shows a refusal', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     platform.sweepWorktrees.mockRejectedValue(new Error('no clone root'))
@@ -1971,7 +1992,7 @@ describe('SettingsView search', () => {
     expect(sidebar()).toEqual(['Refreshing', 'Launching', 'Worktrees'])
     expect(screen.getByRole('button', { name: 'Refreshing (1 match)' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Launching (1 match)' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Worktrees (7 matches)' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Worktrees (8 matches)' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('region', { name: 'Worktrees' })).toBeInTheDocument()
   })
 

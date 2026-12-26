@@ -85,7 +85,7 @@ func TestGoRequirementsServeTheLastReadWhileItIsFresh(t *testing.T) {
 
 	r.git.update(api, func(fr *fakeRepo) {
 		moved := moduleRepo(commitID(9), daysAgo(1), daysAgo(1))
-		fr.tracking, fr.trees, fr.changes = moved.tracking, moved.trees, moved.changes
+		fr.tracking, fr.head, fr.trees, fr.changes = moved.tracking, moved.head, moved.trees, moved.changes
 		fr.blobs[objectFor(goModFile)] = "module github.com/acme-org/api\n\nrequire github.com/acme-org/lib v1.3.0\n"
 	})
 
@@ -100,7 +100,7 @@ func TestGoRequirementsServeTheLastReadWhileItIsFresh(t *testing.T) {
 
 	r.clock.Advance(FreshFor)
 	r.goRequirements()
-	assert.Equal(t, map[string]int{callTrackingCommit: 1}, r.git.counted(), "an unchanged clone costs one rev-parse")
+	assert.Equal(t, map[string]int{callTrackingCommit: 1, callHead: 1}, r.git.counted(), "an unchanged clone costs two rev-parses")
 }
 
 func TestGoRequirementsSayWhatCouldntBeRead(t *testing.T) {

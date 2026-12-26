@@ -510,7 +510,8 @@ const resetWordFile = "internal/setup/reset.go"
 
 // clonePullerFile is the only production file allowed to pull: Repo scripts' pull of the
 // branch a clone is on from the branch it follows on origin, fast-forward only, on the
-// user's click. It runs no other git command that changes a clone.
+// user's click, or after a merge into it while the user's setting says to (scripts'
+// MergePulls, which runs this file's pull). It runs no other git command that changes a clone.
 const clonePullerFile = "internal/scripts/pull.go"
 
 // autopilotNamesFile declares the names a routine's spec stores for Autopilot's steps,
@@ -556,8 +557,9 @@ func paneName() *regexp.Regexp {
 
 // TestNoGitCommandChangesAClone keeps every git command the app runs from changing a
 // clone's checkout, with two exceptions, each held to one file: worktree creation
-// (worktreeMakerFile) fetches and adds worktrees, and Repo scripts' pull (clonePullerFile)
-// fast-forwards the branch a clone is on to origin's, on the user's click. Other work
+// (worktreeMakerFile) fetches, for the catch-up after a merge and Deps' Read again too, and
+// adds worktrees, and Repo scripts' pull (clonePullerFile) fast-forwards the branch a clone
+// is on to origin's, on the user's click or after a merge while their setting says to. Other work
 // that changes one belongs to the integration's own tool, run on the user's click: a
 // release's magex switches, pulls, tags, and pushes, and the app only starts it and reads,
 // afterwards, where the tag and the clone are. Declarations spelled as such a verb that

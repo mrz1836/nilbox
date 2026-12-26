@@ -70,6 +70,7 @@ func privateSettings() settings.Settings {
 		WorktreeDefault:       true,
 		WorktreeAutoCleanup:   true,
 		WorktreeReviewCleanup: true,
+		PullAfterMerge:        true,
 		Terminal:              "iterm2",
 		FollowSessions:        true,
 		ClaudeAPIKey:          true,
@@ -261,7 +262,7 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 			"Dependabot alerts none · code scanning alerts none · leaked secrets none",
 		"Trust: trusted bots the user's own (2)",
 		"Sensitive files: scope collaborators · categories off: docs · own patterns 1",
-		"Worktrees: automatic cleanup on · after reviewing on · delete own branch on, pull request's on, tick merged off · " +
+		"Worktrees: automatic cleanup on · after reviewing on · pull after merging on · delete own branch on, pull request's on, tick merged off · " +
 			"protected branches the user's own (2)",
 		"Labs: Autopilot (beta) on · Security alerts (beta) on, every 900 s, generic secrets off",
 		"magex: on (auto), update · 1.30.0 from Homebrew, a link · a copy the user chose · latest 1.30.1 · " +

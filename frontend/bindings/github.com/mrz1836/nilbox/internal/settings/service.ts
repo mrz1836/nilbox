@@ -196,6 +196,14 @@ export function PreviewCloneLocation(dir: string): $CancellablePromise<localrepo
 }
 
 /**
+ * PullAfterMerge returns whether a clone is pulled after a merge into the branch it is on:
+ * the stored setting, or DefaultPullAfterMerge when none is stored or it cannot be read.
+ */
+export function PullAfterMerge(): $CancellablePromise<boolean> {
+    return $Call.ByID(3909279230);
+}
+
+/**
  * RemoveCloneLocation drops dir from the other repository locations, by its stored text
  * or as the same folder, and returns the settings without it. A location that isn't
  * listed is no error. Its clones and their worktrees are left as they are, but no listing
@@ -710,6 +718,15 @@ export function SetPriorityBasis(basis: $models.PriorityBasis): $CancellableProm
  */
 export function SetProjectsTipDismissed(dismissed: boolean): $CancellablePromise<$models.Settings> {
     return $Call.ByID(407794393, dismissed);
+}
+
+/**
+ * SetPullAfterMerge stores whether a clone is pulled after a merge into the branch it is
+ * on, and returns the settings with it. While it is off, origin's branch is still fetched
+ * after a merge, and the clone's own is left for the user to pull.
+ */
+export function SetPullAfterMerge(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(1449385468, on);
 }
 
 /**

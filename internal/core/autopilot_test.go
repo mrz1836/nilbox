@@ -473,17 +473,22 @@ type securitySink struct{ order *toldInOrder }
 
 func (s securitySink) Settle(context.Context, []inbox.Outcome) { s.order.add("security") }
 
+// clonesSink is the catch-up of the clones, as the fan-out tells it.
+type clonesSink struct{ order *toldInOrder }
+
+func (s clonesSink) Settle(context.Context, []inbox.Outcome) { s.order.add("clones") }
+
 func TestTheEngineHearsWhatTheUserTookBackBeforeTheMirror(t *testing.T) {
 	t.Parallel()
 
 	order := &toldInOrder{}
 	fan := outcomesFanOut{
 		threads: mirrorSink{order: order}, engine: engineSink{order: order}, sessions: sessionsSink{order: order},
-		security: securitySink{order: order},
+		security: securitySink{order: order}, clones: clonesSink{order: order},
 	}
 
 	fan.Settle(t.Context(), []inbox.Outcome{{Kind: inbox.OutcomeRestored}})
-	assert.Equal(t, []string{"engine", "mirror", "sessions", "security"}, order.heard,
+	assert.Equal(t, []string{"engine", "mirror", "sessions", "security", "clones"}, order.heard,
 		"the engine records hands off at once, never behind a clear the mirror sends to GitHub")
 
 	(&engineWaker{}).Outcomes(t.Context(), []autopilot.Outcome{{Kind: "restored"}})

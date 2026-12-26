@@ -327,8 +327,10 @@ export function checkedTitle(clone: CloneAge & Pick<ManifestsClone, 'checkedAt'>
 // DepsNoteKind is what a note about a clone is about: an age no counted module's history
 // gave, no module that counts, a clone read at its base branch, or one whose base branch it
 // hasn't fetched, a clone read at HEAD rather than at origin's default branch, a shallow
-// clone, or one with more modules than were read.
-export type DepsNoteKind = 'unknown' | 'none' | 'base' | 'nobase' | 'head' | 'shallow' | 'truncated'
+// clone, one with more modules than were read, one that couldn't be fetched, so what it
+// shows may be older than GitHub's, or one whose own branch is behind what was read.
+export type DepsNoteKind =
+  'unknown' | 'none' | 'base' | 'nobase' | 'head' | 'shallow' | 'truncated' | 'unfetched' | 'behind'
 
 // DepsNote is one thing to know about how a clone was read: what it is about, the few
 // words its row shows, and the sentence its tooltip says.
@@ -338,7 +340,23 @@ export interface DepsNote {
   title: string
 }
 
-// cloneNotes says what to know about how a clone was read, in order: that none of its
+// pullTitle says what a pull of a clone that is behind does, for its button's tooltip.
+export function pullTitle(clone: Pick<ManifestsClone, 'branch' | 'behind' | 'tip'>): string {
+  return `Fast-forward ${clone.branch} by ${counted(clone.behind, 'commit', 'commits')} to ${clone.tip}`
+}
+
+// behindTitle is the tooltip of a clone's behind note: how far, that the ages don't wait for
+// it, and why it wasn't pulled after the last merge, when something held that back.
+function behindTitle(clone: ManifestsClone): string {
+  const where =
+    `${clone.branch} is ${counted(clone.behind, 'commit', 'commits')} behind ${clone.tip} on this Mac. ` +
+    `The ages here are read at ${clone.tip}, so they are current either way.`
+
+  return clone.heldWhy === '' ? where : `${where}\nIt wasn’t pulled after the merge: ${clone.heldWhy}`
+}
+
+// cloneNotes says what to know about how a clone was read, in order: that it couldn't be
+// fetched, how far its own branch is behind what was read, that none of its
 // modules counts, or else an age that isn't known, with why when a counted module says,
 // then a read at its base branch, or a base branch it hasn't fetched, a read at HEAD, a
 // shallow clone, and more modules than were read. A clone that
@@ -349,6 +367,18 @@ export function cloneNotes(clone: ManifestsClone): DepsNote[] {
   }
 
   const notes: DepsNote[] = []
+
+  if (clone.fetchError !== '') {
+    notes.push({
+      kind: 'unfetched',
+      text: 'couldn’t fetch',
+      title: `${clone.fetchError}\nThis is what the clone last fetched, which may be older than what is on GitHub.`,
+    })
+  }
+
+  if (clone.behind > 0) {
+    notes.push({ kind: 'behind', text: `${formatCount(clone.behind)} behind`, title: behindTitle(clone) })
+  }
 
   if (noneCounted(clone)) {
     notes.push({
@@ -578,8 +608,9 @@ export interface ReadStep {
   share: number | null
 }
 
-// readStep words how far a read of the clones has got: finding the clones, which counts
-// nothing, then reading each one's go.mod and package.json files; before the read first
+// readStep words how far a read of the clones has got: asking GitHub where their branches
+// are and fetching those behind, when the user asked for the read; finding the clones, which
+// counts nothing, then reading each one's go.mod and package.json files; before the read first
 // says, only that it reads.
 export function readStep(progress: ManifestsProgress | null): ReadStep {
   if (progress === null) {
@@ -589,6 +620,13 @@ export function readStep(progress: ManifestsProgress | null): ReadStep {
   const { phase, done, total } = progress
 
   switch (phase) {
+    case 'asking':
+      return { text: 'Asking GitHub for newer commits…', share: null }
+    case 'fetching':
+      return {
+        text: `Fetching newer commits · ${formatCount(done)} of ${formatCount(total)}`,
+        share: total > 0 ? done / total : null,
+      }
     case 'clones':
       return { text: 'Finding your clones…', share: null }
     case 'reading':

@@ -1262,6 +1262,7 @@ export const {
   SetWorktreeDefault: setWorktreeDefault,
   SetWorktreeAutoCleanup: setWorktreeAutoCleanup,
   SetWorktreeReviewCleanup: setWorktreeReviewCleanup,
+  SetPullAfterMerge: setPullAfterMerge,
   SetFollowSessions: setFollowSessions,
   SetPaneAddsClones: setPaneAddsClones,
   SetPaneShowsItem: setPaneShowsItem,
@@ -1442,15 +1443,16 @@ export const installAllHooks: (dirs: string[] | null) => CancellablePromise<Hook
   hooksService.InstallAll
 export const getChecksResult: (runID: number) => CancellablePromise<HookChecksResult> = hooksService.ChecksResult
 
-// Deps: the clones the Deps page lists (the last read, kept five minutes unless refresh is
-// set, while the locations and the pinned and muted repositories stay as they were;
-// "manifests:progress" events say how far a read has got, and an unchanged clone costs one
-// rev-parse). OpenTerminal opens the terminal chosen for launches in a clone and runs
+// Deps: the clones the Deps page lists (the last read, kept five minutes while the
+// locations and the pinned and muted repositories stay as they were and no clone moved,
+// which "clones:updated" says; "manifests:progress" events say how far a read has got, and
+// an unchanged clone costs two rev-parses). refresh reads them again now, and first asks
+// GitHub, in one query, where every clone's branches are, and fetches those behind. OpenTerminal opens the terminal chosen for launches in a clone and runs
 // nothing there; Reveal shows one of a clone's go.mod, package.json, or lockfile files in
 // Finder. MarkChecked records that the user checked a repository's dependencies now, so its
 // clones age from then, and ClearChecked forgets it; each takes "owner/name", reads no
-// clone, and returns the page as last read with the checks on it. Nothing here asks GitHub
-// or a package registry.
+// clone, and returns the page as last read with the checks on it. Nothing but refresh asks
+// GitHub, and nothing asks a package registry.
 export const {
   List: listManifests,
   OpenTerminal: openManifestsTerminal,
@@ -1469,8 +1471,9 @@ export const {
 // from; cancelling it stops the reads still to start. BranchStatus says whether the
 // clone's branch is behind the branch it follows on origin (origin's answer, one
 // ls-remote, kept five minutes unless refresh is set; never a fetch), and Pull
-// fast-forwards it, git's fast-forward-only pull, returning its run's ID; a
-// "scriptruns:updated" event follows its end. Nothing here runs anything in a clone but the
+// fast-forwards it, git's fast-forward-only pull, returning its run's ID; PullBranch does
+// the same for a caller that knows the branch the clone is on, as a Deps row does; a
+// "scriptruns:updated" event follows its end, and "clones:updated" one. Nothing here runs anything in a clone but the
 // run the user asked for, and nothing asks GitHub's API.
 const scriptsService = narrow(scripts.Service)
 
@@ -1481,6 +1484,7 @@ export const {
   Move: moveUserScript,
   BranchStatus: getBranchStatus,
   Pull: pullBranch,
+  PullBranch: pullCloneBranch,
 } = scriptsService
 
 // The calls whose user scripts the types above widen with '' for the setting's place.

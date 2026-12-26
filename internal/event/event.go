@@ -96,6 +96,9 @@ const (
 	// NameManifestsProgress is ManifestsProgress's name.
 	NameManifestsProgress = "manifests:progress"
 
+	// NameClonesUpdated is ClonesUpdated's name.
+	NameClonesUpdated = "clones:updated"
+
 	// NameIntervalsChanged is IntervalsChanged's name.
 	NameIntervalsChanged = "settings:intervalsChanged"
 
@@ -223,6 +226,7 @@ func WindowEvents() []WindowEvent {
 		HooksUpdated{},
 		WorktreesProgress{},
 		ManifestsProgress{},
+		ClonesUpdated{},
 		GHThreadsUpdated{},
 		GHThreadsBulk{},
 		ServiceStatusUpdated{},
@@ -913,14 +917,21 @@ const (
 	// counts nothing.
 	ManifestsFindingClones ManifestsPhase = "clones"
 
+	// ManifestsAskingGitHub is GitHub being asked where the clones' branches are, for a read
+	// that brings them up to date first. It counts nothing.
+	ManifestsAskingGitHub ManifestsPhase = "asking"
+
+	// ManifestsFetchingClones is each clone that is behind GitHub being fetched, counted.
+	ManifestsFetchingClones ManifestsPhase = "fetching"
+
 	// ManifestsReadingClones is each clone's go.mod and package.json files being read, at
 	// the commit its row shows, counted.
 	ManifestsReadingClones ManifestsPhase = "reading"
 )
 
 // ManifestsProgress says how far a read of the Deps page's clones has got, while it runs:
-// its phase, and how many of the phase's clones are done. Finding the clones counts
-// nothing. It comes a few times a second at most, and the page's own answer follows it.
+// its phase, and how many of the phase's clones are done. Finding the clones, and asking
+// GitHub, count nothing. It comes a few times a second at most, and the page's own answer follows it.
 type ManifestsProgress struct {
 	Phase ManifestsPhase `json:"phase"`
 	Done  int            `json:"done"`
@@ -931,6 +942,16 @@ type ManifestsProgress struct {
 func (ManifestsProgress) Name() string { return NameManifestsProgress }
 
 func (ManifestsProgress) window() {}
+
+// ClonesUpdated says a clone moved without the window having read it since: one of origin's
+// branches was fetched into it after a merge, or its branch was pulled. The window reads
+// again what it shows of the clones: the Deps page, and Repo scripts' branch.
+type ClonesUpdated struct{}
+
+// Name returns NameClonesUpdated.
+func (ClonesUpdated) Name() string { return NameClonesUpdated }
+
+func (ClonesUpdated) window() {}
 
 // GHThreadsUpdated says what the window shows of the user's GitHub notifications changed:
 // a pass read them, or checked their items' states, and found something new; reading them

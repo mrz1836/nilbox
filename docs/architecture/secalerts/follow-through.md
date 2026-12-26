@@ -62,7 +62,7 @@ any clean-up, unless an alert of the card there never closed, which they still w
 A related pull request merging has its repository read again (`rereads.go`) `RereadFirst` (2
 minutes) after the app learns of it, then every `RereadEvery` (5 minutes) until `RereadFor` (an
 hour), then by the regular sweep alone. The app learns of a merge from the inbox's outcomes
-(core's `securityOutcomes`, the last sink of `outcomesFanOut`, which hands the `Sweeper` every
+(core's `securityOutcomes`, a sink of `outcomesFanOut`, which hands the `Sweeper` every
 `OutcomeMerged`, the inbox's own and the review sheet's merge through the Actor, and every
 `OutcomeSeenClosed` that merged) and from a sweep's own reads (a fix's pull request, or an open
 alert's own Dependabot pull request, newly merged). The Sweeper queues them (`Merged`, which never
