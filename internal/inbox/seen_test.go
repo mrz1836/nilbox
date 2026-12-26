@@ -42,6 +42,9 @@ func TestMarkSeenStampsTheLaterOfTheActivityAndNow(t *testing.T) {
 	h, snap, other := seenHarness(t)
 	before := h.events.Count()
 
+	heard := 0
+	h.svc.seenSink = func() { heard++ }
+
 	h.clock.Advance(time.Minute)
 	marked := h.clock.Now()
 
@@ -53,6 +56,10 @@ func TestMarkSeenStampsTheLaterOfTheActivityAndNow(t *testing.T) {
 	h.requireSeenAt(t, 9, pr(9, "MEMBER", false).UpdatedAt)
 
 	assert.Equal(t, before, h.events.Count(), "a mark tells no one the inbox changed")
+	assert.Equal(t, 1, heard, "but what follows the user's marks alone hears of it")
+
+	require.NoError(t, h.svc.MarkSeen(t.Context(), []int64{two}))
+	assert.Equal(t, 1, heard, "a mark that changes nothing tells nothing")
 
 	got, err := h.svc.Snapshot(t.Context())
 	require.NoError(t, err)

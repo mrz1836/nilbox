@@ -31,4 +31,6 @@ type Notification struct {
 	AutopilotCreated string
 	OnceKey          string
 	SecurityCard     string
+	Subject          string
+	SettledAt        *time.Time
 }

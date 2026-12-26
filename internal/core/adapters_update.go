@@ -196,17 +196,17 @@ func (u updateNotices) UpdateFound(ctx context.Context, n update.Notice) {
 	u.dispatcher.Notify(ctx, updateEntry(n))
 }
 
-// updateEntry is the notification of n.
+// updateEntry is the notification of n, which overtakes the one of any version before it,
+// and whose key names the version, so installing it settles it (updatesInstalled).
 func updateEntry(n update.Notice) notify.Entry {
-	if n.Ready {
-		return notify.Entry{
-			Kind: notify.KindUpdateReady, Title: brand.Name + " " + n.Version + " is ready",
-			Body: "Restart to update when you're ready.",
-		}
+	entry := notify.Entry{
+		Kind: notify.KindUpdateReady, Title: brand.Name + " " + n.Version + " is available",
+		Body: "Update when you're ready.", Key: updateKeyPrefix + n.Version, Subject: "update",
 	}
 
-	return notify.Entry{
-		Kind: notify.KindUpdateReady, Title: brand.Name + " " + n.Version + " is available",
-		Body: "Update when you're ready.",
+	if n.Ready {
+		entry.Title, entry.Body = brand.Name+" "+n.Version+" is ready", "Restart to update when you're ready."
 	}
+
+	return entry
 }

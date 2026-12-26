@@ -23,8 +23,11 @@
 // Service is what the window binds: the log, marking entries read or unread, clearing it,
 // the state of the banners, and a test banner. Opening the history marks nothing: an entry
 // is marked read when the user opens it, clicks its banner, opens its item's sheet, or
-// marks it done, and marked unread again only by the user. Nothing here leaves the machine: banners are posted to
-// the operating system, and the log is a local table.
+// marks it done, and marked unread again only by the user. The Settler marks it read too,
+// once what it told of is over: the user approved the match it asked about, reviewed the
+// pull request, or fixed the alert, wherever they did, so only what still waits for them
+// stays on the bell. Nothing here leaves the machine: banners are posted to the operating
+// system, and the log is a local table.
 package notify
 
 import (
@@ -126,7 +129,8 @@ type Notification struct {
 	CreatedAt string `json:"createdAt"`
 
 	// Read reports whether the user is done with it: opened it, clicked its banner, opened
-	// its item, or marked it done. Opening the history marks nothing.
+	// its item, or marked it done, or the app settled it, once what it told of was over
+	// (Settler). Opening the history marks nothing.
 	Read bool `json:"read"`
 
 	// ItemID is the item's id in the inbox snapshot, or 0 once the item is no longer
@@ -226,8 +230,18 @@ type Entry struct {
 	// Key tells it from every other, so the log keeps it once while it holds it: an entry
 	// whose key the log holds already is refused as told (ErrAlreadyTold), and shows no
 	// banner, as Autopilot's step run again after a quit would otherwise tell twice. "" is
-	// never refused.
+	// never refused, and neither is one the app settled itself since (Settler): what it told
+	// of came back, so it is told again in the settled one's place.
 	Key string
+
+	// Subject names what it is about, as its source spells it ("release:acme-org/sdk"), so
+	// recording it settles the unread entries about the same subject before it, which it
+	// overtakes: a release published, the one that said it reached GitHub. "" overtakes none.
+	Subject string
+
+	// Final reports the last word on its Subject, as a service working again is: it settles
+	// the entries before it, and is kept with no subject, so nothing settles it but the user.
+	Final bool
 }
 
 // ErrAlreadyTold is returned by RecordEvent for an entry whose Key the log holds already:
@@ -315,7 +329,9 @@ func (s *Store) Record(ctx context.Context, now time.Time, arrivals []inbox.Arri
 // that isn't one of notifyprefs.Kinds, or an item's kind that isn't one, is refused, and
 // nothing is stored. An item no longer stored is recorded without its id, as the log
 // forgets an item that goes, its kind and number kept for the entry's line. An entry whose
-// Key the log holds already is refused with ErrAlreadyTold.
+// Key the log holds already is refused with ErrAlreadyTold, unless the app settled the one
+// it holds, whose place it takes; and the unread entries about its Subject before it are
+// settled with it.
 func (s *Store) RecordEvent(ctx context.Context, now time.Time, entry Entry) (Notification, error) {
 	if !entry.Kind.Valid() {
 		return Notification{}, fmt.Errorf("record the notification: %w %q", notifyprefs.ErrUnknownKind, entry.Kind)
@@ -404,16 +420,54 @@ func (s *Store) MarkRead(ctx context.Context, now time.Time, ids []int64) (int64
 	return n, nil
 }
 
-// MarkUnread marks the read notifications among ids unread again, and reports how many it
-// marked. An id the log doesn't hold, or one already unread, is left alone.
-func (s *Store) MarkUnread(ctx context.Context, ids []int64) (int64, error) {
+// MarkUnread marks the read notifications among ids unread again at now, and reports how
+// many it marked. An id the log doesn't hold, or one already unread, is left alone. The
+// user wants them back, so the app never settles them (Unsettled): each stays until they
+// are done with it.
+func (s *Store) MarkUnread(ctx context.Context, now time.Time, ids []int64) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
 
-	n, err := s.q.MarkUnread(ctx, ids)
+	n, err := s.q.MarkUnread(ctx, queries.MarkUnreadParams{KeptAt: new(now.UTC()), Ids: ids})
 	if err != nil {
 		return 0, fmt.Errorf("mark the notifications unread: %w", err)
+	}
+
+	return n, nil
+}
+
+// Unsettled returns the unread notifications the app may settle, in the order they were
+// recorded: every one but those the user marked unread again, and those of a kind this
+// build doesn't know.
+func (s *Store) Unsettled(ctx context.Context) ([]Unsettled, error) {
+	rows, err := s.q.ListUnsettled(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the unread notifications: %w", err)
+	}
+
+	out := make([]Unsettled, 0, len(rows))
+
+	for _, r := range rows {
+		if n := fromRow(r); n.Kind.Valid() {
+			out = append(out, Unsettled{Notification: n, At: r.CreatedAt, Key: r.OnceKey, Subject: r.Subject})
+		}
+	}
+
+	return out, nil
+}
+
+// Settle marks the notifications among ids read at now, as the app does itself once what
+// they told of is over, and reports how many it marked. One read already, or that the user
+// marked unread again, is left alone.
+func (s *Store) Settle(ctx context.Context, now time.Time, ids []int64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	n, err := s.q.MarkSettled(ctx, queries.MarkSettledParams{SettledAt: new(now.UTC()), Ids: ids})
+	if err != nil {
+		return 0, fmt.Errorf("settle the notifications: %w", err)
 	}
 
 	return n, nil
@@ -428,7 +482,9 @@ func (s *Store) Clear(ctx context.Context) error {
 	return nil
 }
 
-// recordEvent stores entry at now and trims the log, in one transaction.
+// recordEvent stores entry at now, in place of the entry with its key the app settled, if
+// any, settles the unread ones about its subject before it, and trims the log, in one
+// transaction.
 func (s *Store) recordEvent(ctx context.Context, now time.Time, entry Entry) (Notification, error) {
 	var out Notification
 
@@ -437,8 +493,17 @@ func (s *Store) recordEvent(ctx context.Context, now time.Time, entry Entry) (No
 		itemID = new(entry.ItemID)
 	}
 
+	kept := entry.Subject
+	if entry.Final {
+		kept = ""
+	}
+
 	err := store.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
+
+		if err := q.ForgetSettled(ctx, entry.Key); err != nil {
+			return err
+		}
 
 		row, err := q.InsertNotification(ctx, queries.InsertNotificationParams{
 			Kind: string(entry.Kind), CreatedAt: now.UTC(), ItemID: itemID, ItemKind: string(entry.ItemKind),
@@ -447,12 +512,18 @@ func (s *Store) recordEvent(ctx context.Context, now time.Time, entry Entry) (No
 			RunStarted: entry.RunStarted, Heading: entry.Heading, AutopilotRoutine: entry.Autopilot.RoutineID,
 			AutopilotMatch: entry.Autopilot.MatchID, AutopilotRun: entry.Autopilot.RunID,
 			AutopilotCreated: entry.Autopilot.CreatedAt, OnceKey: entry.Key, SecurityCard: entry.SecurityCard,
+			Subject: kept,
 		})
 		if err != nil {
 			return err
 		}
 
 		out = fromRow(row)
+
+		err = q.SettleSubject(ctx, queries.SettleSubjectParams{SettledAt: new(now.UTC()), Subject: entry.Subject, ID: row.ID})
+		if err != nil {
+			return err
+		}
 
 		return q.TrimNotifications(ctx, s.keep)
 	})

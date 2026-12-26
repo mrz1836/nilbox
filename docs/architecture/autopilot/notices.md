@@ -47,10 +47,13 @@ banners holds either way). `Entry.Key` (the `once_key` column, unique while set)
 while the log holds it: a repeat is refused as told (`ErrAlreadyTold` from `RecordEvent`), banner
 and all, and an entry with no key is never refused. `Dispatcher.Tell(ctx, entry, gather)` records
 and shows (now, or gathered) and returns the error recording failed with, nil for a repeat; `Notify`
-and `Gather` are it, logged. The banner (`Banner.Autopilot`) and the click (`desktop.BannerData`,
-`BannerClicked`, `event.RevealItem.Autopilot`, an `event.AutopilotTarget`, whose `Activity` asks for
-Activity rather than one match, as the menu bar's row of what needs the user does) carry the target.
-A summary of Autopilot's alone is titled *N new from Autopilot*.
+and `Gather` are it, logged. A Needs your OK is marked read once its match no longer waits, however
+the user answered it, and is told again if the match comes back to wait on the same thing; a problem
+once it ends; and the others once the user is done with the item
+([Settling](../notify.md#settling-settlego)). The banner (`Banner.Autopilot`) and the click
+(`desktop.BannerData`, `BannerClicked`, `event.RevealItem.Autopilot`, an `event.AutopilotTarget`,
+whose `Activity` asks for Activity rather than one match, as the menu bar's row of what needs the
+user does) carry the target. A summary of Autopilot's alone is titled *N new from Autopilot*.
 
 ## At a glance (`glance.go`)
 

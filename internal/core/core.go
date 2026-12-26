@@ -332,6 +332,11 @@ type Core struct {
 	// once Run is called. The desktop shell runs it with the other work.
 	BudgetWarner *budget.Warner
 
+	// NotificationSettler marks a notification read once what it told of is over, as when
+	// the user approved the match it asked about, wherever they did it, once Run is called.
+	// The desktop shell runs it as deferred work.
+	NotificationSettler *notify.Settler
+
 	// Timing records the first paint.
 	Timing *timing.Recorder
 
@@ -568,6 +573,10 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// built last, once what it reads is, and the waker tells it from then on.
 	describe := &describeWaker{}
 	opts.Events = describeOnChanges{sink: opts.Events, changed: describe}
+	// The notifications' Settler hears, the same way, each change that may mean the user is
+	// done with one; it is built once everything it reads is.
+	settle := &settleWaker{}
+	opts.Events = settleOnChanges{sink: opts.Events, changed: settle}
 
 	shellEnv := shellenv.New(shellenv.Config{Start: opts.ShellStarter, Home: opts.Home, Logger: logger})
 	search := execpath.Search{Home: opts.Home}
@@ -681,6 +690,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 			engine.ItemsChanged(ids)
 			fixesWake.ItemsChanged(ids)
 		},
+		Seen:   settle.Changed,
 		Keep:   itemKeepers(pool, engine),
 		Marks:  engine,
 		Store:  inboxStore,
@@ -1066,6 +1076,11 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	securityNotes.sweeper = securitySweeper
 	securityCloned.sweeper, securityCloned.refuse = securitySweeper, refusesClones(security)
 
+	settler := newSettler(notices, settleDeps{
+		items: inboxStore, routines: routines, runs: scriptRuns, status: serviceStatus, security: security,
+		flavor: opts.Flavor, release: opts.Release,
+	}, settle)
+
 	routinePromptUses := routinePrompts{follow: routineFollows}
 	// A bug report words the settings the services below keep too, so they are wired in
 	// once they are built.
@@ -1160,6 +1175,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		budget:                tracker,
 		budgetKeeper:          keeper,
 		dispatcher:            dispatcher,
+		NotificationSettler:   settler,
 		Security:              security,
 		SecuritySweeper:       securitySweeper,
 		Fixes:                 fixPasses,

@@ -106,6 +106,24 @@ sheet, however you open it; it stays read, in History, until you mark it unread 
 banner left from before the history was cleared marks nothing, since its entry's number may belong
 to another by then.
 
+An entry clears itself too, off the bell and into History, once there is nothing left to do about
+it, wherever you did it:
+
+- **A pull request or issue** (a review request, an assignment, a snooze that ended): you reviewed,
+  dismissed, or snoozed it, marked it read, or it merged, closed, or no longer asks for you.
+- **Needs your OK**: you gave the match your OK or skipped it, or it no longer waits.
+- **A routine's alert, an agent that finished, checks after a fix**: you dealt with the item since.
+  What the routine itself does next never clears what it told you.
+- **An Autopilot problem**: the routine works again.
+- **A failed run**: you opened the run, or the same thing succeeded since.
+- **A release**: newer news of the same repository, so **Published** takes the place of
+  **Released**.
+- **A service** that is back, **an API budget** that refilled, and **a new version** you installed.
+- **A security alert**: it was fixed or set aside, or your fix is under way.
+
+News that asks nothing of you, such as **Published**, stays until you read it. So does an entry you
+mark unread: it is never cleared for you again.
+
 ## Banners
 
 Each kind can also show a native macOS banner. All ten are on by default, and each has its own

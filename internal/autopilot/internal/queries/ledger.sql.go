@@ -1385,6 +1385,59 @@ func (q *Queries) ListMatchRuns(ctx context.Context, ids []int64) ([]AutopilotRu
 	return items, nil
 }
 
+const listMatchStandings = `-- name: ListMatchStandings :many
+SELECT id, state, created_at, closed_at FROM autopilot_matches
+WHERE id IN (/*SLICE:ids*/?)
+ORDER BY id
+`
+
+type ListMatchStandingsRow struct {
+	ID        int64
+	State     string
+	CreatedAt time.Time
+	ClosedAt  *time.Time
+}
+
+// ListMatchStandings returns where the matches among ids stand: when each was made, its
+// state, and when it closed.
+func (q *Queries) ListMatchStandings(ctx context.Context, ids []int64) ([]ListMatchStandingsRow, error) {
+	query := listMatchStandings
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMatchStandingsRow{}
+	for rows.Next() {
+		var i ListMatchStandingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.State,
+			&i.CreatedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMatchesBefore = `-- name: ListMatchesBefore :many
 SELECT id, routine_id, item_id, account_login, repo_owner, repo_name, kind, number, title, url, fire_key, dry_run, manual, state, blocked_by, reason, detail, trace, steps, step, spec_hash, head_oid, auto_merge_at_match, approved, attempt, created_at, updated_at, decided_at, closed_at FROM autopilot_matches
 WHERE id < ?1

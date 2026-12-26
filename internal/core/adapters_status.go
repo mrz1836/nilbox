@@ -39,9 +39,12 @@ type statusAlerts struct {
 	dispatcher *notify.Dispatcher
 }
 
-// Alert records alert as a notification, and shows its banner.
+// Alert records alert as a notification, and shows its banner. It overtakes the ones about
+// the service before it, and one that says it is back is the last word on them.
 func (a statusAlerts) Alert(ctx context.Context, alert svcstatus.Alert) {
 	a.dispatcher.Notify(ctx, notify.Entry{
 		Kind: notify.KindServiceStatus, Title: alert.Title, Body: alert.Body, URL: alert.URL,
+		Subject: statusSubject(string(alert.Provider)), Final: alert.State == svcstatus.StateOperational ||
+			alert.State == svcstatus.StateMaintenance,
 	})
 }

@@ -30,9 +30,10 @@ or not a banner was shown, in two lists, each entry in exactly one:
 - **New** (where the tab opens) lists the unread, which the bell and the tab count. **Mark all
   done** marks them all read. With nothing new, it says *You're all caught up*, with **Show
   history**.
-- **History** lists the read: what you opened or marked done. **Clear history** forgets every
-  read notification, after asking; unread ones, banners, and settings stay. With nothing read yet,
-  it says *No history yet*.
+- **History** lists the read: what you opened or marked done, and what [cleared
+  itself](menu-bar.md#read-without-asking) once you had dealt with it. **Clear history** forgets
+  every read notification, after asking; unread ones, banners, and settings stay. With nothing read
+  yet, it says *No history yet*.
 
 **Type** is **Reviews**, **Assigned**, **Snoozes**, **Releases**, **Runs**, **Status**, **API
 budget**, **Updates**, **Autopilot** (its five kinds together, offered while Autopilot (beta) is

@@ -671,3 +671,15 @@ WHERE id = sqlc.arg(id) AND item_updated_at < sqlc.arg(item_updated_at);
 UPDATE items SET seen_activity_at = sqlc.arg(seen_at)
 WHERE id = sqlc.arg(id) AND seen_activity_at IS NOT NULL AND seen_activity_at >= item_updated_at
   AND seen_activity_at >= sqlc.arg(before) AND seen_activity_at < sqlc.arg(seen_at);
+
+-- name: ListStandings :many
+-- ListStandings returns where each stored item among ids stands: its state and when it
+-- closed, the lists it is in, when the user's standing verdict on it was submitted, the
+-- activity they last saw, and its triage, with when and by which routine it was last set.
+SELECT i.id, i.state, i.closed_at, i.reason_review_requested, i.reason_pushed, i.reason_assigned,
+    i.viewer_review_at, i.seen_activity_at, ls.dismissed_at, ls.snoozed_until, ls.set_aside_by,
+    ls.updated_at AS triaged_at
+FROM items i
+LEFT JOIN item_local_state ls ON ls.item_id = i.id
+WHERE i.id IN (sqlc.slice(ids))
+ORDER BY i.id;
