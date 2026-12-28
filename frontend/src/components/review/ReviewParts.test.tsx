@@ -542,18 +542,6 @@ describe('ReviewSummary', () => {
     renderAt(<Readiness review={review({ readiness: { state: 'closed', sentence: 'No longer open', needs: [] } })} />)
 
     expect(screen.getByText('No longer open')).toHaveClass('text-muted')
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
-  })
-
-  it('opens the security advisory a private fork’s pull request merges from', async () => {
-    const url = 'https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m'
-
-    renderAt(
-      <Readiness review={review({ advisory: { ghsa: 'GHSA-2c3f-4g5h-6j7m', repo: 'acme-org/example-repo', url } })} />,
-    )
-    await userEvent.click(screen.getByRole('button', { name: 'Open GHSA-2c3f-4g5h-6j7m on GitHub' }))
-
-    expect(platform.openExternal).toHaveBeenCalledWith(url)
   })
 
   it('names the folders a change touches, and its top level', () => {

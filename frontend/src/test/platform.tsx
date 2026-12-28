@@ -20,6 +20,7 @@ import type * as realEndedTogether from '../platform/endedTogether'
 import type * as realPane from '../platform/pane'
 import { clockAt, FIXED_NOW, withClock } from './clock'
 import {
+  advisory,
   afterMerge,
   agentRun,
   agentRunView,
@@ -484,6 +485,11 @@ function answers(
     editAssignees: () => Promise.resolve({ sent: 1, failed: '' }),
     peopleSummary: () => Promise.resolve({ people: 12, repos: 3 }),
     forgetPeople: () => Promise.resolve({ people: 0, repos: 0 }),
+    openAdvisory: () => Promise.resolve(advisory()),
+    refreshAdvisory: () => Promise.resolve(advisory()),
+    readAdvisoryAgain: () => Promise.resolve(advisory()),
+    actOnAdvisory: () => Promise.resolve({ message: 'Done', advisory: advisory() }),
+    unfinishedAdvisories: () => Promise.resolve([]),
     openIssue: (id) => Promise.resolve(issue({ id })),
     refreshIssue: (id) => Promise.resolve(issue({ id })),
     readIssueAgain: (id) => Promise.resolve(issue({ id })),

@@ -56,6 +56,7 @@ import { Description } from '../conversation/Description'
 import { Timeline } from '../conversation/Timeline'
 import { FixesContext } from '../card/FixChip'
 import { buttonClass, quietButtonClass } from '../controls'
+import { AdvisoryPanel } from '../advisory/AdvisoryPanel'
 import { ErrorBanner } from '../ErrorBanner'
 import { RefreshVeil } from '../RefreshVeil'
 import { ChecklistIcon, CommentIcon, CommitIcon, DocumentIcon } from '../icons'
@@ -1052,6 +1053,18 @@ export function ReviewSheet({
                       <WorkLine worktree={worktree} sessions={sessions} agents={launch?.agents ?? []} itemId={id} />
                     </div>
                     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                      {/* The advisory a private fork's pull request fixes leads: it says what
+                          accepting, merging, and publishing still take. */}
+                      {review.advisory !== null && (
+                        <AdvisoryPanel
+                          key={review.repo}
+                          fork={review.repo}
+                          ghsa={review.advisory.ghsa}
+                          url={review.advisory.url}
+                          standing={review.readiness.state}
+                          confirmPosts={confirmPosts}
+                        />
+                      )}
                       {reading ? (
                         <SummarySkeleton />
                       ) : (

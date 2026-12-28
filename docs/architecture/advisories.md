@@ -42,5 +42,11 @@ release, its versions, and publishing. `RecordMerged`, fed by the inbox's outcom
 merged; `Unfinished` lists those not published, closed, or withdrawn. It is a function, not a method, so
 the window can't call it. `event.AdvisoriesUpdated` tells the window the list changed.
 
+**The window.** `components/advisory/AdvisoryPanel` shows one, over `lib/useAdvisory` (`Open`, then
+`Refresh`, and `ReadAgain` on the user's click and as the window regains focus after its page was opened).
+The review sheet puts it at the top of its right column on a private fork's pull request, and
+`AdvisoryStrip`, above the inbox, lists `Unfinished` and opens the panel in `AdvisoryDialog`. The strip
+loads on its own, so neither it nor the panel is in the first paint.
+
 `advisory_views` (`0135_advisory_views.sql`) keeps one row per fork, lower-cased. Rows unused for 90 days go
 with the next save, but never one still unfinished.

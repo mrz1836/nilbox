@@ -25,6 +25,7 @@ import * as branchrules from '../../bindings/github.com/mrz1836/nilbox/internal/
 import * as budget from '../../bindings/github.com/mrz1836/nilbox/internal/budget'
 import * as describeit from '../../bindings/github.com/mrz1836/nilbox/internal/describeit'
 import type * as event from '../../bindings/github.com/mrz1836/nilbox/internal/event'
+import * as advisories from '../../bindings/github.com/mrz1836/nilbox/internal/advisories'
 import * as fixes from '../../bindings/github.com/mrz1836/nilbox/internal/fixes'
 import type * as fixlist from '../../bindings/github.com/mrz1836/nilbox/internal/fixlist'
 import * as ghthreads from '../../bindings/github.com/mrz1836/nilbox/internal/ghthreads'
@@ -847,6 +848,16 @@ export type ChangeKind = review.ChangeKind
 export type DependencyUpdate = NonNullLists<bump.Update>
 export type UpdateLevel = bump.Level
 
+// A security advisory as its panel shows it, its steps, and what the panel can do.
+export type Advisory = NonNullLists<advisories.Advisory>
+export type AdvisoryAction = advisories.Action
+export type AdvisoryActRequest = NonNullLists<advisories.ActRequest>
+export type AdvisoryOffer = NonNullLists<advisories.Offer>
+export type AdvisoryResult = NonNullLists<advisories.Result>
+export type AdvisoryState = advisories.State
+export type AdvisoryStep = NonNullLists<advisories.Step>
+export type UnfinishedAdvisory = NonNullLists<advisories.Unfinished>
+
 export type Issue = NonNullLists<issues.Issue>
 export type IssueAction = issues.Action
 export type IssueActRequest = NonNullLists<issues.ActRequest>
@@ -1177,6 +1188,18 @@ export const {
   Edit: editIssue,
   Avatars: issueAvatars,
 } = narrow(issues.Service)
+
+// The security advisory a pull request on its private fork fixes, by the fork's name:
+// openAdvisory serves what was last read, refreshAdvisory reads GitHub unless it just did,
+// and readAdvisoryAgain always. unfinishedAdvisories lists those whose fix merged and that
+// aren't published yet.
+export const {
+  Open: openAdvisory,
+  Refresh: refreshAdvisory,
+  ReadAgain: readAdvisoryAgain,
+  Act: actOnAdvisory,
+  Unfinished: unfinishedAdvisories,
+} = narrow(advisories.Service)
 
 // The inbox cards' pictures: people's by login, and bots' by the URL GitHub gave for each,
 // answered as data: URLs keyed by the login, and a bot's by its login with "[bot]" after it.

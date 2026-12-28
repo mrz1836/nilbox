@@ -1,0 +1,316 @@
+import { useId, useState } from 'react'
+
+import { counted } from '../../lib/format'
+import { severityLabels, severityTones } from '../../lib/security'
+import { formatAgo } from '../../lib/time'
+import type { Tone } from '../../lib/tone'
+import { useAdvisory } from '../../lib/useAdvisory'
+import { useMutation } from '../../lib/useMutation'
+import { actOnAdvisory, openExternal, type Advisory, type AdvisoryState, type AdvisoryStep } from '../../platform'
+import { ToneChip } from '../card/CardParts'
+import { ConfirmDialog } from '../ConfirmDialog'
+import { buttonClass, captionClass, ErrorText, fieldClass, primaryButtonClass, quietButtonClass } from '../controls'
+import { CheckIcon, ExternalIcon, RefreshIcon } from '../icons'
+import { Markdown } from '../Markdown'
+import { PostConfirmDialog } from '../PostConfirmDialog'
+import { RelativeTime } from '../RelativeTime'
+
+// The security advisory a pull request on its private fork fixes: how bad it is, where it
+// stands, the steps left, and what can be done about it here. The review sheet shows it
+// beside the pull request, and AdvisoryDialog on its own, once the pull request merged.
+
+// states word and tone each state of an advisory.
+const states: Readonly<Record<AdvisoryState, { words: string; tone: Tone }>> = {
+  '': { words: 'Not read yet', tone: 'muted' },
+  triage: { words: 'Report, not accepted', tone: 'warning' },
+  draft: { words: 'Draft, private', tone: 'info' },
+  published: { words: 'Published', tone: 'success' },
+  closed: { words: 'Closed', tone: 'muted' },
+  withdrawn: { words: 'Withdrawn', tone: 'muted' },
+}
+
+// StepRow is one step: done with a tick, the one to do now standing out with what it takes,
+// and one still to come quiet.
+function StepRow({ step }: { step: AdvisoryStep }) {
+  const now = step.state === 'now'
+  const done = step.state === 'done'
+
+  return (
+    <li aria-current={now ? 'step' : undefined} className="flex gap-2">
+      <span
+        aria-hidden="true"
+        className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${
+          done ? 'border-success/45 text-success' : now ? 'border-accent bg-accent/14' : 'border-border'
+        }`}
+      >
+        {done && <CheckIcon className="size-3" />}
+      </span>
+      <div className="min-w-0">
+        <p className={now ? 'font-semibold text-text' : 'text-muted'}>
+          {step.label}
+          {done && <span className="sr-only"> (done)</span>}
+        </p>
+        {now && <p className="text-muted">{step.detail}</p>}
+        {step.caution !== '' && <p className="text-warning">{step.caution}</p>}
+      </div>
+    </li>
+  )
+}
+
+// Affected lists the packages the advisory affects: the versions, and the first one fixed.
+function Affected({ advisory }: { advisory: Advisory }) {
+  return (
+    <ul aria-label="Affected packages" className="space-y-1">
+      {advisory.packages.map((p) => (
+        <li key={`${p.ecosystem}:${p.name}:${p.range}`}>
+          <span className="font-mono break-all text-text">{p.name}</span>{' '}
+          <span className="text-muted">
+            <span className="whitespace-nowrap">{p.range === '' ? 'versions not set' : p.range}</span> ·{' '}
+            {p.patched === '' ? 'no fixed version yet' : `fixed in ${p.patched}`}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// Comments folds the advisory's comments under their count.
+function Comments({ advisory }: { advisory: Advisory }) {
+  if (advisory.comments.length === 0) {
+    return null
+  }
+
+  return (
+    <details>
+      <summary className="cursor-default text-muted select-none">
+        {counted(advisory.comments.length, 'comment', 'comments')} on the advisory
+      </summary>
+      <ul className="mt-2 space-y-3">
+        {advisory.comments.map((c) => (
+          <li key={c.id}>
+            <p className="text-muted">
+              <span className="font-medium text-text">{c.author === '' ? 'Someone' : c.author}</span>
+              {c.at !== '' && (
+                <>
+                  {' · '}
+                  <RelativeTime iso={c.at} show={formatAgo} />
+                </>
+              )}
+            </p>
+            <Markdown text={c.body} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+export interface AdvisoryPanelProps {
+  // fork is the private fork, "owner/name", ghsa the advisory's ID, and url its page, which
+  // show before the advisory is read, and all there is when it can't be.
+  fork: string
+  ghsa: string
+  url: string
+  // standing is where the pull request it is shown with stands, or '' on its own.
+  standing?: string
+  // confirmPosts is Settings → Reviewing's Confirm before posting to GitHub, which asks
+  // before a comment. Accepting the report always asks.
+  confirmPosts: boolean
+}
+
+export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: AdvisoryPanelProps) {
+  const titleId = useId()
+  const { advisory, checking, error, reload, set, leaving } = useAdvisory(fork, standing)
+  const act = useMutation(actOnAdvisory)
+  const [asking, setAsking] = useState<'' | 'accept' | 'comment'>('')
+  // writing is the comment being written, or null while none is.
+  const [writing, setWriting] = useState<string | null>(null)
+  const [said, setSaid] = useState('')
+
+  const offered = (action: 'accept' | 'comment') => advisory?.offers.find((o) => o.action === action)?.enabled === true
+
+  const openPage = () => {
+    leaving()
+    openExternal(url)
+  }
+
+  const run = async (action: 'accept' | 'comment') => {
+    setAsking('')
+    setSaid('')
+
+    const result = await act.run({
+      fork,
+      action,
+      body: action === 'comment' ? (writing ?? '') : '',
+      updatedAt: advisory?.updatedAt ?? '',
+    })
+
+    if (result.ok) {
+      set(result.data.advisory)
+      setSaid(result.data.message)
+
+      if (action === 'comment') {
+        setWriting(null)
+      }
+    }
+  }
+
+  const state = states[advisory?.state ?? '']
+  const known = advisory?.known === true
+
+  return (
+    <section aria-labelledby={titleId} className="space-y-3 rounded-md border border-info/45 bg-info/5 p-3 text-xs">
+      <div className="flex items-center gap-2">
+        <h3 id={titleId} className={`${captionClass} mr-auto`}>
+          Security advisory
+        </h3>
+        <button
+          type="button"
+          disabled={checking}
+          onClick={reload}
+          aria-label="Read the advisory from GitHub again"
+          title="Read the advisory from GitHub again"
+          className={quietButtonClass}
+        >
+          <RefreshIcon className={`size-3 ${checking ? 'motion-safe:animate-spin' : ''}`} />
+        </button>
+      </div>
+      {known && (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            {advisory.severity !== '' && advisory.severity in severityLabels && (
+              <ToneChip tone={severityTones[advisory.severity as keyof typeof severityTones]}>
+                {severityLabels[advisory.severity as keyof typeof severityLabels]}
+              </ToneChip>
+            )}
+            <ToneChip tone={state.tone}>{state.words}</ToneChip>
+          </div>
+          <p className="text-sm font-medium text-text">{advisory.summary}</p>
+          <Affected advisory={advisory} />
+          <ol aria-label="Steps" className="space-y-1.5">
+            {advisory.steps.map((s) => (
+              <StepRow key={s.id} step={s} />
+            ))}
+          </ol>
+        </>
+      )}
+      {advisory !== null && advisory.problem !== '' && <p className="text-warning">{advisory.problem}</p>}
+      {error !== '' && <ErrorText error={error} />}
+      {act.error !== '' && <ErrorText error={act.error} />}
+      {said !== '' && (
+        <p role="status" className="text-success">
+          {said}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {offered('accept') && (
+          <button
+            type="button"
+            disabled={act.pending}
+            onClick={() => {
+              setAsking('accept')
+            }}
+            className={advisory?.next === 'accept' ? primaryButtonClass : buttonClass}
+          >
+            Accept as draft…
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={openPage}
+          title={url}
+          className={advisory?.next === 'merge_on_github' ? primaryButtonClass : quietButtonClass}
+        >
+          <ExternalIcon className="size-3" />
+          {advisory?.next === 'merge_on_github' ? 'Merge on GitHub' : `Open ${ghsa} on GitHub`}
+        </button>
+        {offered('comment') && writing === null && (
+          <button
+            type="button"
+            onClick={() => {
+              setSaid('')
+              setWriting('')
+            }}
+            className={quietButtonClass}
+          >
+            Comment…
+          </button>
+        )}
+      </div>
+      {writing !== null && (
+        <div className="space-y-2">
+          <textarea
+            aria-label="Comment on the advisory"
+            placeholder="Only the people the advisory names see this"
+            rows={3}
+            value={writing}
+            disabled={act.pending}
+            onChange={(e) => {
+              setWriting(e.target.value)
+            }}
+            className={`${fieldClass} w-full`}
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={act.pending || writing.trim() === ''}
+              onClick={() => {
+                if (confirmPosts) {
+                  setAsking('comment')
+                } else {
+                  void run('comment')
+                }
+              }}
+              className={buttonClass}
+            >
+              {act.pending ? 'Commenting…' : 'Comment'}
+            </button>
+            <button
+              type="button"
+              disabled={act.pending}
+              onClick={() => {
+                setWriting(null)
+              }}
+              className={quietButtonClass}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {known && <Comments advisory={advisory} />}
+      {asking === 'accept' && (
+        <ConfirmDialog
+          title={`Accept ${ghsa}?`}
+          confirmLabel="Accept as draft"
+          tone="primary"
+          onCancel={() => {
+            setAsking('')
+          }}
+          onConfirm={() => {
+            void run('accept')
+          }}
+        >
+          <p>
+            The report becomes a draft advisory of <span className="font-medium text-text">{advisory?.repo}</span>. It
+            stays private, and whoever reported it can see that you accepted it.
+          </p>
+        </ConfirmDialog>
+      )}
+      {asking === 'comment' && (
+        <PostConfirmDialog
+          title={`Comment on ${ghsa}?`}
+          confirmLabel="Comment"
+          does="This posts to the advisory, where only the people it names see it."
+          text={writing ?? ''}
+          onCancel={() => {
+            setAsking('')
+          }}
+          onConfirm={() => {
+            void run('comment')
+          }}
+        />
+      )}
+    </section>
+  )
+}

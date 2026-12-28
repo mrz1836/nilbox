@@ -3,6 +3,7 @@
 import { brand } from '../generated/brand'
 import catalogJSON from './autopilotCatalog.json'
 import type {
+  Advisory,
   AlertDefaults,
   AssigneeCandidate,
   AssigneeCandidates,
@@ -4976,6 +4977,44 @@ export function heldOnGitHub(name: string, id: number): ReviewUnrun {
 
 export function blockedOnGitHub(name: string, id: number): ReviewUnrun {
   return { ...heldOnGitHub(name, id), ignored: false }
+}
+
+// advisory is the security advisory of example-repo that its private fork's pull request
+// fixes, as a report nobody accepted yet.
+export function advisory(overrides: Partial<Advisory> = {}): Advisory {
+  return {
+    fork: 'acme-org/example-repo-ghsa-2c3f-4g5h-6j7m',
+    repo: 'acme-org/example-repo',
+    ghsa: 'GHSA-2c3f-4g5h-6j7m',
+    url: 'https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m',
+    known: true,
+    problem: '',
+    cve: '',
+    summary: 'A short read panics',
+    severity: 'high',
+    state: 'triage',
+    packages: [{ ecosystem: 'go', name: 'example.com/acme/widget', range: '<= 1.2.0', patched: '' }],
+    comments: [],
+    pulls: [{ number: 1, title: 'Bound the read', url: '', open: true, draft: false, mergedAt: '' }],
+    release: { tag: '', url: '', at: '' },
+    steps: [
+      { id: 'accept', state: 'now', label: 'Accept the report', detail: 'It becomes a draft.', caution: '' },
+      { id: 'review', state: 'todo', label: 'Review, fix, and approve', detail: 'Run the checks.', caution: '' },
+      { id: 'merge_on_github', state: 'todo', label: 'Merge on GitHub', detail: 'From its page.', caution: '' },
+      { id: 'release', state: 'todo', label: 'Release the fix', detail: 'A release.', caution: '' },
+      { id: 'versions', state: 'todo', label: 'Set the versions', detail: 'The versions.', caution: '' },
+      { id: 'publish', state: 'todo', label: 'Publish the advisory', detail: 'It becomes public.', caution: '' },
+    ],
+    next: 'accept',
+    offers: [
+      { action: 'accept', label: 'Accept as draft', enabled: true, reason: '' },
+      { action: 'comment', label: 'Comment', enabled: true, reason: '' },
+    ],
+    updatedAt: '2026-06-14T09:00:00Z',
+    fetchedAt: '2026-06-15T11:59:00Z',
+    stale: false,
+    ...overrides,
+  }
 }
 
 // review is pull request #7 as the review sheet shows it, read from GitHub: ready to
