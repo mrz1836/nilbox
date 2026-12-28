@@ -1,0 +1,46 @@
+# internal/advisories
+
+[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/advisories`](../../internal/advisories) · Guide: [Security advisory pull requests](../guide/security-advisories.md)
+
+`internal/advisories` follows the security advisories whose fixes the user reviews: the advisory a pull
+request on its temporary private fork is for ([the fork](budget-and-github/README.md#a-security-advisorys-temporary-private-fork)),
+where it stands on the way to being published, and what can be done about it from the app. It is not the
+Security tab's ([`internal/secalerts`](secalerts/README.md)), which follows alerts and writes nothing to
+GitHub; a boundary test keeps the two, and both sheets, apart.
+
+**Everything is keyed by the fork's name.** `targetOf` works out the public repository and the GHSA ID from
+it (`repo.Name.Advisory`) and refuses any other repository (`ErrNotFork`). GitHub is asked of the public
+repository, never of the fork, but for the fork's pull requests. The name alone proves nothing, so
+`Advisory.Known` waits for GitHub to show the advisory and for the advisory to name the fork
+(`private_fork`); until then there are no steps and no offers, `Problem` says why, and the panel only
+links to GitHub. An advisory that is over may name no fork any more, once GitHub deleted it.
+
+**The steps are pure.** `Decide` takes `Facts` to six steps in order (accept the report; review, fix, and
+approve; merge on GitHub; release; set the versions; publish), each done or not, the first undone one
+being `Next`, and to the offers. A step may be done before one ahead of it, as a fix merges before anyone
+accepts the report. The review counts as done once every open pull request of the fork the inbox holds is
+approved (`Reviews`, over `inbox.Store.ForkApproved`: GitHub's decision, or the user's own approval of the
+head, all a repository with no review rules says), since GitHub merges them together; the merge step
+cautions how many go. The merge itself has no API, and nothing here publishes.
+
+**Reads.** `Open` serves `advisory_views` with no request. `Refresh` reads GitHub unless the last read is
+under 20 seconds old, and `ReadAgain` always, one read of an advisory at a time: the advisory, its
+comments, and the fork's pull requests, each a conditional GET with the last answer's ETag, so an advisory
+nothing happened to costs nothing, then, once the fix merged and until a later one is known, the
+repository's latest release (one point). Every request counts as `github.PurposeAdvisories`. Nothing polls:
+the panel reads as it opens, after an action, and as the user comes back from the advisory's page.
+
+**Writes.** `Act` reads the advisory first, decides again, and sends one write: `AcceptAdvisory` (a report
+becomes a draft) or `AddAdvisoryComment`. Accepting is pinned to the `UpdatedAt` the user saw
+(`ErrChanged`). It runs as the account whose inbox is shown (`Account`, over `inbox.Actor.AsViewer`), which
+checks the token's account but takes no item's lock, since an advisory is no item and outlives its pull
+requests in the inbox.
+
+**What is left after the merge.** A merged pull request leaves the inbox while its advisory still needs a
+release, its versions, and publishing. `RecordMerged`, fed by the inbox's outcomes through core's
+`advisoryOutcomes`, keeps when, as does a read that finds none of the fork's pull requests open and one
+merged; `Unfinished` lists those not published, closed, or withdrawn. It is a function, not a method, so
+the window can't call it. `event.AdvisoriesUpdated` tells the window the list changed.
+
+`advisory_views` (`0135_advisory_views.sql`) keeps one row per fork, lower-cased. Rows unused for 90 days go
+with the next save, but never one still unfinished.

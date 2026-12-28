@@ -123,7 +123,7 @@ func TestAdvisoryRequestsCheckWhatTheyName(t *testing.T) {
 		_, err := client.FetchAdvisory(t.Context(), tok, ref, "")
 		require.ErrorIs(t, err, ErrInvalidWrite)
 
-		_, err = client.FetchAdvisoryComments(t.Context(), tok, ref)
+		_, err = client.FetchAdvisoryComments(t.Context(), tok, ref, "")
 		require.ErrorIs(t, err, ErrInvalidWrite)
 
 		_, err = client.AcceptAdvisory(t.Context(), tok, ref)
@@ -136,7 +136,7 @@ func TestAdvisoryRequestsCheckWhatTheyName(t *testing.T) {
 	_, err := client.AddAdvisoryComment(t.Context(), tok, testAdvisory(), " \n")
 	require.ErrorIs(t, err, ErrInvalidWrite, "a comment needs text")
 
-	_, err = client.FetchForkPulls(t.Context(), tok, testAdvisory().Repo)
+	_, err = client.FetchForkPulls(t.Context(), tok, testAdvisory().Repo, "")
 	require.ErrorIs(t, err, ErrInvalidItemRef, "only a private fork's pull requests are read")
 
 	assert.Empty(t, rec.all(), "nothing is sent")
@@ -197,9 +197,9 @@ func TestAdvisoryComments(t *testing.T) {
 
 	client, rec := writeServer(t, ResourceCore, http.StatusOK, `[`+comment+`,{"id":8,"body":"","user":null}]`, nil)
 
-	got, err := client.FetchAdvisoryComments(t.Context(), NewToken(fakeToken), testAdvisory())
+	got, err := client.FetchAdvisoryComments(t.Context(), NewToken(fakeToken), testAdvisory(), "")
 	require.NoError(t, err)
-	assert.Equal(t, []AdvisoryComment{want, {ID: 8}}, got)
+	assert.Equal(t, []AdvisoryComment{want, {ID: 8}}, got.Comments)
 	assert.Equal(t, advisoryPath+"/comments", rec.all()[0].path)
 
 	client, rec = writeServer(t, ResourceCore, http.StatusCreated, comment, nil)
@@ -225,10 +225,10 @@ func TestFetchForkPullsReadsOpenAndMergedOnes(t *testing.T) {
 			`{"number":1,"title":"Bound the read","html_url":"u1","state":"closed","merged_at":"2026-12-27T10:00:00Z"}]`)
 	})
 
-	got, err := client.FetchForkPulls(t.Context(), NewToken(fakeToken), repo.Name{Owner: filesOwner, Repo: forkRepo})
+	got, err := client.FetchForkPulls(t.Context(), NewToken(fakeToken), repo.Name{Owner: filesOwner, Repo: forkRepo}, "")
 	require.NoError(t, err)
 	assert.Equal(t, []ForkPull{
 		{Number: 2, Title: "A follow-up", URL: "u2", Open: true, Draft: true},
 		{Number: 1, Title: "Bound the read", URL: "u1", MergedAt: time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)},
-	}, got)
+	}, got.Pulls)
 }

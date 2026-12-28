@@ -220,6 +220,7 @@ before changing it.
 | [`internal/timeline`](architecture/timeline.md)      | The conversation both sheets show                                                             |
 | [`internal/avatars`](architecture/avatars.md)        | The profile pictures the sheets and the inbox's cards show, people's and bots'                |
 | [`internal/people`](architecture/people.md)          | The local directory of who works on each repository and who can be assigned there            |
+| [`internal/advisories`](architecture/advisories.md)  | The security advisory a private fork's pull request fixes: its steps, accepting and commenting, and what is left after the merge |
 | [`internal/assignees`](architecture/assignees.md)    | Whom both sheets' assignee pickers offer, and when a read of GitHub is due                    |
 | [`internal/bump`](architecture/bump.md)              | Reads a dependency update from a bot's pull request                                           |
 

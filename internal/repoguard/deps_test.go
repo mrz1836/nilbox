@@ -325,6 +325,12 @@ func boundaries() []boundary {
 			why:       "the issue sheet reaches the inbox through its own Inbox interface, and knows nothing of the review sheet",
 		},
 		{
+			pkg:       "internal/advisories",
+			forbidden: append(slices.Clone(sheets), "internal/review", "internal/issues", "internal/secalerts"),
+			why: "the advisories reach the inbox's account and reviews through their own Account and Reviews interfaces, " +
+				"which core adapts, and know neither sheet nor the Security tab, which never writes to GitHub",
+		},
+		{
 			pkg: "internal/backup",
 			forbidden: append([]string{
 				"internal/prompts", "internal/launchdefaults", "internal/scripts", "internal/autopilot",

@@ -286,10 +286,9 @@ that before changing the package, and put new design detail there, never here
 
 **The sheets**
 
-- [`internal/review`](docs/architecture/review.md): the review sheet's service: offers,
-  merges, line comments, and the diff cache.
-- [`internal/issues`](docs/architecture/issues.md): the issue sheet's service: comment,
-  close, labels and assignees, and the issue cache.
+- [`internal/review`](docs/architecture/review.md): the review sheet's service and diff cache.
+- [`internal/issues`](docs/architecture/issues.md): the issue sheet's service and cache.
+- [`internal/advisories`](docs/architecture/advisories.md): the advisory a private fork fixes.
 - [`internal/timeline`](docs/architecture/timeline.md): the conversation both sheets show.
 - [`internal/avatars`](docs/architecture/avatars.md): the profile pictures the sheets
   and the inbox's cards show.

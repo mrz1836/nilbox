@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mrz1836/nilbox/internal/advisories"
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/appinfo"
@@ -188,6 +189,7 @@ type Core struct {
 	Sessions       *sessions.Service
 	Review         *review.Service
 	Issues         *issues.Service
+	Advisories     *advisories.Service
 	Avatars        *avatars.Service
 	Integrations   *integrations.Service
 	ScriptRuns     *scriptrun.Service
@@ -496,6 +498,7 @@ func (c *Core) Services() []any {
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
 		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes, c.Pane, c.EndedTogether,
+		c.Advisories,
 	}
 }
 
@@ -674,6 +677,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The clones of a repository a pull request merges into are brought up to date; what does
 	// it is built once the worktrees and Repo scripts are, below.
 	cloneNotes := &catchUpOutcomes{}
+	// The advisories hear the fixes merged on their private forks, once they are built, below.
+	advisoryNotes := &advisoryOutcomes{}
 	// The push watch hears every change to the inbox, so it watches a pull request newly
 	// listed at once; it is built once the inbox is, below.
 	pushes := &pushWaker{}
@@ -692,6 +697,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Outcomes: outcomesFanOut{
 			threads: ghThreadOutcomes{settler: ghthreads.NewSettler(ghThreads)}, engine: engine, sessions: sessionNotes,
 			sheets: sheetNotes, security: securityNotes, clones: cloneNotes,
+			advisories: advisoryNotes,
 		},
 		Usage:   tracker,
 		Watches: watchSource,
@@ -1006,6 +1012,12 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Replies: issuesReplies{replyFiller{store: promptStore, source: previews}}, Events: opts.Events,
 		Pictures: pictures, Assignees: finder, Clock: opts.Clock, Logger: logger,
 	})
+	advisoryInbox := advisoriesInbox{store: inboxStore, actor: actor}
+	advisorySvc := advisories.NewService(advisories.Config{
+		Pool: pool, Account: advisoryInbox, Reviews: advisoryInbox, GitHub: client, Events: opts.Events, Clock: opts.Clock,
+		Logger: logger,
+	})
+	advisoryNotes.service = advisorySvc
 	// The sheets' caches follow the inbox's own edits from now on (sheetOutcomes).
 	sheetNotes.pulls, sheetNotes.issues = review.NewInboxEdits(reviewSheet), issues.NewInboxEdits(issueSheet)
 
@@ -1151,6 +1163,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Sessions:              follow.service,
 		Review:                reviewSheet,
 		Issues:                issueSheet,
+		Advisories:            advisorySvc,
 		Avatars:               pictures,
 		Contacts:              people.NewContacts(people.ContactsConfig{Pool: pool, Clock: opts.Clock}),
 		Watcher:               follow.watcher,

@@ -39,6 +39,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"github.com/mrz1836/nilbox/frontend"
+	"github.com/mrz1836/nilbox/internal/advisories"
 	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/appinfo"
 	"github.com/mrz1836/nilbox/internal/autopilot"
@@ -505,6 +506,7 @@ func registerEvents() {
 	application.RegisterEvent[event.SecurityUpdated](event.NameSecurityUpdated)
 	application.RegisterEvent[event.SecurityProgress](event.NameSecurityProgress)
 	application.RegisterEvent[event.FixesUpdated](event.NameFixesUpdated)
+	application.RegisterEvent[event.AdvisoriesUpdated](event.NameAdvisoriesUpdated)
 }
 
 // shellWorkers is the core's background work the shell runs from its start to its stop, in
@@ -557,7 +559,7 @@ func binders() []func(svc any, logger *slog.Logger) (application.Service, bool) 
 		binder[settings.Service], binder[profiles.Service], binder[prompts.Service],
 		binder[launchdefaults.Service], binder[inbox.Service], binder[launcher.Service],
 		binder[worktrees.Service], binder[notify.Service], binder[appinfo.Service], binder[budget.Service],
-		binder[sessions.Service], binder[review.Service], binder[issues.Service], binder[avatars.Service],
+		binder[sessions.Service], binder[review.Service], binder[issues.Service], binder[advisories.Service], binder[avatars.Service],
 		binder[integrations.Service], binder[scriptrun.Service], binder[releases.Service], binder[hooks.Service],
 		binder[scripts.Service], binder[ghthreads.Service], binder[backup.Service], binder[svcstatus.Service],
 		binder[setup.Service], binder[update.Service], binder[autopilot.Service], binder[milestones.Service],

@@ -123,6 +123,21 @@ type AdvisoryComment struct {
 	CreatedAt time.Time
 }
 
+// AdvisoryComments are an advisory's comments, and the answer's ETag for the next read.
+type AdvisoryComments struct {
+	// Comments is never nil.
+	Comments []AdvisoryComment
+	ETag     string
+}
+
+// ForkPulls are the pull requests of an advisory's private fork, and the answer's ETag for
+// the next read.
+type ForkPulls struct {
+	// Pulls is never nil.
+	Pulls []ForkPull
+	ETag  string
+}
+
 // ForkPull is a pull request on an advisory's temporary private fork.
 type ForkPull struct {
 	Number int
@@ -199,18 +214,21 @@ func (c *Client) FetchAdvisory(ctx context.Context, tok Token, ref AdvisoryRef, 
 	return got, Redact(err, tok)
 }
 
-// FetchAdvisoryComments reads the newest hundred comments on the security advisory ref,
-// oldest first, with one REST request.
-func (c *Client) FetchAdvisoryComments(ctx context.Context, tok Token, ref AdvisoryRef) ([]AdvisoryComment, error) {
-	got, err := c.fetchAdvisoryComments(ctx, tok, ref)
+// FetchAdvisoryComments reads a page of at most a hundred comments on the security advisory
+// ref, with one REST request, which costs nothing, and is ErrNotModified, while none changed
+// since the read that gave etag.
+func (c *Client) FetchAdvisoryComments(ctx context.Context, tok Token, ref AdvisoryRef, etag string,
+) (*AdvisoryComments, error) {
+	got, err := c.fetchAdvisoryComments(ctx, tok, ref, etag)
 
 	return got, Redact(err, tok)
 }
 
 // FetchForkPulls reads the pull requests of an advisory's temporary private fork, the newest
-// hundred, open or not, with one REST request.
-func (c *Client) FetchForkPulls(ctx context.Context, tok Token, fork repo.Name) ([]ForkPull, error) {
-	got, err := c.fetchForkPulls(ctx, tok, fork)
+// hundred, open or not, with one REST request, free like FetchAdvisoryComments' while none
+// changed since the read that gave etag. A fork GitHub deleted is ErrAdvisoryHidden.
+func (c *Client) FetchForkPulls(ctx context.Context, tok Token, fork repo.Name, etag string) (*ForkPulls, error) {
+	got, err := c.fetchForkPulls(ctx, tok, fork, etag)
 
 	return got, Redact(err, tok)
 }
@@ -295,13 +313,14 @@ func (a *restAdvisoryComment) comment() AdvisoryComment {
 const advisoryCommentsMax = "100"
 
 // fetchAdvisoryComments sends the read and decodes the answer.
-func (c *Client) fetchAdvisoryComments(ctx context.Context, tok Token, ref AdvisoryRef) ([]AdvisoryComment, error) {
+func (c *Client) fetchAdvisoryComments(ctx context.Context, tok Token, ref AdvisoryRef, etag string,
+) (*AdvisoryComments, error) {
 	path, err := ref.path()
 	if err != nil {
 		return nil, err
 	}
 
-	raw, _, err := c.do(ctx, tok, http.MethodGet, path+"/comments?per_page="+advisoryCommentsMax, nil)
+	raw, header, err := c.do(ctx, tok, http.MethodGet, path+"/comments?per_page="+advisoryCommentsMax, nil, withETag(etag))
 	if err != nil {
 		return nil, fmt.Errorf("read the comments on %s: %w", ref, advisoryHidden(err))
 	}
@@ -311,16 +330,16 @@ func (c *Client) fetchAdvisoryComments(ctx context.Context, tok Token, ref Advis
 		return nil, fmt.Errorf("%w: decode the comments on %s: %w", ErrMalformedResponse, ref, err)
 	}
 
-	out := make([]AdvisoryComment, 0, len(answer))
+	out := &AdvisoryComments{Comments: make([]AdvisoryComment, 0, len(answer)), ETag: header.Get("ETag")}
 	for i := range answer {
-		out = append(out, answer[i].comment())
+		out.Comments = append(out.Comments, answer[i].comment())
 	}
 
 	return out, nil
 }
 
 // fetchForkPulls sends the read and decodes the answer.
-func (c *Client) fetchForkPulls(ctx context.Context, tok Token, fork repo.Name) ([]ForkPull, error) {
+func (c *Client) fetchForkPulls(ctx context.Context, tok Token, fork repo.Name, etag string) (*ForkPulls, error) {
 	if !fork.Valid() || !advisoryFork(fork) {
 		return nil, fmt.Errorf("%w: %q is no advisory's private fork", ErrInvalidItemRef, fork.String())
 	}
@@ -328,7 +347,7 @@ func (c *Client) fetchForkPulls(ctx context.Context, tok Token, fork repo.Name) 
 	path := "/repos/" + url.PathEscape(fork.Owner) + "/" + url.PathEscape(fork.Repo) +
 		"/pulls?state=all&per_page=" + advisoryCommentsMax
 
-	raw, _, err := c.do(ctx, tok, http.MethodGet, path, nil)
+	raw, header, err := c.do(ctx, tok, http.MethodGet, path, nil, withETag(etag))
 	if err != nil {
 		return nil, fmt.Errorf("read the pull requests of %s: %w", fork, advisoryHidden(err))
 	}
@@ -346,7 +365,7 @@ func (c *Client) fetchForkPulls(ctx context.Context, tok Token, fork repo.Name) 
 		return nil, fmt.Errorf("%w: decode the pull requests of %s: %w", ErrMalformedResponse, fork, err)
 	}
 
-	out := make([]ForkPull, 0, len(answer))
+	out := &ForkPulls{Pulls: make([]ForkPull, 0, len(answer)), ETag: header.Get("ETag")}
 
 	for _, p := range answer {
 		pull := ForkPull{Number: p.Number, Title: p.Title, URL: p.HTMLURL, Open: p.State == "open", Draft: p.Draft}
@@ -354,7 +373,7 @@ func (c *Client) fetchForkPulls(ctx context.Context, tok Token, fork repo.Name) 
 			pull.MergedAt = p.MergedAt.UTC()
 		}
 
-		out = append(out, pull)
+		out.Pulls = append(out.Pulls, pull)
 	}
 
 	return out, nil

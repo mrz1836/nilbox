@@ -153,3 +153,9 @@ sql:
       go:
         !!merge <<: *go
         out: internal/fixes/internal/queries
+  - !!merge <<: *owner
+    queries: internal/advisories/internal/queries
+    gen:
+      go:
+        !!merge <<: *go
+        out: internal/advisories/internal/queries

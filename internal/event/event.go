@@ -170,6 +170,9 @@ const (
 
 	// NameFixesUpdated is FixesUpdated's name.
 	NameFixesUpdated = "fixes:updated"
+
+	// NameAdvisoriesUpdated is AdvisoriesUpdated's name.
+	NameAdvisoriesUpdated = "advisories:updated"
 )
 
 // Event is something that happened, or was asked for, that another part of the app
@@ -239,6 +242,7 @@ func WindowEvents() []WindowEvent {
 		SecurityUpdated{},
 		SecurityProgress{},
 		FixesUpdated{},
+		AdvisoriesUpdated{},
 	}
 }
 
@@ -668,6 +672,15 @@ type FixesUpdated struct{}
 func (FixesUpdated) Name() string { return NameFixesUpdated }
 
 func (FixesUpdated) window() {}
+
+// AdvisoriesUpdated says what the app knows of a security advisory whose fix the user reviews
+// changed: its fix merged, an action went through, or it waits on another step.
+type AdvisoriesUpdated struct{}
+
+// Name returns NameAdvisoriesUpdated.
+func (AdvisoriesUpdated) Name() string { return NameAdvisoriesUpdated }
+
+func (AdvisoriesUpdated) window() {}
 
 // AutopilotUpdated says Autopilot changed: its routines, what they matched and ran, or
 // its engine (a cycle ended, or this copy took or lost the engine). It comes at most four
