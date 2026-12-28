@@ -310,6 +310,13 @@ func SecurityURL(r repo.Name, list string) string {
 	return out + "/" + url.PathEscape(list)
 }
 
+// AdvisoryURL is the page of repository r's own security advisory ghsa (a GHSA ID) on
+// GitHub, where the pull requests of its temporary private fork are merged.
+func AdvisoryURL(r repo.Name, ghsa string) string {
+	return githubWebURL + "/" + url.PathEscape(r.Owner) + "/" + url.PathEscape(r.Repo) + "/security/advisories/" +
+		url.PathEscape(ghsa)
+}
+
 // PullURL is the page of pull request number of repository r on GitHub, for one an alert's
 // read names that the inbox doesn't hold.
 func PullURL(r repo.Name, number int) string {

@@ -74,19 +74,38 @@ func forkIDsAnswer(pull, repoFields, rest string) string {
 		`,"rateLimit":{"cost":1,"remaining":4990,"resetAt":"2026-12-22T00:00:00Z","limit":5000,"used":10}}}`
 }
 
-func TestAdvisoryForkIsKnownByItsName(t *testing.T) {
+func TestAnAdvisoryForksPullRequestIsNeverMergedNorUpdated(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{forkRepo, "another-repo-ghsa-8p9q-r2v3-w4x5", "Example-Repo-GHSA-M7J6-H5G4-F3C2"} {
-		assert.True(t, advisoryFork(repo.Name{Owner: filesOwner, Repo: name}), name)
+	client, rec := forkServer(t, forkAnswers{`{}`})
+	gate := &fakeGate{}
+	client.Writes = gate
+	tok := NewToken(fakeToken)
+
+	_, mergeErr := client.MergePull(t.Context(), tok, forkRef(), MergeInput{SHA: headSHA, Method: MergeMethodSquash})
+	_, autoErr := client.EnableAutoMerge(t.Context(), tok, forkRef(), forkPullID, MergeMethodSquash, headSHA)
+	_, updateErr := client.UpdateBranch(t.Context(), tok, forkRef(), headSHA)
+
+	for _, err := range []error{mergeErr, autoErr} {
+		require.ErrorIs(t, err, ErrAdvisoryFork)
+		require.ErrorIs(t, err, ErrNotMergeable, "nothing was merged, and nothing is to be tried again")
+		assert.Equal(t, "GitHub merges this only from its security advisory's page.", uierr.Message(err))
 	}
 
-	for _, name := range []string{
-		exampleRepo, "ghsa-2c3f-4g5h-6j7m", "example-repo-ghsa", "example-repo-ghsa-2c3f-4g5h",
-		"example-repo-ghsa-abcd-efgh-ijkl", "example-repo-ghsa-2c3f-4g5h-6j7m-notes",
-	} {
-		assert.False(t, advisoryFork(repo.Name{Owner: filesOwner, Repo: name}), name)
-	}
+	require.ErrorIs(t, updateErr, ErrAdvisoryFork)
+	assert.Equal(t, "GitHub doesn't update a branch on a security advisory's private fork.", uierr.Message(updateErr))
+
+	assert.Empty(t, rec.all(), "GitHub is asked nothing")
+	assert.Empty(t, gate.allowed, "nor is the write gate")
+}
+
+func TestAdvisoryURL(t *testing.T) {
+	t.Parallel()
+
+	parent, ghsa, ok := forkRef().Repo.Advisory()
+	require.True(t, ok)
+	assert.Equal(t, "https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m",
+		AdvisoryURL(parent, ghsa))
 }
 
 func TestAssigningOnAnAdvisoryForkReadsTheIDsAndSendsOneGatedMutation(t *testing.T) {

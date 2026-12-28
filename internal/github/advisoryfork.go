@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -16,26 +15,58 @@ import (
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
-// A security advisory's temporary private fork is the private repository GitHub makes for a
-// repository security advisory, where its fix is worked on before the advisory is published,
-// named after the repository and the advisory: acme-org/example-repo-ghsa-2c3f-4g5h-6j7m.
-// GitHub closes the whole REST issues API there, even to an admin: GET .../issues/{number},
-// every edit under it, and GET .../assignees all answer 404, while .../pulls answers, and so
-// does GraphQL, which says the pull request can be updated and who can be assigned to it. So
-// on such a fork, a pull request's assignees, labels, and conversation comments, which the
-// REST API keeps at the issues endpoint, change through GraphQL mutations instead: one query
-// of one point for the node IDs a mutation takes (fetchForkIDs), then the mutation, through
-// mutate and the write gate as any other. Every other repository keeps its one REST request.
-
-// advisoryForkName matches the name of an advisory's temporary private fork: the
-// repository's name, then its advisory's ID, three groups of four characters of the alphabet
-// GitHub writes a GHSA ID in.
-var advisoryForkName = regexp.MustCompile(`(?i)-ghsa(?:-[23456789cfghjmpqrvwx]{4}){3}$`)
+// GitHub closes the whole REST issues API on a security advisory's temporary private fork
+// (repo.Name.Advisory), even to an admin: GET .../issues/{number}, every edit under it, and
+// GET .../assignees all answer 404, while .../pulls answers, and so does GraphQL, which says
+// the pull request can be updated and who can be assigned to it. So on such a fork, a pull
+// request's assignees, labels, and conversation comments, which the REST API keeps at the
+// issues endpoint, change through GraphQL mutations instead: one query of one point for the
+// node IDs a mutation takes (fetchForkIDs), then the mutation, through mutate and the write
+// gate as any other. Every other repository keeps its one REST request.
 
 // advisoryFork reports a repository that is a security advisory's temporary private fork, by
 // its name.
 func advisoryFork(name repo.Name) bool {
-	return advisoryForkName.MatchString(name.Repo)
+	_, _, fork := name.Advisory()
+
+	return fork
+}
+
+// ErrAdvisoryFork is returned, before anything is sent, for what GitHub does with no pull
+// request on a security advisory's temporary private fork: merge it, turn on its auto-merge,
+// or update its branch.
+var ErrAdvisoryFork = errors.New("GitHub doesn't do that on a security advisory's private fork")
+
+// What the app says of what GitHub does with no pull request on an advisory's fork.
+const (
+	// AdvisoryForkMerge says where its pull requests merge: GitHub merges every open one at
+	// once, from the advisory's page, and has no API for it.
+	AdvisoryForkMerge = "GitHub merges this only from its security advisory's page."
+
+	// AdvisoryForkUpdate says why its branch can't be updated: it merges into another
+	// repository, the public one, whose newer commits the fork doesn't have.
+	AdvisoryForkUpdate = "GitHub doesn't update a branch on a security advisory's private fork."
+)
+
+// refuseAdvisoryMerge refuses a merge of ref, or its auto-merge, on an advisory fork, worded,
+// as one GitHub won't merge (ErrNotMergeable): the backstop beneath the review sheet, which
+// offers neither there, for every caller.
+func refuseAdvisoryMerge(ref item.Ref) error {
+	if !advisoryFork(ref.Repo) {
+		return nil
+	}
+
+	return uierr.New(AdvisoryForkMerge, fmt.Errorf("merge %s: %w: %w", ref, ErrAdvisoryFork, ErrNotMergeable))
+}
+
+// refuseAdvisoryUpdate refuses an update of ref's branch on an advisory fork, worded, as
+// refuseAdvisoryMerge does a merge.
+func refuseAdvisoryUpdate(ref item.Ref) error {
+	if !advisoryFork(ref.Repo) {
+		return nil
+	}
+
+	return uierr.New(AdvisoryForkUpdate, fmt.Errorf("update the branch of %s: %w", ref, ErrAdvisoryFork))
 }
 
 // forkItemFields are what an advisory fork's query and mutations read of an issue or a pull

@@ -436,8 +436,8 @@ before the advisory is published, named after the repository and the advisory
 an admin: `GET .../issues/{number}`, every edit under it, and `GET .../assignees` answer 404,
 while `.../pulls` answers, and so does GraphQL, which says the pull request can be updated
 (`viewerCanUpdate`) and who can be assigned to it. So on such a fork (`advisoryFork`, by the
-name: a `-ghsa-` and three groups of four of the alphabet GitHub writes a GHSA ID in, at the name's
-end), the three edits the REST API keeps at the issues endpoint go through GraphQL instead
+name alone, `repo.Name.Advisory`: a `-ghsa-` and three groups of four of the alphabet GitHub writes a
+GHSA ID in, at the name's end, since GitHub answers `isFork: false` and no parent for it), the three edits the REST API keeps at the issues endpoint go through GraphQL instead
 (`advisoryfork.go`): the assignees (`assigneesEdit`: `addAssigneesToAssignable`,
 `removeAssigneesFromAssignable`), the labels (`AddLabels`, `RemoveLabel`: `addLabelsToLabelable`,
 `removeLabelsFromLabelable`), and a conversation comment (`AddComment`: `addComment`). Each reads
@@ -451,3 +451,8 @@ it names what didn't change, as GitHub's REST answer would. A refusal says GitHu
 read through GraphQL already (`FetchAssignable`, `FetchRepoLabels`), so they need nothing of their
 own. Every other repository keeps its one REST request.
 
+Three writes GitHub never makes there are refused before anything is sent, whoever asks:
+`MergePull` and `EnableAutoMerge` (`refuseAdvisoryMerge`: `ErrAdvisoryFork` and `ErrNotMergeable`, so a
+caller takes it for a merge that didn't happen) and `UpdateBranch` (`refuseAdvisoryUpdate`). GitHub
+merges the fork's open pull requests together, from the advisory's page (`AdvisoryURL`), and has no API
+for it. The review sheet offers none of the three; this is the backstop beneath it.
