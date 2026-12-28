@@ -23,6 +23,7 @@ export {
 
 export type {
     ActRequest,
+    AdvisoryFork,
     Assignee,
     AssigneesRequest,
     AssigneesResult,

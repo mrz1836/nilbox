@@ -7,6 +7,7 @@ import (
 	"text/template"
 	"unicode/utf8"
 
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/textutil"
 )
 
@@ -148,12 +149,17 @@ func (t *Template) Render(data Data) (string, error) {
 	return out, nil
 }
 
-// Notice is what a prompt ends with, or "" when there is nothing to add: a line for an
-// item whose text came from outside the project (an outside contributor's item, or a
-// trusted bot's, whose description and commits can quote other projects' text, such as
-// release notes), then a line naming the sensitive files a pull request changes.
+// Notice is what a prompt ends with, or "" when there is nothing to add: a line for a
+// security advisory's private fork, then a line for an item whose text came from outside
+// the project (an outside contributor's item, or a trusted bot's, whose description and
+// commits can quote other projects' text, such as release notes), then a line naming the
+// sensitive files a pull request changes.
 func Notice(data Data) string {
 	var lines []string
+
+	if line := advisoryNotice(data); line != "" {
+		lines = append(lines, line)
+	}
 
 	if line := trustNotice(data); line != "" {
 		lines = append(lines, line)
@@ -164,6 +170,27 @@ func Notice(data Data) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// advisoryNotice is the line for a security advisory's temporary private fork
+// (repo.Name.Advisory), a launch for the repository itself included, or "": what the fork
+// holds isn't public yet, so nothing about it goes to the public repository, and GitHub
+// runs no checks there.
+func advisoryNotice(data Data) string {
+	fork, err := repo.Parse(data.Repo)
+	if err != nil {
+		return ""
+	}
+
+	parent, ghsa, ok := fork.Advisory()
+	if !ok {
+		return ""
+	}
+
+	return fmt.Sprintf("%[1]s is the private fork where %[2]s, a security advisory for %[3]s, is fixed before "+
+		"anyone outside knows of it. Keep it private: if you push, push only to %[1]s, and never push to %[3]s, "+
+		"open a pull request or an issue there, or mention the vulnerability there or anywhere else public. "+
+		"GitHub runs no checks on %[1]s, so wait for none: run the repository's own checks here.", fork, ghsa, parent)
 }
 
 // trustNotice is the line for an item whose text came from outside the project, or "".

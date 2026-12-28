@@ -117,6 +117,7 @@ func TestTheSecurityTabsClonesAreTheOnesOnGitHubAndSayWhenALocationWasntRead(t *
 		{filepath.Join(root, "sdk"), "https://github.com/acme-org/example-repo.git"},
 		{filepath.Join(root, "notes"), ""},
 		{filepath.Join(away, "web"), "git@github.com:acme-org/web-repo.git"},
+		{filepath.Join(root, "fork"), "https://github.com/acme-org/example-repo-ghsa-2c3f-4g5h-6j7m.git"},
 	} {
 		testutil.InitRepo(t, c.dir)
 
@@ -147,7 +148,8 @@ func TestTheSecurityTabsClonesAreTheOnesOnGitHubAndSayWhenALocationWasntRead(t *
 			sdk.Key(): sdkDir,
 			web.Key(): {Path: filepath.Join(away, "web"), Display: "~/away/web"},
 		},
-	}, got, "every location read, each clone on GitHub once, where it is, one with no origin left out")
+	}, got, "every location read, each clone on GitHub once, where it is, one with no origin and an advisory's "+
+		"private fork left out")
 
 	require.NoError(t, os.RemoveAll(away))
 

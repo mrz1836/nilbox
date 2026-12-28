@@ -56,7 +56,8 @@ func (c releaseClones) Roots(ctx context.Context) (localrepos.Roots, error) {
 	return rootsOf(all, c.home, c.reader)
 }
 
-// Clones lists the clones in roots and reads their remotes.
+// Clones lists the clones in roots and reads their remotes, a security advisory's private
+// fork's left out: nothing is ever released from one.
 func (c releaseClones) Clones(ctx context.Context, roots localrepos.Roots) ([]release.Clone, error) {
 	listed, err := roots.Clones(ctx)
 	if err != nil {
@@ -72,6 +73,10 @@ func (c releaseClones) Clones(ctx context.Context, roots localrepos.Roots) ([]re
 
 	for _, r := range found {
 		origin, onHub := r.Remotes["origin"]
+		if _, _, advisory := origin.Advisory(); advisory {
+			continue
+		}
+
 		out = append(out, release.Clone{Dir: r.Path, Origin: origin, OnHub: onHub})
 	}
 

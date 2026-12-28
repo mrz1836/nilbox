@@ -149,3 +149,49 @@ func TestNameFormats(t *testing.T) {
 	assert.Equal(t, "acme-org/", repo.Name{Owner: "ACME-ORG"}.Key())
 	assert.Equal(t, "Acme-Org/Example-Repo#184", n.Ref(184))
 }
+
+func TestAdvisory(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("a", repo.MaxRepoLen-len("-ghsa-2c3f-4g5h-6j7m"))
+
+	tests := []struct {
+		repo   string
+		parent string
+		ghsa   string
+	}{
+		{repo: "example-repo-ghsa-2c3f-4g5h-6j7m", parent: "example-repo", ghsa: "GHSA-2c3f-4g5h-6j7m"},
+		{repo: "Example-Repo-GHSA-M7J6-H5G4-F3C2", parent: "Example-Repo", ghsa: "GHSA-m7j6-h5g4-f3c2"},
+		{repo: "example.repo_2-ghsa-8p9q-r2v3-w4x5", parent: "example.repo_2", ghsa: "GHSA-8p9q-r2v3-w4x5"},
+		{repo: long + "-ghsa-2c3f-4g5h-6j7m", parent: long, ghsa: "GHSA-2c3f-4g5h-6j7m"},
+		{
+			repo:   "example-repo-ghsa-2c3f-4g5h-6j7m-ghsa-8p9q-r2v3-w4x5",
+			parent: "example-repo-ghsa-2c3f-4g5h-6j7m", ghsa: "GHSA-8p9q-r2v3-w4x5",
+		},
+		{repo: "example-repo"},
+		{repo: ""},
+		{repo: "ghsa-2c3f-4g5h-6j7m"},
+		{repo: "-ghsa-2c3f-4g5h-6j7m"},
+		{repo: "example-repo-ghsa"},
+		{repo: "example-repo-ghsa-2c3f-4g5h"},
+		{repo: "example-repo-ghsa-abcd-efgh-ijkl"},
+		{repo: "example-repo-ghsa-2c3f-4g5h-6j7m-notes"},
+		{repo: "example-repo-ghsa-2c3f-4g5h-6j7m8"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.repo, func(t *testing.T) {
+			t.Parallel()
+
+			parent, ghsa, ok := repo.Name{Owner: "acme-org", Repo: tt.repo}.Advisory()
+			assert.Equal(t, tt.ghsa != "", ok)
+			assert.Equal(t, tt.ghsa, ghsa)
+
+			if ok {
+				assert.Equal(t, repo.Name{Owner: "acme-org", Repo: tt.parent}, parent)
+			} else {
+				assert.Equal(t, repo.Name{}, parent)
+			}
+		})
+	}
+}

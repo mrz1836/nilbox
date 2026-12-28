@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/repo"
 )
 
 // mustParse parses a prompt the test knows is valid, failing otherwise.
@@ -594,6 +595,38 @@ func TestNoticeForBots(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "This pull request comes from an outside contributor.", "an untrusted bot is an outsider")
 	assert.NotContains(t, out, "a bot.")
+}
+
+func TestNoticeForAnAdvisorysPrivateFork(t *testing.T) {
+	t.Parallel()
+
+	const line = "acme-org/example-repo-ghsa-2c3f-4g5h-6j7m is the private fork where GHSA-2c3f-4g5h-6j7m, a " +
+		"security advisory for acme-org/example-repo, is fixed before anyone outside knows of it. Keep it private: " +
+		"if you push, push only to acme-org/example-repo-ghsa-2c3f-4g5h-6j7m, and never push to acme-org/example-repo, " +
+		"open a pull request or an issue there, or mention the vulnerability there or anywhere else public. GitHub " +
+		"runs no checks on acme-org/example-repo-ghsa-2c3f-4g5h-6j7m, so wait for none: run the repository's own " +
+		"checks here."
+
+	fork := sampleRepoName + "-ghsa-2c3f-4g5h-6j7m"
+	tmpl := mustParse(t, "Review {{.URL}}", AppliesToAny)
+
+	out, err := tmpl.Render(Data{URL: "u", IsPR: true, Repo: fork})
+	require.NoError(t, err)
+	assert.Equal(t, "Review u\n\n"+line+"\n", out, "whatever the prompt says, and whoever opened it")
+
+	out, err = tmpl.Render(Data{URL: "u", IsPR: true, Repo: fork, OutsideContributor: true})
+	require.NoError(t, err)
+	assert.Contains(t, out, line+"\nThis pull request comes from an outside contributor.")
+
+	tmpl = mustParse(t, "Upgrade {{.Repo}}", AppliesToRepo)
+
+	out, err = tmpl.Render(RepoData(repo.Name{Owner: acmeOrg, Repo: "example-repo-ghsa-2c3f-4g5h-6j7m"}, "main", "origin"))
+	require.NoError(t, err)
+	assert.Contains(t, out, line, "a launch for the repository itself says it too")
+
+	for _, name := range []string{"", sampleRepoName, "not a name"} {
+		assert.Empty(t, Notice(Data{IsPR: true, Repo: name}), name)
+	}
 }
 
 func TestParsePlacesDottedNames(t *testing.T) {

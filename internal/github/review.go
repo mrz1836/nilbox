@@ -143,7 +143,8 @@ func (c *Client) SubmitReview(ctx context.Context, tok Token, ref item.Ref, in R
 // ErrPushedSince, and a pull request GitHub won't merge yet a *NotMergeableError.
 //
 // For an admin, GitHub's REST merge goes through branch protection unasked, so a caller
-// reads the merge state first (FetchMergeState) and merges only one that is mergeable.
+// reads the merge state first (FetchMergeState) and merges only one that is mergeable. One
+// on a security advisory's private fork is ErrAdvisoryFork, and nothing is sent.
 func (c *Client) MergePull(ctx context.Context, tok Token, ref item.Ref, in MergeInput) (*Merged, error) {
 	merged, err := c.mergePull(ctx, tok, ref, in)
 
@@ -153,7 +154,8 @@ func (c *Client) MergePull(ctx context.Context, tok Token, ref item.Ref, in Merg
 // EnableAutoMerge turns on auto-merge for the pull request ref, with node ID nodeID, with
 // method, if its head is still expectedHead, with one GraphQL mutation. GitHub refuses it
 // for a pull request it could merge right now, which returns ErrMergeableNow, and for a
-// head that moved, which returns ErrPushedSince.
+// head that moved, which returns ErrPushedSince. One on a security advisory's private fork
+// is ErrAdvisoryFork, and nothing is sent.
 func (c *Client) EnableAutoMerge(
 	ctx context.Context, tok Token, ref item.Ref, nodeID, method, expectedHead string,
 ) (*AutoMerge, error) {
@@ -165,7 +167,8 @@ func (c *Client) EnableAutoMerge(
 // UpdateBranch merges the base branch into the pull request ref's branch, if its head is
 // still expectedHead, with one REST request (PUT
 // /repos/{owner}/{repo}/pulls/{number}/update-branch). GitHub makes the update in the
-// background.
+// background. One on a security advisory's private fork is ErrAdvisoryFork, and nothing is
+// sent.
 func (c *Client) UpdateBranch(ctx context.Context, tok Token, ref item.Ref, expectedHead string) (*BranchUpdate, error) {
 	update, err := c.updateBranch(ctx, tok, ref, expectedHead)
 
@@ -286,6 +289,10 @@ func (c *Client) mergePull(ctx context.Context, tok Token, ref item.Ref, in Merg
 		return nil, err
 	}
 
+	if err := refuseAdvisoryMerge(ref); err != nil {
+		return nil, err
+	}
+
 	if err := validateHead(in.SHA); err != nil {
 		return nil, err
 	}
@@ -343,6 +350,10 @@ func (c *Client) enableAutoMerge(
 	ctx context.Context, tok Token, ref item.Ref, nodeID, method, expectedHead string,
 ) (*AutoMerge, error) {
 	if err := validateRef(ref); err != nil {
+		return nil, err
+	}
+
+	if err := refuseAdvisoryMerge(ref); err != nil {
 		return nil, err
 	}
 
@@ -421,6 +432,10 @@ func headMismatch(msg string) bool {
 // updateBranch checks the request, sends it, and reads GitHub's answer.
 func (c *Client) updateBranch(ctx context.Context, tok Token, ref item.Ref, expectedHead string) (*BranchUpdate, error) {
 	if err := validateRef(ref); err != nil {
+		return nil, err
+	}
+
+	if err := refuseAdvisoryUpdate(ref); err != nil {
 		return nil, err
 	}
 

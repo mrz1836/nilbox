@@ -79,7 +79,8 @@ renders again for them. `useCollapsedSections` loads the group's collapse with t
 
 The state column is `card/StateTrack` over `card/SizeGlyph` for a pull request, or
 `card/IssueState`, without tooltips (the numbers are in the peek and the screen-reader sentence),
-and `card/RiskChip` is the one chip for trust and sensitive files. `StateTrack` draws its steps
+`card/AdvisoryChip` marks a security advisory's private fork (`InboxItem.advisory`), its icon and tag
+the compact card's and the review sheet's, and `card/RiskChip` is the one chip for trust and sensitive files. `StateTrack` draws its steps
 with `Track` (each look's mark is `lookIcon`'s, as the key explains it), `CardActions` its column
 with `ActionColumn`, and `LaunchControls`' card variant its agent's slot with `card/AgentSlot`
 (the split control closed by its ▾: the launch, or the session's pill for its state); the

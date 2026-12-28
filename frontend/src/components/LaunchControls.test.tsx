@@ -399,6 +399,32 @@ describe('LaunchControls', () => {
     expect(screen.queryByRole('button', { name: /^Clone into/ })).not.toBeInTheDocument()
   })
 
+  it('says why a security advisory’s private fork needs a clone of its own', async () => {
+    const fork = 'acme-org/example-repo-ghsa-2c3f-4g5h-6j7m'
+
+    platform.launch.mockRejectedValueOnce(noCloneError)
+    platform.cloneTarget.mockResolvedValue({
+      ...missingClone,
+      repo: fork,
+      dir: `~/projects/example-repo-ghsa-2c3f-4g5h-6j7m`,
+    })
+    render(
+      <LaunchControls
+        {...props()}
+        item={item({ repo: fork, advisory: 'GHSA-2c3f-4g5h-6j7m', advisoryRepo: 'acme-org/example-repo' })}
+      />,
+    )
+
+    await launchIt()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `No local clone of ${fork} in ~/projects. It’s the private fork for GHSA-2c3f-4g5h-6j7m, so it needs a clone of its own, where a push stays private instead of going to the public acme-org/example-repo.`,
+    )
+    expect(
+      screen.getByRole('button', { name: 'Clone into ~/projects/example-repo-ghsa-2c3f-4g5h-6j7m' }),
+    ).toBeInTheDocument()
+  })
+
   it('offers to clone a repository with no local clone, then continues the launch', async () => {
     platform.launch.mockRejectedValueOnce(noCloneError).mockResolvedValueOnce(launchResult())
     platform.cloneTarget.mockResolvedValue(missingClone)

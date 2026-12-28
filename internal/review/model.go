@@ -301,6 +301,10 @@ type Review struct {
 	Title  string `json:"title"`
 	URL    string `json:"url"`
 
+	// Advisory is the security advisory whose temporary private fork Repo is, or nil for a
+	// pull request of any other repository.
+	Advisory *AdvisoryFork `json:"advisory"`
+
 	// State is OPEN, MERGED, or CLOSED, as GitHub last said.
 	State string `json:"state"`
 
@@ -629,6 +633,18 @@ type Readiness struct {
 
 	// Needs lists what it still needs, each a short phrase.
 	Needs []string `json:"needs"`
+}
+
+// AdvisoryFork is the security advisory a pull request fixes in its temporary private fork
+// (repo.Name.Advisory), as the fork's name says it.
+type AdvisoryFork struct {
+	// GHSA is the advisory's ID, and Repo the public repository it is for, "owner/name",
+	// which the pull request merges into.
+	GHSA string `json:"ghsa"`
+	Repo string `json:"repo"`
+
+	// URL is the advisory's page on GitHub, where the fork's pull requests merge.
+	URL string `json:"url"`
 }
 
 // Offer is one action the sheet offers.

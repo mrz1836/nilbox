@@ -424,6 +424,33 @@ func TestRemoteForSkipsARemoteGitWouldReadAsAnOption(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// TestRemoteForAnAdvisoryForkIsOriginOrNothing checks that a clone of the public repository
+// with its advisory's private fork as another remote is no clone of the fork, where a plain
+// git push would publish the vulnerability, while a clone of the fork itself is.
+func TestRemoteForAnAdvisoryForkIsOriginOrNothing(t *testing.T) {
+	t.Parallel()
+
+	fork := repo.Name{Owner: exampleOwner, Repo: exampleName + "-ghsa-2c3f-4g5h-6j7m"}
+
+	public := LocalRepo{Remotes: map[string]repo.Name{"origin": exampleRepo(), "advisory": fork}}
+
+	_, ok := public.RemoteFor(fork)
+	assert.False(t, ok)
+
+	remote, ok := public.RemoteFor(exampleRepo())
+	assert.True(t, ok, "it is still the public repository's clone")
+	assert.Equal(t, "origin", remote)
+
+	private := LocalRepo{Remotes: map[string]repo.Name{"origin": fork, "upstream": exampleRepo()}}
+
+	remote, ok = private.RemoteFor(fork)
+	assert.True(t, ok)
+	assert.Equal(t, "origin", remote)
+
+	_, ok = pick([]LocalRepo{public}, fork)
+	assert.False(t, ok, "so no launch starts in the public repository's clone")
+}
+
 func TestInspect(t *testing.T) {
 	t.Parallel()
 

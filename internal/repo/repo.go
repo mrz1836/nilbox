@@ -3,6 +3,7 @@ package repo
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -67,6 +68,39 @@ func (n Name) Key() string {
 // Ref writes a pull request or issue of the repository as "owner/repo#number".
 func (n Name) Ref(number int) string {
 	return n.String() + "#" + strconv.Itoa(number)
+}
+
+// advisorySuffix matches the end of the name of a security advisory's temporary private
+// fork: its advisory's ID, three groups of four characters of the alphabet GitHub writes a
+// GHSA ID in, after a hyphen.
+var advisorySuffix = regexp.MustCompile(`(?i)-(ghsa(?:-[23456789cfghjmpqrvwx]{4}){3})$`)
+
+// ghsaPrefix starts a GHSA ID, upper case as GitHub writes it, with the rest lower case.
+const ghsaPrefix = "GHSA"
+
+// Advisory reports whether the repository is a security advisory's temporary private fork,
+// by its name, and if so the repository the advisory is for and the advisory's GHSA ID, as
+// GitHub writes it.
+//
+// GitHub makes that fork, a private repository, to work on an advisory's fix before the
+// advisory is published, and names it after the two:
+// acme-org/example-repo-ghsa-2c3f-4g5h-6j7m is GHSA-2c3f-4g5h-6j7m's, for
+// acme-org/example-repo. The name is all that says so: GitHub's API calls the fork no fork
+// (isFork is false) and names no parent. Anyone can give a repository such a name, so
+// parent is where to ask, and the advisory there, which names its fork, is what confirms
+// it; what only ever holds an action back can go by the name alone.
+func (n Name) Advisory() (parent Name, ghsa string, ok bool) {
+	at := advisorySuffix.FindStringSubmatchIndex(n.Repo)
+	if at == nil {
+		return Name{}, "", false
+	}
+
+	parent = Name{Owner: n.Owner, Repo: n.Repo[:at[0]]}
+	if !parent.Valid() {
+		return Name{}, "", false
+	}
+
+	return parent, ghsaPrefix + strings.ToLower(n.Repo[at[2]+len(ghsaPrefix):]), true
 }
 
 // ValidOwner reports whether s can be a GitHub user or organization login: 1 to 39

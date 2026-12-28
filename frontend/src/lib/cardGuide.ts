@@ -103,6 +103,8 @@ export function guideItem(now: Date): InboxItem {
     title: 'feat(client): accept a caller-supplied connection gater',
     url,
     repo: 'acme-org/example-repo',
+    advisory: '',
+    advisoryRepo: '',
     author: 'contributor-a',
     updatedAt: ago(now, 18),
     unread: true,

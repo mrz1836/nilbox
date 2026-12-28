@@ -338,6 +338,28 @@ describe('ReviewSummary', () => {
     expect(screen.queryByRole('list', { name: 'Workflow runs with no check' })).not.toBeInTheDocument()
   })
 
+  it('says that nothing tested a security advisory’s private fork, where GitHub runs no checks', () => {
+    renderAt(
+      <ReviewSummary
+        review={review({
+          checks: [],
+          counts: { state: '', passed: 0, failed: 0, pending: 0, skipped: 0, at: '', newer: false },
+          advisory: {
+            ghsa: 'GHSA-2c3f-4g5h-6j7m',
+            repo: 'acme-org/example-repo',
+            url: 'https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m',
+          },
+        })}
+        item={undefined}
+      />,
+    )
+
+    expect(screen.queryByText('No checks on this commit.')).not.toBeInTheDocument()
+    expect(screen.getByText(/^GitHub runs no checks on a security advisory’s private fork/)).toHaveTextContent(
+      'so nothing has tested this commit. Run the repository’s own checks before you approve it.',
+    )
+  })
+
   it('links each held run’s name to its run on GitHub, where it can be approved by hand', async () => {
     renderAt(
       <ReviewSummary
@@ -520,6 +542,18 @@ describe('ReviewSummary', () => {
     renderAt(<Readiness review={review({ readiness: { state: 'closed', sentence: 'No longer open', needs: [] } })} />)
 
     expect(screen.getByText('No longer open')).toHaveClass('text-muted')
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('opens the security advisory a private fork’s pull request merges from', async () => {
+    const url = 'https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m'
+
+    renderAt(
+      <Readiness review={review({ advisory: { ghsa: 'GHSA-2c3f-4g5h-6j7m', repo: 'acme-org/example-repo', url } })} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Open GHSA-2c3f-4g5h-6j7m on GitHub' }))
+
+    expect(platform.openExternal).toHaveBeenCalledWith(url)
   })
 
   it('names the folders a change touches, and its top level', () => {

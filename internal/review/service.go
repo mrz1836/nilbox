@@ -748,13 +748,34 @@ func stamp(t time.Time) string {
 	return clock.Format(t)
 }
 
+// advisoryOf is the security advisory whose private fork name is, or nil.
+func advisoryOf(name repo.Name) *AdvisoryFork {
+	parent, ghsa, ok := name.Advisory()
+	if !ok {
+		return nil
+	}
+
+	return &AdvisoryFork{GHSA: ghsa, Repo: parent.String(), URL: github.AdvisoryURL(parent, ghsa)}
+}
+
+// compareHeadOf is the head a read of the pull request ref compares its base branch with, or
+// "" to compare nothing: on a security advisory's private fork, the base branch is the public
+// repository's, where refs/pull/<number>/head is an unrelated pull request's, or none.
+func compareHeadOf(ref item.Ref) string {
+	if _, _, advisory := ref.Repo.Advisory(); advisory {
+		return ""
+	}
+
+	return github.PullHeadRef(ref.Number)
+}
+
 // fetch reads the pull request's context, with how far its branch is behind its base, and,
 // unless c holds its files at the head the context names, its files. When it was pushed to
 // between the two reads, the context is read again for the new head.
 func (s *Service) fetch(
 	ctx context.Context, tok github.Token, t Target, c *cached,
 ) (*github.PullReview, *github.PullDiff, error) {
-	compareHead := github.PullHeadRef(t.Ref.Number)
+	compareHead := compareHeadOf(t.Ref)
 
 	review, err := s.github.FetchPullReview(ctx, tok, t.NodeID, compareHead)
 	if err != nil {
@@ -834,7 +855,8 @@ func (s *Service) now() time.Time {
 func build(pull StoredPull, c *cached, matcher *sensitive.Matcher, prefs Prefs) Review {
 	r := Review{
 		ID: pull.ID, Repo: pull.ref().Repo.String(), Number: pull.Number, Title: pull.Title, URL: pull.URL,
-		State: github.StateOpen, Author: pull.AuthorLogin, IsBot: strings.EqualFold(pull.AuthorType, "Bot"),
+		Advisory: advisoryOf(pull.ref().Repo),
+		State:    github.StateOpen, Author: pull.AuthorLogin, IsBot: strings.EqualFold(pull.AuthorType, "Bot"),
 		Mine: strings.EqualFold(pull.AuthorLogin, pull.Viewer), Draft: pull.IsDraft, HeadRef: pull.HeadRef,
 		BaseRef: pull.DefaultBranch, ReviewRequested: pull.ReviewRequested, Labels: textutil.NonNil(pull.Labels),
 		Additions: pull.Additions, Deletions: pull.Deletions, Commits: pull.Commits, Comments: pull.Comments,
@@ -904,8 +926,7 @@ func (r *Review) fill(c *cached, matcher *sensitive.Matcher, viewer string) {
 	r.CommitList = commitsOf(pc.Commits, r.URL)
 	r.EarlierCommits = max(pc.CommitTotal-len(pc.Commits), 0)
 	r.YourReview = yourReview(pc.Opinion, pc.Commits, pc.CommitTotal, pc.Timeline, viewer)
-	r.BehindBy = pc.BehindBy
-	r.Behind = pc.behind()
+	r.fillBehind(pc)
 
 	if pc.CommitTotal > 0 {
 		r.Commits = pc.CommitTotal
@@ -938,6 +959,15 @@ func (r *Review) fill(c *cached, matcher *sensitive.Matcher, viewer string) {
 		}
 
 		r.Reviews = append(r.Reviews, entry)
+	}
+}
+
+// fillBehind says how far behind its base pc read r to be. On a security advisory's private
+// fork it says nothing: nothing brings its branch up to date, and an older build's cache may
+// hold a count it was compared wrongly for (compareHeadOf).
+func (r *Review) fillBehind(pc pullContext) {
+	if r.Advisory == nil {
+		r.BehindBy, r.Behind = pc.BehindBy, pc.behind()
 	}
 }
 
@@ -1015,7 +1045,7 @@ func patchOf(f cachedFile, patches map[int]string) (string, PatchState) {
 // sheet built from them.
 func factsOf(pull StoredPull, c *cached, r Review) Facts {
 	f := Facts{
-		Mine: r.Mine, Draft: pull.IsDraft, CanWrite: github.CanWrite(pull.ViewerPermission),
+		Mine: r.Mine, Draft: pull.IsDraft, Advisory: r.Advisory != nil, CanWrite: github.CanWrite(pull.ViewerPermission),
 		Bot:            r.IsBot,
 		Dependabot:     r.IsBot && strings.HasPrefix(strings.ToLower(pull.AuthorLogin), "dependabot"),
 		ReviewRequired: pull.ReviewDecision == "REVIEW_REQUIRED", ChangesRequested: pull.ReviewDecision == "CHANGES_REQUESTED",
@@ -1048,7 +1078,12 @@ func (f *Facts) fromCache(pull StoredPull, c *cached) {
 	pc := c.context
 	f.PendingReview, f.MergeState, f.MergeQueue = pc.PendingReviews > 0, pc.MergeState, pc.MergeQueue
 	f.CanUpdateBranch, f.CanAutoMerge = pc.CanUpdateBranch, pc.CanAutoMerge && pull.AutoMergeAllowed
-	f.CanBypass, f.CanClose, f.BehindBy = pc.CanBypass, pc.CanClose, pc.BehindBy
+	f.CanBypass, f.CanClose = pc.CanBypass, pc.CanClose
+
+	if !f.Advisory {
+		f.BehindBy = pc.BehindBy
+	}
+
 	f.ApprovedAtHead = pc.ViewerReview == "APPROVED" && strings.EqualFold(pc.ViewerReviewAt, c.head)
 	f.countChecks(pc.Checks)
 	f.countUnrun(pc.Unrun)

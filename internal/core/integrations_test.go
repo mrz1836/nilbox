@@ -646,6 +646,7 @@ func TestReleaseClonesListTheCloneRoot(t *testing.T) {
 	for _, c := range []struct{ dir, origin string }{
 		{"sdk", "https://github.com/acme-org/example-repo.git"},
 		{"notes", ""},
+		{"fork", "https://github.com/acme-org/example-repo-ghsa-2c3f-4g5h-6j7m.git"},
 	} {
 		dir := filepath.Join(root, c.dir)
 		testutil.InitRepo(t, dir)
@@ -671,7 +672,7 @@ func TestReleaseClonesListTheCloneRoot(t *testing.T) {
 	assert.Equal(t, []release.Clone{
 		{Dir: filepath.Join(root, "notes")},
 		{Dir: filepath.Join(root, "sdk"), Origin: repo.Name{Owner: boundOwner, Repo: boundRepo}, OnHub: true},
-	}, got)
+	}, got, "a security advisory's private fork is never released from")
 }
 
 func TestClonesListEveryRepositoryLocation(t *testing.T) {

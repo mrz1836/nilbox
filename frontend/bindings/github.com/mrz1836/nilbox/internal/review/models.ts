@@ -156,6 +156,24 @@ export const Action = {
 } as const;
 
 /**
+ * AdvisoryFork is the security advisory a pull request fixes in its temporary private fork
+ * (repo.Name.Advisory), as the fork's name says it.
+ */
+export interface AdvisoryFork {
+    /**
+     * GHSA is the advisory's ID, and Repo the public repository it is for, "owner/name",
+     * which the pull request merges into.
+     */
+    "ghsa": string;
+    "repo": string;
+
+    /**
+     * URL is the advisory's page on GitHub, where the fork's pull requests merge.
+     */
+    "url": string;
+}
+
+/**
  * Assignee is someone a pull request is assigned to: Mine says it is the user.
  */
 export interface Assignee {
@@ -812,6 +830,12 @@ export interface Review {
     "number": number;
     "title": string;
     "url": string;
+
+    /**
+     * Advisory is the security advisory whose temporary private fork Repo is, or nil for a
+     * pull request of any other repository.
+     */
+    "advisory": AdvisoryFork | null;
 
     /**
      * State is OPEN, MERGED, or CLOSED, as GitHub last said.

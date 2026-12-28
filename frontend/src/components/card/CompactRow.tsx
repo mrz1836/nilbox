@@ -18,6 +18,7 @@ import { KindMark } from './CardAvatar'
 import { LinkChip } from './CardLinks'
 import { edgeBar, FilterText, PinGlyph, TriageTag, UnreadDot } from './CardParts'
 import { FixMark } from './FixChip'
+import { AdvisoryIcon } from './AdvisoryChip'
 import { MergeBotIcon } from './MergeBotChip'
 import { CardStory } from './CardStory'
 import { IssueGrade, IssueTrack } from './IssueState'
@@ -116,7 +117,7 @@ export interface CompactRowProps {
 // CompactRow is an inbox card on one line, for Settings → Cards' Compact density: the same
 // next step (nextStep) as the comfortable card, a column per question, so a list reads down
 // each column. After the edge, the item's kind (KindMark) and its repository; the title,
-// its number, its labels as dots (LabelDots), its pin, and its unread dot; the story as a chip tinted with
+// its number, the lock of a security advisory's private fork (AdvisoryIcon), its labels as dots (LabelDots), its pin, and its unread dot; the story as a chip tinted with
 // the edge's color (CardStory); the risk as its shield alone (RiskIcon), and beside it the
 // shield of a security alert the pull request relates to (SecurityChip); where it stands as
 // three dots (MiniTrack), or an issue's sub-issues or status (IssueTrack); its size grade,
@@ -245,6 +246,7 @@ export function CompactRow({
         />
         <span className="shrink-0 text-xs text-muted tabular-nums">#{item.number}</span>
         <LinkChip item={item} compact />
+        <AdvisoryIcon item={item} />
         <MergeBotIcon item={item} />
         {item.kind === 'pr' && <FixMark repo={item.repo} number={item.number} />}
         {item.details !== null && <LabelDots labels={item.details.labels} />}

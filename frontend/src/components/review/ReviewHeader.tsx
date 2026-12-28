@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import type { SheetBack, SheetStep } from '../../lib/sheet'
 import type { InboxItem, Review } from '../../platform'
+import { AdvisoryTag } from '../card/AdvisoryChip'
 import { MergeBotTag } from '../card/MergeBotChip'
 import { SecurityChip } from '../card/SecurityChip'
 import { PullRequestIcon } from '../icons'
@@ -34,7 +35,7 @@ export interface ReviewHeaderProps {
 }
 
 // ReviewHeader is the review sheet's top (SheetHeader): the pull request's title and where
-// it is, who opened it, whether a listed auto-merge bot approved it, and which branch merges
+// it is, whether it is on a security advisory's private fork, who opened it, whether a listed auto-merge bot approved it, and which branch merges
 // into which.
 export function ReviewHeader({
   titleId,
@@ -64,6 +65,12 @@ export function ReviewHeader({
           <span>
             {repo}#{number} · {author}
           </span>
+          <AdvisoryTag
+            item={{
+              advisory: review?.advisory?.ghsa ?? item?.advisory ?? '',
+              advisoryRepo: review?.advisory?.repo ?? item?.advisoryRepo ?? '',
+            }}
+          />
           {item !== undefined && <TrustTag item={item} />}
           {item !== undefined && <MergeBotTag item={item} />}
           {item !== undefined && <SecurityChip itemId={item.id} look="tag" />}

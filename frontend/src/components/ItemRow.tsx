@@ -14,6 +14,7 @@ import { isBackFromSnooze, isPinned, type TriageTab } from '../lib/triage'
 import { useNowAs } from '../lib/useNow'
 import type { AgentInfo, AgentSession, InboxItem, ItemResolution, Label, Worktree } from '../platform'
 import { AutopilotChip } from './autopilot/AutopilotChip'
+import { AdvisoryChip } from './card/AdvisoryChip'
 import { CardActions, cardOutcomeClass } from './card/CardActions'
 import { CardAvatar } from './card/CardAvatar'
 import { LinkChip } from './card/CardLinks'
@@ -307,7 +308,8 @@ function Byline({
 // activity the user hasn't seen (and Settings → Cards' Unread dots is on) and a pin when
 // pinned, with up to two labels; its second, the story in the edge's color (CardStory: one sentence of why it is
 // here, or, in the Snoozed and Dismissed tabs, when it comes back or was dismissed, then,
-// muted, where it stands), the byline, then the risk chip, the chip of a security alert it relates to
+// muted, where it stands), the byline, then the mark of a security advisory's private fork
+// (AdvisoryChip), the risk chip, the chip of a security alert it relates to
 // (SecurityChip, while the Security tab is on), the link to the item GitHub links it to (LinkChip: an
 // issue's fix, or the issue a pull request closes), the auto-merge chip (MergeBotChip: a listed bot approved the
 // pull request, so it merges itself once its checks pass), the ⚡ chip (AutopilotChip), and the worktree chip. The state
@@ -585,6 +587,7 @@ export const ItemRow = memo(function ItemRow({
           </CardStory>
           <Byline item={item} onFilterBy={onFilterBy} />
           <span className="relative z-10 inline-flex shrink-0 items-center gap-1.5 empty:hidden has-[[aria-expanded=true]]:z-30">
+            <AdvisoryChip item={item} />
             <RiskChip item={item} onFilesSettings={onFilesSettings} />
             <SecurityChip itemId={item.id} />
             <LinkChip item={item} />
