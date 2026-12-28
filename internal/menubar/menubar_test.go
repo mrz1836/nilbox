@@ -156,6 +156,19 @@ func TestAnEntryIsTidied(t *testing.T) {
 	assert.NotContains(t, e.Tooltip, "\t")
 }
 
+func TestAnAdvisoryLeftToFinishIsNamedByItsPublicRepositoryAndItsStep(t *testing.T) {
+	t.Parallel()
+
+	left := it(9, 1, "Bound the read")
+	left.Repo, left.AdvisoryRepo = "acme-org/example-repo-ghsa-2c3f-4g5h-6j7m", "acme-org/example-repo"
+	left.Advisory, left.Finish = "GHSA-2c3f-4g5h-6j7m", &inbox.Finish{Step: inbox.FinishPublish, Says: "Publish the advisory"}
+
+	assert.Equal(t, Entry{
+		ItemID: 9, Label: "example-repo · Publish the advisory: Bound the read",
+		Tooltip: "acme-org/example-repo GHSA-2c3f-4g5h-6j7m: Bound the read",
+	}, entry(left))
+}
+
 func TestSummarizeListsTheSessionsWaitingFirst(t *testing.T) {
 	t.Parallel()
 

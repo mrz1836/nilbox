@@ -316,6 +316,11 @@ type Core struct {
 	// shell runs it with the deferred work. It is not bound.
 	PushWatcher *pushwatch.Watcher
 
+	// AdvisoryFollower reads the advisories whose fixes merged again as the inbox refreshes
+	// and as releases are made, so their cards say what is left. It asks GitHub nothing while
+	// no such card waits on the user.
+	AdvisoryFollower *advisories.Follower
+
 	// GHThreadsSyncer reads the user's GitHub notifications into GHThreads' mirror on
 	// start, then as often as the notifications' refresh setting says, never sooner than
 	// GitHub asks; the desktop shell runs it after the scheduler. It is not bound.
@@ -679,8 +684,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The clones of a repository a pull request merges into are brought up to date; what does
 	// it is built once the worktrees and Repo scripts are, below.
 	cloneNotes := &catchUpOutcomes{}
-	// The advisories hear the fixes merged on their private forks, once they are built, below.
-	advisoryNotes := &advisoryOutcomes{}
+	// The inbox's cards say what is left of the advisories whose fixes merged, and the
+	// advisories hear those merges, once they are built, below.
+	cards := &advisoryCards{store: inboxStore}
 	// The push watch hears every change to the inbox, so it watches a pull request newly
 	// listed at once; it is built once the inbox is, below.
 	pushes := &pushWaker{}
@@ -690,16 +696,19 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	fixesWake := &fixWaker{}
 
 	inboxSvc := inbox.NewService(inbox.Config{
-		Pool:     pool,
-		Tokens:   inboxTokens,
-		Client:   inboxGitHub,
-		Clock:    opts.Clock,
-		Events:   pushesOnInbox{sink: engineOnInbox{sink: opts.Events, engine: engine}, pushes: pushes},
+		Pool:   pool,
+		Tokens: inboxTokens,
+		Client: inboxGitHub,
+		Clock:  opts.Clock,
+		Events: cardsOnInbox{
+			sink:  pushesOnInbox{sink: engineOnInbox{sink: opts.Events, engine: engine}, pushes: pushes},
+			cards: cards,
+		},
 		Arrivals: dispatcher,
 		Outcomes: outcomesFanOut{
 			threads: ghThreadOutcomes{settler: ghthreads.NewSettler(ghThreads)}, engine: engine, sessions: sessionNotes,
 			sheets: sheetNotes, security: securityNotes, clones: cloneNotes,
-			advisories: advisoryNotes,
+			advisories: &advisoryOutcomes{cards: cards},
 		},
 		Usage:   tracker,
 		Watches: watchSource,
@@ -708,11 +717,12 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 			engine.ItemsChanged(ids)
 			fixesWake.ItemsChanged(ids)
 		},
-		Seen:   settle.Changed,
-		Keep:   itemKeepers(pool, engine),
-		Marks:  engine,
-		Store:  inboxStore,
-		Logger: logger,
+		Seen:      settle.Changed,
+		Keep:      append(itemKeepers(pool, engine), cards),
+		Finishing: cards,
+		Marks:     engine,
+		Store:     inboxStore,
+		Logger:    logger,
 	})
 
 	recorder := timing.NewRecorder(timing.Config{Logger: logger, LogsDir: opts.Paths.Logs})
@@ -930,7 +940,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		// A check's Open in terminal opens the runs terminal in the clone.
 		Terminal: terminals,
 		// The last list is kept in the prefs, so the next start shows it at once.
-		Keeper: prefsstore.New(pool, opts.Clock), Home: opts.Home, Clock: opts.Clock, Events: opts.Events, Logger: logger,
+		Keeper: prefsstore.New(pool, opts.Clock), Home: opts.Home, Clock: opts.Clock,
+		// An advisory left to finish may wait on the release.
+		Events: cardsOnReleases{sink: opts.Events, cards: cards}, Logger: logger,
 		// A muted repository is listed apart and never asked about; a pinned one comes first.
 		Rules: releaseRules{prefs: prefsstore.New(pool, opts.Clock)},
 	})
@@ -1016,10 +1028,11 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	})
 	advisoryInbox := advisoriesInbox{store: inboxStore, actor: actor}
 	advisorySvc := advisories.NewService(advisories.Config{
-		Pool: pool, Account: advisoryInbox, Reviews: advisoryInbox, GitHub: client, Events: opts.Events, Clock: opts.Clock,
-		Logger: logger,
+		Pool: pool, Account: advisoryInbox, Reviews: advisoryInbox, GitHub: client,
+		Events: advisoriesOnInbox{sink: opts.Events, inbox: inboxSvc}, Clock: opts.Clock, Logger: logger,
 	})
-	advisoryNotes.service = advisorySvc
+	cards.service = advisorySvc
+	cards.follower = advisories.NewFollower(advisorySvc, waitingAdvisories(inboxSvc, clock.Or(opts.Clock).Now))
 	// The clones of private forks whose advisory is over are found, and removed on the user's
 	// click, from the repository locations, under the locks every change to a clone takes.
 	forkClones := forkclones.NewService(forkclones.Config{
@@ -1190,6 +1203,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		MergeFollower:         inbox.NewMergeFollower(inboxSvc, logger),
 		Rereads:               rereads,
 		PushWatcher:           pushes.watcher,
+		AdvisoryFollower:      cards.follower,
 		Sweeper:               sweeper,
 		PaneTidy:              tidy,
 		Timing:                recorder,
