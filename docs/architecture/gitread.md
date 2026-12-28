@@ -9,7 +9,8 @@ and typed helpers over it (the current branch, origin's default branch as the cl
 from its own `refs/remotes/origin/HEAD`, an operation in progress, uncommitted changes, each dirty
 file with what the index holds for it, unpushed commits, the commits between two, tags here and on
 origin, signing, the hooks folder, a commit's tree, the newest commit to change a manifest, a blob:
-`OriginHead`, `HookPaths`, `IndexLocked`, `Tree`, `LastChange`, ...).
+`OriginHead`, `HookPaths`, `IndexLocked`, `Tree`, `LastChange`, ..., and a clone's worktrees and every
+commit its refs hold, `Worktrees` and `Tips`, for [`internal/forkclones`](forkclones.md)).
 
 Every command runs as `git -C <dir> -c core.fsmonitor=false -c submodule.recurse=false` with
 `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GIT_NO_LAZY_FETCH=1`, and an empty

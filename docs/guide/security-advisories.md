@@ -1,6 +1,6 @@
 # Security advisory pull requests
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/review`](../architecture/review.md), [`internal/launcher`](../architecture/launcher.md), [`internal/prompts`](../architecture/prompts.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/review`](../architecture/review.md), [`internal/launcher`](../architecture/launcher.md), [`internal/prompts`](../architecture/prompts.md), [`internal/forkclones`](../architecture/forkclones.md)
 
 When someone reports a vulnerability in a repository, GitHub can make a **temporary private fork**
 for its security advisory, where the fix is worked on before the advisory is published. The fork is
@@ -76,6 +76,25 @@ GitHub account can.
 An outside contributor's pull request there launches read-only, like every other one
 ([Outside contributors](outside-contributors.md)). Tick **Use profile permissions for this item** to
 let **Review & fix** push its fixes to the fork.
+
+## Cleaning up its clone
+
+The clone you made for the fix is of no use once the advisory is published or closed: GitHub deletes the
+private fork as you publish, so nothing can be pushed to it or fetched from it any more. Nilbox offers to
+remove it in three places, which open the same dialog:
+
+- **Remove its clone…** in the advisory's panel, which shows once the advisory is over.
+- **Remove…** at the top of the [Worktrees view](worktrees-view.md), which lists every such clone.
+- **Clean up ⌄ → Remove private advisory clones…** there.
+
+The dialog reads each clone and its advisory again. One that may go with nothing lost starts ticked. One
+that holds something found nowhere in the public repository, such as uncommitted files, a stash, or commits
+that never merged, says what would go with it and waits for you to tick it. One that can't go yet stays, and
+says why: its advisory is still open, an agent or an editor works in it, or it couldn't be read.
+
+Each goes to the Trash with its worktrees, so **Put Back** in Finder brings it back until you empty the
+Trash. The first time, macOS asks whether Nilbox may control Finder. Nothing removes a clone on its own, and
+Nilbox never removes any other clone of yours.
 
 ## What else leaves the fork out
 
