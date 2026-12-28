@@ -161,7 +161,7 @@ func detail(id StepID, f Facts) string {
 
 		return "The versions affected, and the first one with the fix."
 	case StepPublish:
-		return "It becomes public, and can't be taken back."
+		return "It becomes public, and can't be taken back. Read the whole advisory first: its text is changed on GitHub."
 	case StepNone:
 	}
 

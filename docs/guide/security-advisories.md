@@ -29,7 +29,12 @@ alone) and its review sheet a **private advisory** tag; hover either for which a
 ## The advisory's panel
 
 The review sheet's right column opens with the advisory itself: how severe it is, where it stands, the
-packages and versions it affects, and the six steps to finish it, the one to do now standing out.
+packages and versions it affects, and the six steps to finish it, the one to do now standing out. **Read
+the whole advisory** unfolds its text, all that everyone reads once it is published.
+
+Nilbox sets the advisory's versions and nothing else of it. Its title, text, severity, and credits are
+changed on GitHub, and a CVE is requested there; **Open GHSA-… on GitHub** goes to its page, and the panel
+reads it again when you come back.
 
 1. **Accept the report.** **Accept as draft…** turns a report into a draft advisory. It stays private,
    and always asks first.

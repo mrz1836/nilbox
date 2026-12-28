@@ -75,6 +75,29 @@ function Affected({ advisory }: { advisory: Advisory }) {
   )
 }
 
+// FullText folds the advisory's own text, all everyone reads once it is published, and says
+// what of it is changed on GitHub: the panel sets its versions alone. One that is over has
+// nothing left to change.
+function FullText({ advisory, over }: { advisory: Advisory; over: boolean }) {
+  return (
+    <div className="space-y-1.5">
+      {advisory.description.trim() !== '' && (
+        <details>
+          <summary className="cursor-default text-muted select-none">Read the whole advisory</summary>
+          <div className="mt-2 max-h-96 overflow-y-auto rounded-md border border-border bg-raised p-3">
+            <Markdown text={advisory.description} />
+          </div>
+        </details>
+      )}
+      {!over && (
+        <p className="text-muted">
+          Change its title, text, severity, or credits, or request a CVE, on GitHub. Only its versions are set here.
+        </p>
+      )}
+    </div>
+  )
+}
+
 // Comments folds the advisory's comments under their count.
 function Comments({ advisory }: { advisory: Advisory }) {
   if (advisory.comments.length === 0) {
@@ -210,6 +233,7 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
           </div>
           <p className="text-sm font-medium text-text">{advisory.summary}</p>
           <Affected advisory={advisory} />
+          <FullText advisory={advisory} over={over} />
           <ol aria-label="Steps" className="space-y-1.5">
             {advisory.steps.map((s) => (
               <StepRow key={s.id} step={s} />

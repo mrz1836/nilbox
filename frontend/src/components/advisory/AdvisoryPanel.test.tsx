@@ -279,6 +279,24 @@ describe('AdvisoryPanel', () => {
     expect(screen.getByText('pushed').tagName).toBe('STRONG')
   })
 
+  it('folds the whole text, and says what of it is changed on GitHub', async () => {
+    const panel = await show(advisory({ state: 'draft' }))
+    const fold = within(panel).getByText('Read the whole advisory').closest('details')
+
+    expect(fold).not.toHaveAttribute('open')
+    expect(fold).toHaveTextContent('A crafted read of one byte panics.')
+    expect(panel).toHaveTextContent(
+      'Change its title, text, severity, or credits, or request a CVE, on GitHub. Only its versions are set here.',
+    )
+  })
+
+  it('offers nothing to change of an advisory that is over, or to read of one with no text', async () => {
+    const panel = await show(advisory({ state: 'published', description: ' ', offers: [], next: '' }))
+
+    expect(panel).not.toHaveTextContent('Change its title')
+    expect(panel).not.toHaveTextContent('Read the whole advisory')
+  })
+
   it('links to the commits a merge takes, which the advisory’s page leaves out', async () => {
     const pulls = advisory().pulls.map((p) => ({ ...p, url: `https://github.com/${fork}/pull/1` }))
     const merged = pulls.map((p) => ({ ...p, number: 2, url: `https://github.com/${fork}/pull/2`, open: false }))
