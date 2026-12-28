@@ -4,8 +4,9 @@ import { formatCount } from '../../lib/format'
 import { toneFill, toneText } from '../../lib/tone'
 import { cloneSummary } from '../../lib/worktrees'
 import type { WorktreeRepo } from '../../platform'
+import { tagClass } from '../card/CardParts'
 import { ErrorText } from '../controls'
-import { WorktreeIcon } from '../icons'
+import { LockIcon, WorktreeIcon } from '../icons'
 import { GroupHeading } from '../scripts/GroupHeading'
 import { Spinner } from '../Spinner'
 import { cloneSectionClass, rowListClass, verbButtonClass } from './layout'
@@ -25,24 +26,36 @@ function CloneName({ owner, name }: { owner: string; name: string }) {
   )
 }
 
+// forkTitle says what makes a clone of an advisory's private fork different.
+const forkTitle =
+  'Cloned to fix a security advisory in its private fork. Once the advisory is over, remove it from the Clean up menu.'
+
 interface CloneNoteProps {
   repo: WorktreeRepo
+  // fork reports a clone of a security advisory's private fork.
+  fork: boolean
   // shown is how many of the clone's worktrees the page shows, and filtered reports a
   // filter that narrows them.
   shown: number
   filtered: boolean
 }
 
-// CloneNote is the rest of a clone heading's line: the clone's path, its main checkout as a
-// note, the error git gave reading it, and on the right its lanes counted, or, while a
+// CloneNote is the rest of a clone heading's line: the mark of an advisory's private fork,
+// the clone's path, its main checkout as a note, the error git gave reading it, and on the right its lanes counted, or, while a
 // filter narrows it, how many of its worktrees show. The path gives way under 44rem, and the
 // counts under 30rem. The spaces between the parts, which the line's gaps stand in for on
 // screen, keep them apart in the heading's name.
-function CloneNote({ repo, shown, filtered }: CloneNoteProps) {
+function CloneNote({ repo, fork, shown, filtered }: CloneNoteProps) {
   const { note, lanes, count } = cloneSummary(repo)
 
   return (
     <span className="flex min-w-0 items-center gap-2 text-xs whitespace-nowrap">
+      {fork && (
+        <span title={forkTitle} className={`${tagClass} inline-flex shrink-0 items-center gap-1 text-info`}>
+          <LockIcon className="size-3 shrink-0" />
+          private advisory{' '}
+        </span>
+      )}
       <span title={repo.displayPath} className="min-w-8 shrink truncate font-mono text-meta @max-[44rem]:hidden">
         {repo.displayPath}
       </span>{' '}
@@ -79,6 +92,8 @@ function CloneNote({ repo, shown, filtered }: CloneNoteProps) {
 
 export interface CloneSectionProps {
   repo: WorktreeRepo
+  // fork reports a clone of a security advisory's private fork, which its heading marks.
+  fork: boolean
   // shown is how many of the clone's worktrees the page shows, its rows the children; while
   // a filter narrows them (filtered), the heading counts them, and the clone stays open.
   shown: number
@@ -104,6 +119,7 @@ export interface CloneSectionProps {
 // one clone to the next.
 export function CloneSection({
   repo,
+  fork,
   shown,
   filtered,
   open,
@@ -123,7 +139,7 @@ export function CloneSection({
       <GroupHeading
         id={headingId}
         name={<CloneName owner={owner} name={name} />}
-        note={<CloneNote repo={repo} shown={shown} filtered={filtered} />}
+        note={<CloneNote repo={repo} fork={fork} shown={shown} filtered={filtered} />}
         open={unfolded}
         disabled={filtered}
         onToggle={onToggle}

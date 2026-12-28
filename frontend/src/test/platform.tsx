@@ -490,6 +490,10 @@ function answers(
     readAdvisoryAgain: () => Promise.resolve(advisory()),
     actOnAdvisory: () => Promise.resolve({ message: 'Done', advisory: advisory() }),
     unfinishedAdvisories: () => Promise.resolve([]),
+    foundForkClones: () => Promise.resolve([]),
+    judgeForkClones: () => Promise.resolve([]),
+    removeForkClones: (picks) =>
+      Promise.resolve((picks ?? []).map(({ path }) => ({ path, displayPath: path, removed: true, reason: '' }))),
     openIssue: (id) => Promise.resolve(issue({ id })),
     refreshIssue: (id) => Promise.resolve(issue({ id })),
     readIssueAgain: (id) => Promise.resolve(issue({ id })),

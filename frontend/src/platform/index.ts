@@ -28,6 +28,7 @@ import type * as event from '../../bindings/github.com/mrz1836/nilbox/internal/e
 import * as advisories from '../../bindings/github.com/mrz1836/nilbox/internal/advisories'
 import * as fixes from '../../bindings/github.com/mrz1836/nilbox/internal/fixes'
 import type * as fixlist from '../../bindings/github.com/mrz1836/nilbox/internal/fixlist'
+import * as forkclones from '../../bindings/github.com/mrz1836/nilbox/internal/forkclones'
 import * as ghthreads from '../../bindings/github.com/mrz1836/nilbox/internal/ghthreads'
 import type * as gitread from '../../bindings/github.com/mrz1836/nilbox/internal/gitread'
 import * as hooks from '../../bindings/github.com/mrz1836/nilbox/internal/hooks'
@@ -858,6 +859,10 @@ export type AdvisoryResult = NonNullLists<advisories.Result>
 export type AdvisoryState = advisories.State
 export type AdvisoryStep = NonNullLists<advisories.Step>
 export type UnfinishedAdvisory = NonNullLists<advisories.Unfinished>
+// A clone of an advisory's private fork, one picked to remove, and what became of it.
+export type ForkClone = NonNullLists<forkclones.Clone>
+export type ForkClonePick = NonNullLists<forkclones.Pick>
+export type ForkCloneResult = NonNullLists<forkclones.Result>
 
 export type Issue = NonNullLists<issues.Issue>
 export type IssueAction = issues.Action
@@ -1201,6 +1206,11 @@ export const {
   Act: actOnAdvisory,
   Unfinished: unfinishedAdvisories,
 } = narrow(advisories.Service)
+
+// The clones of advisories' private forks: foundForkClones lists them at no request, and
+// judgeForkClones reads each and its advisory, for the dialog that removes those picked
+// (removeForkClones), to the Trash.
+export const { Found: foundForkClones, List: judgeForkClones, Remove: removeForkClones } = narrow(forkclones.Service)
 
 // The inbox cards' pictures: people's by login, and bots' by the URL GitHub gave for each,
 // answered as data: URLs keyed by the login, and a bot's by its login with "[bot]" after it.

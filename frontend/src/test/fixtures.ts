@@ -46,6 +46,7 @@ import type {
   FixItem,
   FixPass,
   FixVerdict,
+  ForkClone,
   AgentInfo,
   AgentVersion,
   ToolVersion,
@@ -4997,7 +4998,9 @@ export function advisory(overrides: Partial<Advisory> = {}): Advisory {
     packages: [{ ecosystem: 'go', name: 'example.com/acme/widget', range: '<= 1.2.0', patched: '' }],
     suggested: [{ ecosystem: 'go', name: 'example.com/acme/widget', range: '<= 1.2.0', patched: '' }],
     comments: [],
-    pulls: [{ number: 1, title: 'Bound the read', url: '', open: true, draft: false, mergedAt: '' }],
+    pulls: [
+      { number: 1, title: 'Bound the read', head: 'a'.repeat(40), url: '', open: true, draft: false, mergedAt: '' },
+    ],
     release: { tag: '', url: '', at: '' },
     steps: [
       { id: 'accept', state: 'now', label: 'Accept the report', detail: 'It becomes a draft.', caution: '' },
@@ -5017,6 +5020,24 @@ export function advisory(overrides: Partial<Advisory> = {}): Advisory {
     updatedAt: '2026-06-14T09:00:00Z',
     fetchedAt: '2026-06-15T11:59:00Z',
     stale: false,
+    ...overrides,
+  }
+}
+
+// forkClone is a clone of that advisory's private fork, which has done its job.
+export function forkClone(overrides: Partial<ForkClone> = {}): ForkClone {
+  return {
+    path: '/home/user/projects/example-repo-ghsa-2c3f-4g5h-6j7m',
+    displayPath: '~/projects/example-repo-ghsa-2c3f-4g5h-6j7m',
+    fork: 'acme-org/example-repo-ghsa-2c3f-4g5h-6j7m',
+    repo: 'acme-org/example-repo',
+    ghsa: 'GHSA-2c3f-4g5h-6j7m',
+    state: 'published',
+    over: true,
+    worktrees: 1,
+    bytes: 12_300_000,
+    blocked: '',
+    loses: [],
     ...overrides,
   }
 }

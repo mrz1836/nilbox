@@ -168,6 +168,11 @@ export interface Package {
 export interface Pull {
     "number": number;
     "title": string;
+
+    /**
+     * Head is its newest commit.
+     */
+    "head": string;
     "url": string;
     "open": boolean;
     "draft": boolean;
