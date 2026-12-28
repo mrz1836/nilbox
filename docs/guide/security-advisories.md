@@ -33,8 +33,16 @@ packages and versions it affects, and the six steps to finish it, the one to do 
 2. **Review, fix, and approve.** Done once every open pull request on the fork is approved.
 3. **Merge on GitHub.** Opens the advisory's page, the only place it can be merged, and says when other
    open pull requests on the fork would merge with it. Come back and the panel reads it again.
-4. **Release the fix**, 5. **set the versions**, and 6. **publish the advisory** follow. The panel says
-   when a release came out since the merge; set the versions and publish on GitHub for now.
+4. **Release the fix.** Done once the public repository has a release newer than the merge.
+5. **Set the versions.** **Set versions…** fills in that release as the first fixed version, and
+   everything below it as affected, since a report's range was written before the fix. Check both and
+   change what's wrong. A fixed version inside the affected range is refused.
+6. **Publish the advisory.** **Publish…** shows once the fix is merged, released, and named. Its dialog
+   shows the title, severity, packages, and description everyone will read, and waits for you to tick
+   that it can't be undone. GitHub then warns the people who depend on the packages, and deletes the
+   private fork with anything on it that was never merged.
+
+Nothing publishes an advisory but that button: no shortcut, no routine, and nothing in bulk.
 
 **Comment…** posts to the advisory, which only the people it names see, and shows the text first while
 **Confirm before posting to GitHub** is on. The comments already there fold beneath.

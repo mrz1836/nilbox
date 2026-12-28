@@ -32,6 +32,8 @@ const (
 	callReleases = "releases"
 	callAccept   = "accept"
 	callComment  = "comment"
+	callVersions = "versions"
+	callPublish  = "publish"
 )
 
 // The times of the tests: now, and when the advisory last changed.
@@ -60,6 +62,12 @@ type fakeGitHub struct {
 	// purposes are what each request was sent for.
 	purposes []github.Purpose
 	posted   []string
+
+	// set are the packages the last change of the versions sent.
+	set []github.AdvisoryPackage
+
+	// changes counts the changes of the advisory.
+	changes int
 }
 
 func (g *fakeGitHub) FetchAdvisory(
@@ -162,6 +170,50 @@ func (g *fakeGitHub) AddAdvisoryComment(
 	return &c, nil
 }
 
+func (g *fakeGitHub) SetAdvisoryPackages(
+	ctx context.Context, _ github.Token, _ github.AdvisoryRef, packages []github.AdvisoryPackage,
+) (*github.RepoAdvisory, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.asked(ctx, callVersions)
+
+	if g.writeErr != nil {
+		return nil, g.writeErr
+	}
+
+	g.set, g.advisory.Packages = packages, packages
+
+	return g.changed(), nil
+}
+
+func (g *fakeGitHub) PublishAdvisory(ctx context.Context, _ github.Token, _ github.AdvisoryRef) (*github.RepoAdvisory, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.asked(ctx, callPublish)
+
+	if g.writeErr != nil {
+		return nil, g.writeErr
+	}
+
+	// GitHub deletes the private fork with it.
+	g.advisory.State, g.advisory.Fork, g.pullsErr = github.AdvisoryPublished, repo.Name{}, github.ErrAdvisoryHidden
+
+	return g.changed(), nil
+}
+
+// changed is the advisory after a change just made, as the change's answer has it, with no
+// ETag.
+func (g *fakeGitHub) changed() *github.RepoAdvisory {
+	g.changes++
+	g.advisory.ETag, g.advisory.UpdatedAt = `"n`+strconv.Itoa(g.changes)+`"`, testNow.Add(time.Duration(g.changes)*time.Second)
+	out := *g.advisory
+	out.ETag = ""
+
+	return &out
+}
+
 // asked counts a request by name.
 func (g *fakeGitHub) asked(ctx context.Context, name string) {
 	g.calls.Add(name)
@@ -234,4 +286,22 @@ func (h *harness) read(t *testing.T) Advisory {
 // merge has GitHub say the fix merged an hour ago.
 func (h *harness) merge() {
 	h.github.pulls = []github.ForkPull{{Number: 1, Title: "Bound the read", URL: "u1", MergedAt: testNow.Add(-time.Hour)}}
+}
+
+// ready brings the advisory to the end: a draft whose fix merged, released as tag, its one
+// package fixed in patched ("" for not set).
+func (h *harness) ready(tag, patched string) {
+	h.github.advisory.State = github.AdvisoryDraft
+	h.github.advisory.Packages[0].Functions = []string{"Read"}
+	h.github.advisory.Packages[0].Patched = patched
+
+	if patched != "" {
+		h.github.advisory.Packages[0].Range = "< " + patched
+	}
+
+	h.merge()
+
+	if tag != "" {
+		h.github.release = &github.LatestRelease{Tag: tag, URL: "r1", PublishedAt: testNow}
+	}
 }

@@ -112,6 +112,60 @@ func TestDecideOffersNothingOnAnAdvisoryItCantConfirm(t *testing.T) {
 	assert.Equal(t, Plan{Steps: []Step{}, Offers: []Offer{}}, Decide(f))
 }
 
+func TestPublishIsOfferedOnlyOnceEveryoneHasAVersionToMoveTo(t *testing.T) {
+	t.Parallel()
+
+	ready := func() Facts {
+		return Facts{Known: true, State: StateDraft, Merged: true, Release: "v1.2.1", Packages: 1, Repo: testRepo}
+	}
+
+	tests := []struct {
+		name string
+		edit func(*Facts)
+		says string
+	}{
+		{name: "ready", edit: func(*Facts) {}},
+		{name: "a report", edit: func(f *Facts) { f.State = StateTriage }, says: "Accept the report first."},
+		{name: "published", edit: func(f *Facts) { f.State = StatePublished }, says: reasonOver},
+		{name: "closed", edit: func(f *Facts) { f.State = StateClosed }, says: reasonOver},
+		{
+			name: "no package", edit: func(f *Facts) { f.Packages = 0 },
+			says: "The advisory names no package. Add it on GitHub.",
+		},
+		{
+			name: "not merged", edit: func(f *Facts) { f.Merged = false },
+			says: "Merge the fix first: publishing deletes the private fork it is on.",
+		},
+		{
+			name: "not released", edit: func(f *Facts) { f.Release = "" },
+			says: "Release the fix first, so the people it warns have a version to update to.",
+		},
+		{name: "a package with no fixed version", edit: func(f *Facts) { f.Unpatched = 1 }, says: "Set the versions first."},
+		{
+			name: "a fixed version not out", edit: func(f *Facts) { f.Unreleased = "1.3.0" },
+			says: "1.3.0 isn't released yet: the newest release is v1.2.1.",
+		},
+		{
+			name: "a fixed version it can't read", edit: func(f *Facts) { f.Unreadable = true },
+			says: "The fixed version can't be compared with the release v1.2.1. Publish it on GitHub.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := ready()
+			tt.edit(&f)
+
+			o, ok := Decide(f).offer(ActionPublish)
+			require.True(t, ok)
+			assert.Equal(t, tt.says, o.Reason)
+			assert.Equal(t, tt.says == "", o.Enabled)
+		})
+	}
+}
+
 func TestDecideOffers(t *testing.T) {
 	t.Parallel()
 

@@ -6,7 +6,14 @@ import { formatAgo } from '../../lib/time'
 import type { Tone } from '../../lib/tone'
 import { useAdvisory } from '../../lib/useAdvisory'
 import { useMutation } from '../../lib/useMutation'
-import { actOnAdvisory, openExternal, type Advisory, type AdvisoryState, type AdvisoryStep } from '../../platform'
+import {
+  actOnAdvisory,
+  openExternal,
+  type Advisory,
+  type AdvisoryPackage,
+  type AdvisoryState,
+  type AdvisoryStep,
+} from '../../platform'
 import { ToneChip } from '../card/CardParts'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { buttonClass, captionClass, ErrorText, fieldClass, primaryButtonClass, quietButtonClass } from '../controls'
@@ -14,6 +21,8 @@ import { CheckIcon, ExternalIcon, RefreshIcon } from '../icons'
 import { Markdown } from '../Markdown'
 import { PostConfirmDialog } from '../PostConfirmDialog'
 import { RelativeTime } from '../RelativeTime'
+import { PublishDialog } from './PublishDialog'
+import { VersionsForm } from './VersionsForm'
 
 // The security advisory a pull request on its private fork fixes: how bad it is, where it
 // stands, the steps left, and what can be done about it here. The review sheet shows it
@@ -105,6 +114,9 @@ function Comments({ advisory }: { advisory: Advisory }) {
   )
 }
 
+// PanelAction is what the panel does on GitHub.
+type PanelAction = 'accept' | 'comment' | 'versions' | 'publish'
+
 export interface AdvisoryPanelProps {
   // fork is the private fork, "owner/name", ghsa the advisory's ID, and url its page, which
   // show before the advisory is read, and all there is when it can't be.
@@ -114,7 +126,7 @@ export interface AdvisoryPanelProps {
   // standing is where the pull request it is shown with stands, or '' on its own.
   standing?: string
   // confirmPosts is Settings → Reviewing's Confirm before posting to GitHub, which asks
-  // before a comment. Accepting the report always asks.
+  // before a comment. Accepting the report and publishing always ask.
   confirmPosts: boolean
 }
 
@@ -122,19 +134,21 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
   const titleId = useId()
   const { advisory, checking, error, reload, set, leaving } = useAdvisory(fork, standing)
   const act = useMutation(actOnAdvisory)
-  const [asking, setAsking] = useState<'' | 'accept' | 'comment'>('')
+  const [asking, setAsking] = useState<'' | 'accept' | 'comment' | 'publish'>('')
+  // setting reports the versions being edited (VersionsForm).
+  const [setting, setSetting] = useState(false)
   // writing is the comment being written, or null while none is.
   const [writing, setWriting] = useState<string | null>(null)
   const [said, setSaid] = useState('')
 
-  const offered = (action: 'accept' | 'comment') => advisory?.offers.find((o) => o.action === action)?.enabled === true
+  const offered = (action: PanelAction) => advisory?.offers.find((o) => o.action === action)?.enabled === true
 
   const openPage = () => {
     leaving()
     openExternal(url)
   }
 
-  const run = async (action: 'accept' | 'comment') => {
+  const run = async (action: PanelAction, packages: AdvisoryPackage[] = []) => {
     setAsking('')
     setSaid('')
 
@@ -142,6 +156,9 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
       fork,
       action,
       body: action === 'comment' ? (writing ?? '') : '',
+      packages,
+      // The publish dialog's button waits for its tick.
+      understood: action === 'publish',
       updatedAt: advisory?.updatedAt ?? '',
     })
 
@@ -151,6 +168,10 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
 
       if (action === 'comment') {
         setWriting(null)
+      }
+
+      if (action === 'versions') {
+        setSetting(false)
       }
     }
   }
@@ -215,6 +236,31 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
             Accept as draft…
           </button>
         )}
+        {offered('versions') && !setting && (advisory?.next === 'versions' || advisory?.next === 'publish') && (
+          <button
+            type="button"
+            disabled={act.pending}
+            onClick={() => {
+              setSaid('')
+              setSetting(true)
+            }}
+            className={advisory.next === 'versions' ? primaryButtonClass : quietButtonClass}
+          >
+            Set versions…
+          </button>
+        )}
+        {offered('publish') && !setting && (
+          <button
+            type="button"
+            disabled={act.pending}
+            onClick={() => {
+              setAsking('publish')
+            }}
+            className={primaryButtonClass}
+          >
+            Publish…
+          </button>
+        )}
         <button
           type="button"
           onClick={openPage}
@@ -237,6 +283,20 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
           </button>
         )}
       </div>
+      {setting && advisory !== null && (
+        <VersionsForm
+          // A read that changed the advisory starts the form over from what it says now.
+          key={advisory.updatedAt}
+          advisory={advisory}
+          busy={act.pending}
+          onSet={(packages) => {
+            void run('versions', packages)
+          }}
+          onCancel={() => {
+            setSetting(false)
+          }}
+        />
+      )}
       {writing !== null && (
         <div className="space-y-2">
           <textarea
@@ -296,6 +356,17 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
             stays private, and whoever reported it can see that you accepted it.
           </p>
         </ConfirmDialog>
+      )}
+      {asking === 'publish' && advisory !== null && (
+        <PublishDialog
+          advisory={advisory}
+          onPublish={() => {
+            void run('publish')
+          }}
+          onCancel={() => {
+            setAsking('')
+          }}
+        />
       )}
       {asking === 'comment' && (
         <PostConfirmDialog

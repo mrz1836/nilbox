@@ -853,6 +853,7 @@ export type Advisory = NonNullLists<advisories.Advisory>
 export type AdvisoryAction = advisories.Action
 export type AdvisoryActRequest = NonNullLists<advisories.ActRequest>
 export type AdvisoryOffer = NonNullLists<advisories.Offer>
+export type AdvisoryPackage = NonNullLists<advisories.Package>
 export type AdvisoryResult = NonNullLists<advisories.Result>
 export type AdvisoryState = advisories.State
 export type AdvisoryStep = NonNullLists<advisories.Step>

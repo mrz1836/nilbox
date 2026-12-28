@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,7 +74,9 @@ type RepoAdvisory struct {
 	// CVE is its CVE ID, or "" while it has none.
 	CVE string
 
-	Summary string
+	// Summary is its title, and Description its text, as markdown.
+	Summary     string
+	Description string
 
 	// Severity is critical, high, medium, or low, or "" while nobody rated it.
 	Severity string
@@ -155,6 +158,7 @@ type restAdvisory struct {
 	GHSA        string     `json:"ghsa_id"`
 	CVE         string     `json:"cve_id"`
 	Summary     string     `json:"summary"`
+	Description string     `json:"description"`
 	Severity    string     `json:"severity"`
 	State       string     `json:"state"`
 	HTMLURL     string     `json:"html_url"`
@@ -166,21 +170,25 @@ type restAdvisory struct {
 	Vulnerabilities []restAdvisoryPackage `json:"vulnerabilities"`
 }
 
-// restAdvisoryPackage is one affected package as the REST API answers it.
+// restAdvisoryPackage is one affected package as the REST API answers it, and takes it.
 type restAdvisoryPackage struct {
-	Package struct {
-		Ecosystem string `json:"ecosystem"`
-		Name      string `json:"name"`
-	} `json:"package"`
-	Range     string   `json:"vulnerable_version_range"`
-	Patched   string   `json:"patched_versions"`
-	Functions []string `json:"vulnerable_functions"`
+	Package   restPackage `json:"package"`
+	Range     string      `json:"vulnerable_version_range"`
+	Patched   string      `json:"patched_versions"`
+	Functions []string    `json:"vulnerable_functions"`
+}
+
+// restPackage names a package.
+type restPackage struct {
+	Ecosystem string `json:"ecosystem"`
+	Name      string `json:"name"`
 }
 
 // advisory converts it.
 func (a *restAdvisory) advisory(etag string) *RepoAdvisory {
 	out := &RepoAdvisory{
-		GHSA: a.GHSA, CVE: a.CVE, Summary: a.Summary, Severity: a.Severity, State: a.State, URL: a.HTMLURL,
+		GHSA: a.GHSA, CVE: a.CVE, Summary: a.Summary, Description: a.Description, Severity: a.Severity, State: a.State,
+		URL:      a.HTMLURL,
 		Packages: make([]AdvisoryPackage, 0, len(a.Vulnerabilities)), UpdatedAt: a.UpdatedAt.UTC(), ETag: etag,
 	}
 
@@ -241,6 +249,63 @@ func (c *Client) AcceptAdvisory(ctx context.Context, tok Token, ref AdvisoryRef)
 	if err == nil && got.State != AdvisoryDraft {
 		err = uierr.New(fmt.Sprintf("GitHub didn't accept %s: it is still in %s.", ref, nonEmpty(got.State, "another state")),
 			fmt.Errorf("accept %s: %w", ref, ErrEditIgnored))
+	}
+
+	if err != nil {
+		return nil, Redact(err, tok)
+	}
+
+	return got, nil
+}
+
+// SetAdvisoryPackages replaces the packages the advisory ref affects with packages, with one
+// REST request through the write gate, and returns the advisory as it stands after. GitHub
+// replaces the whole list, so a caller sends every package of the advisory as it just read
+// it, changed or not. An answer whose versions aren't the ones sent is ErrEditIgnored.
+func (c *Client) SetAdvisoryPackages(ctx context.Context, tok Token, ref AdvisoryRef, packages []AdvisoryPackage,
+) (*RepoAdvisory, error) {
+	if len(packages) == 0 {
+		return nil, fmt.Errorf("%w: no package for %s", ErrInvalidWrite, ref)
+	}
+
+	send := make([]restAdvisoryPackage, 0, len(packages))
+	for _, p := range packages {
+		send = append(send, restAdvisoryPackage{
+			Package: restPackage{Ecosystem: p.Ecosystem, Name: p.Name}, Range: p.Range, Patched: p.Patched,
+			Functions: append([]string{}, p.Functions...),
+		})
+	}
+
+	got, err := c.patchAdvisory(ctx, tok, ref, "change the versions of", map[string]any{"vulnerabilities": send})
+	if err == nil && !sameVersions(got.Packages, packages) {
+		err = uierr.New(fmt.Sprintf("GitHub didn't take the versions of %s as they were sent. Look at it on GitHub.", ref),
+			fmt.Errorf("change the versions of %s: %w", ref, ErrEditIgnored))
+	}
+
+	if err != nil {
+		return nil, Redact(err, tok)
+	}
+
+	return got, nil
+}
+
+// sameVersions reports the same packages with the same versions, in order.
+func sameVersions(a, b []AdvisoryPackage) bool {
+	return slices.EqualFunc(a, b, func(x, y AdvisoryPackage) bool {
+		return x.Name == y.Name && x.Range == y.Range && x.Patched == y.Patched
+	})
+}
+
+// PublishAdvisory makes the draft advisory ref public, with one REST request through the
+// write gate, and returns it as it stands after. It can't be undone: GitHub tells everyone who
+// depends on its packages, and deletes its private fork. A caller asks the user first, and
+// checks on a fresh read that the fix is merged, released, and named (internal/advisories,
+// the one caller there is). One GitHub left in another state is ErrEditIgnored.
+func (c *Client) PublishAdvisory(ctx context.Context, tok Token, ref AdvisoryRef) (*RepoAdvisory, error) {
+	got, err := c.patchAdvisory(ctx, tok, ref, "publish", map[string]any{"state": AdvisoryPublished})
+	if err == nil && got.State != AdvisoryPublished {
+		err = uierr.New(fmt.Sprintf("GitHub didn't publish %s: it is still in %s.", ref, nonEmpty(got.State, "another state")),
+			fmt.Errorf("publish %s: %w", ref, ErrEditIgnored))
 	}
 
 	if err != nil {

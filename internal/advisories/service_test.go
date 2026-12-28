@@ -25,7 +25,7 @@ func TestOpenAsksGitHubNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Advisory{
 		Fork: testFork, Repo: testRepo, GHSA: testGHSA, URL: "https://github.com/" + testRepo + "/security/advisories/" + testGHSA,
-		Packages: []Package{}, Comments: []Comment{}, Pulls: []Pull{}, Steps: []Step{}, Offers: []Offer{}, Stale: true,
+		Packages: []Package{}, Suggested: []Package{}, Comments: []Comment{}, Pulls: []Pull{}, Steps: []Step{}, Offers: []Offer{}, Stale: true,
 	}, a, "never read: only where it is")
 
 	h.read(t)

@@ -20,8 +20,8 @@ func (s *Service) Act(ctx context.Context, req ActRequest) (Result, error) {
 		return Result{}, err
 	}
 
-	if req.Action == ActionComment && !textutil.HasText(req.Body) {
-		return Result{}, uierr.New("Write something first.", fmt.Errorf("%w: a comment needs text", ErrNotOffered))
+	if err = checkRequest(req); err != nil {
+		return Result{}, err
 	}
 
 	ctx = github.WithPurpose(ctx, github.PurposeAdvisories)
@@ -62,6 +62,20 @@ func (s *Service) Act(ctx context.Context, req ActRequest) (Result, error) {
 	return Result{Message: message(t, req.Action), Advisory: after}, err
 }
 
+// checkRequest checks what the user had to say or tick for req, before GitHub is asked
+// anything.
+func checkRequest(req ActRequest) error {
+	switch {
+	case req.Action == ActionComment && !textutil.HasText(req.Body):
+		return uierr.New("Write something first.", fmt.Errorf("%w: a comment needs text", ErrNotOffered))
+	case req.Action == ActionPublish && !req.Understood:
+		return uierr.New("Tick that you understand it can't be undone first.",
+			fmt.Errorf("%w: publishing wasn't confirmed", ErrNotOffered))
+	default:
+		return nil
+	}
+}
+
 // check decides req again on k, read just now.
 func check(t target, req ActRequest, k kept) error {
 	if !k.view.Known {
@@ -77,28 +91,45 @@ func check(t target, req ActRequest, k kept) error {
 		return uierr.New(offer.Reason, fmt.Errorf("%w: %q: %s", ErrNotOffered, req.Action, offer.Reason))
 	}
 
-	// A comment stands on its own; accepting a report accepts what it says.
-	if req.Action == ActionAccept {
-		return changedSince(t, req.UpdatedAt, k.view.UpdatedAt)
+	// A comment stands on its own. Anything else goes by what the user read: they accept what
+	// the report says, change the versions they saw, and publish the text they were shown.
+	if req.Action == ActionComment {
+		return nil
 	}
 
-	return nil
+	return changedSince(t, req.UpdatedAt, k.view.UpdatedAt)
 }
 
 // send sends the one write req asks for, and takes GitHub's answer into k.
 func (s *Service) send(ctx context.Context, tok github.Token, t target, req ActRequest, k *kept) error {
-	if req.Action == ActionAccept {
-		got, err := s.github.AcceptAdvisory(ctx, tok, t.ref)
-		if err != nil {
-			return err
-		}
+	var (
+		got *github.RepoAdvisory
+		err error
+	)
 
-		k.view.take(t, got)
-
-		return nil
+	switch req.Action {
+	case ActionAccept:
+		got, err = s.github.AcceptAdvisory(ctx, tok, t.ref)
+	case ActionVersions:
+		got, err = s.setVersions(ctx, tok, t, req)
+	case ActionPublish:
+		got, err = s.github.PublishAdvisory(ctx, tok, t.ref)
+	case ActionComment, ActionNone:
+		return s.comment(ctx, tok, t, req.Body, k)
 	}
 
-	got, err := s.github.AddAdvisoryComment(ctx, tok, t.ref, req.Body)
+	if err != nil {
+		return err
+	}
+
+	k.view.take(t, got)
+
+	return nil
+}
+
+// comment posts body on the advisory t.
+func (s *Service) comment(ctx context.Context, tok github.Token, t target, body string, k *kept) error {
+	got, err := s.github.AddAdvisoryComment(ctx, tok, t.ref, body)
 	if err != nil {
 		return err
 	}
@@ -109,10 +140,37 @@ func (s *Service) send(ctx context.Context, tok github.Token, t target, req ActR
 	return nil
 }
 
+// setVersions sets the versions req names. GitHub replaces an advisory's packages whole, so
+// they are read again as they stand, with all GitHub keeps of each, and sent back with
+// nothing but the versions changed, only while the advisory is still the one the user saw.
+func (s *Service) setVersions(ctx context.Context, tok github.Token, t target, req ActRequest) (*github.RepoAdvisory, error) {
+	now, err := s.github.FetchAdvisory(ctx, tok, t.ref, "")
+	if err != nil {
+		return nil, err
+	}
+
+	if err = changedSince(t, req.UpdatedAt, stamp(now.UpdatedAt)); err != nil {
+		return nil, err
+	}
+
+	packages, err := withVersions(now.Packages, req.Packages)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.github.SetAdvisoryPackages(ctx, tok, t.ref, packages)
+}
+
 // message says what an action did.
 func message(t target, a Action) string {
-	if a == ActionAccept {
+	switch a {
+	case ActionAccept:
 		return "Accepted " + t.ref.String() + " as a draft"
+	case ActionVersions:
+		return "Set the versions of " + t.ref.String()
+	case ActionPublish:
+		return "Published " + t.ref.String()
+	case ActionComment, ActionNone:
 	}
 
 	return "Commented on " + t.ref.String()

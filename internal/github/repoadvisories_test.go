@@ -1,6 +1,7 @@
 package github
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -19,7 +20,7 @@ const advisoryPath = "/repos/acme-org/example-repo/security-advisories/GHSA-2c3f
 
 // advisoryJSON is the test's advisory as GitHub answers it, in state.
 func advisoryJSON(state string) string {
-	return `{"ghsa_id":"GHSA-2c3f-4g5h-6j7m","cve_id":null,"summary":"A short read panics","severity":"high",` +
+	return `{"ghsa_id":"GHSA-2c3f-4g5h-6j7m","cve_id":null,"summary":"A short read panics","description":"A crafted read","severity":"high",` +
 		`"state":"` + state + `","html_url":"https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m",` +
 		`"updated_at":"2026-12-21T19:52:58Z","published_at":null,` +
 		`"private_fork":{"full_name":"acme-org/example-repo-ghsa-2c3f-4g5h-6j7m"},` +
@@ -32,6 +33,16 @@ func testAdvisory() AdvisoryRef {
 	return AdvisoryRef{Repo: repo.Name{Owner: filesOwner, Repo: exampleRepo}, GHSA: "GHSA-2c3f-4g5h-6j7m"}
 }
 
+// bodyOf is the body a request sent, as JSON.
+func bodyOf(t *testing.T, sent sentWrite) string {
+	t.Helper()
+
+	raw, err := json.Marshal(sent.body)
+	require.NoError(t, err)
+
+	return string(raw)
+}
+
 func TestFetchAdvisoryReadsItFromTheRepositoryItIsFor(t *testing.T) {
 	t.Parallel()
 
@@ -40,7 +51,7 @@ func TestFetchAdvisoryReadsItFromTheRepositoryItIsFor(t *testing.T) {
 	got, err := client.FetchAdvisory(t.Context(), NewToken(fakeToken), testAdvisory(), "")
 	require.NoError(t, err)
 	assert.Equal(t, &RepoAdvisory{
-		GHSA: "GHSA-2c3f-4g5h-6j7m", Summary: "A short read panics", Severity: "high", State: AdvisoryTriage,
+		GHSA: "GHSA-2c3f-4g5h-6j7m", Summary: "A short read panics", Description: "A crafted read", Severity: "high", State: AdvisoryTriage,
 		URL:  "https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m",
 		Fork: repo.Name{Owner: filesOwner, Repo: forkRepo},
 		Packages: []AdvisoryPackage{{
@@ -158,7 +169,7 @@ func TestAcceptAdvisorySendsOneGatedChange(t *testing.T) {
 	require.Len(t, sent, 1)
 	assert.Equal(t, http.MethodPatch, sent[0].method)
 	assert.Equal(t, advisoryPath, sent[0].path)
-	assert.Equal(t, map[string]any{"state": "draft"}, sent[0].body, "nothing but the state changes")
+	assert.JSONEq(t, `{"state":"draft"}`, bodyOf(t, sent[0]), "nothing but the state changes")
 	assert.Equal(t, []string{ResourceCore}, gate.allowed)
 }
 
@@ -182,6 +193,63 @@ func TestAcceptAdvisoryRefused(t *testing.T) {
 
 	_, err = other.AcceptAdvisory(t.Context(), NewToken(fakeToken), testAdvisory())
 	require.ErrorIs(t, err, ErrMalformedResponse, "an answer about another advisory")
+}
+
+func TestSetAdvisoryPackagesSendsEveryPackageWhole(t *testing.T) {
+	t.Parallel()
+
+	const answered = `{"ghsa_id":"GHSA-2c3f-4g5h-6j7m","state":"draft","vulnerabilities":[` +
+		`{"package":{"ecosystem":"go","name":"example.com/acme/widget"},"patched_versions":"1.2.1",` +
+		`"vulnerable_functions":["Read"],"vulnerable_version_range":"< 1.2.1"},` +
+		`{"package":{"ecosystem":"npm","name":"widget"},"patched_versions":"","vulnerable_version_range":"< 3"}]}`
+
+	packages := []AdvisoryPackage{
+		{Ecosystem: "go", Name: "example.com/acme/widget", Range: "< 1.2.1", Patched: "1.2.1", Functions: []string{"Read"}},
+		{Ecosystem: "npm", Name: "widget", Range: "< 3"},
+	}
+
+	client, rec := writeServer(t, ResourceCore, http.StatusOK, answered, nil)
+	gate := &fakeGate{}
+	client.Writes = gate
+
+	got, err := client.SetAdvisoryPackages(t.Context(), NewToken(fakeToken), testAdvisory(), packages)
+	require.NoError(t, err)
+	assert.Equal(t, "1.2.1", got.Packages[0].Patched)
+	assert.JSONEq(t, `{"vulnerabilities":[`+
+		`{"package":{"ecosystem":"go","name":"example.com/acme/widget"},"vulnerable_version_range":"< 1.2.1",`+
+		`"patched_versions":"1.2.1","vulnerable_functions":["Read"]},`+
+		`{"package":{"ecosystem":"npm","name":"widget"},"vulnerable_version_range":"< 3","patched_versions":"",`+
+		`"vulnerable_functions":[]}]}`, bodyOf(t, rec.all()[0]),
+		"GitHub replaces the list, so nothing of it is left out, and nothing else changes")
+	assert.Equal(t, []string{ResourceCore}, gate.allowed)
+
+	packages[1].Patched = "3.0.0"
+	_, err = client.SetAdvisoryPackages(t.Context(), NewToken(fakeToken), testAdvisory(), packages)
+	require.ErrorIs(t, err, ErrEditIgnored)
+
+	_, err = client.SetAdvisoryPackages(t.Context(), NewToken(fakeToken), testAdvisory(), nil)
+	require.ErrorIs(t, err, ErrInvalidWrite, "an empty list would wipe the advisory's")
+	assert.Len(t, rec.all(), 2)
+}
+
+func TestPublishAdvisorySendsOneGatedChange(t *testing.T) {
+	t.Parallel()
+
+	client, rec := writeServer(t, ResourceCore, http.StatusOK, advisoryJSON(AdvisoryPublished), nil)
+	gate := &fakeGate{}
+	client.Writes = gate
+
+	got, err := client.PublishAdvisory(t.Context(), NewToken(fakeToken), testAdvisory())
+	require.NoError(t, err)
+	assert.Equal(t, AdvisoryPublished, got.State)
+	assert.JSONEq(t, `{"state":"published"}`, bodyOf(t, rec.all()[0]), "nothing but the state changes")
+	assert.Equal(t, []string{ResourceCore}, gate.allowed)
+
+	ignored, _ := writeServer(t, ResourceCore, http.StatusOK, advisoryJSON(AdvisoryDraft), nil)
+
+	_, err = ignored.PublishAdvisory(t.Context(), NewToken(fakeToken), testAdvisory())
+	require.ErrorIs(t, err, ErrEditIgnored)
+	assert.Equal(t, "GitHub didn't publish GHSA-2c3f-4g5h-6j7m of acme-org/example-repo: it is still in draft.", uierr.Message(err))
 }
 
 func TestAdvisoryComments(t *testing.T) {

@@ -21,7 +21,7 @@ being `Next`, and to the offers. A step may be done before one ahead of it, as a
 accepts the report. The review counts as done once every open pull request of the fork the inbox holds is
 approved (`Reviews`, over `inbox.Store.ForkApproved`: GitHub's decision, or the user's own approval of the
 head, all a repository with no review rules says), since GitHub merges them together; the merge step
-cautions how many go. The merge itself has no API, and nothing here publishes.
+cautions how many go. The merge itself has no API.
 
 **Reads.** `Open` serves `advisory_views` with no request. `Refresh` reads GitHub unless the last read is
 under 20 seconds old, and `ReadAgain` always, one read of an advisory at a time: the advisory, its
@@ -36,6 +36,22 @@ becomes a draft) or `AddAdvisoryComment`. Accepting is pinned to the `UpdatedAt`
 checks the token's account but takes no item's lock, since an advisory is no item and outlives its pull
 requests in the inbox.
 
+**The versions** (`ActionVersions`, `versions.go`). `Advisory.Suggested` fills in, once a release came out
+since the merge, a package with no fixed version: fixed in that release, and affected below it, its lower
+bounds kept, since a report's range is written before the fix. GitHub replaces an advisory's packages
+whole, so `setVersions` reads them again, checks that the advisory is still the one the user saw, and sends
+every package back as GitHub holds it (its vulnerable functions too) with nothing but the versions changed.
+`versionProblem` refuses a fixed version inside the range it is meant to fix, and takes what it can't read
+as written, as an ecosystem's own versions may be.
+
+**Publishing** (`ActionPublish`) can't be undone, warns everyone who depends on the packages, and has GitHub
+delete the private fork. `publishBlock` offers it only on a draft whose fix is merged and released, whose
+every package names a fixed version, and whose every fixed version the newest release has (`released`); one
+that can't be compared is left to GitHub. `Act` refuses it without `ActRequest.Understood` before asking
+GitHub anything, then decides again on a fresh read pinned to the text the user was shown.
+`TestOnlyTheAdvisoriesPublishAnAdvisory` keeps the client's `PublishAdvisory` to that one caller, so no
+routine, menu, or bulk action reaches it.
+
 **What is left after the merge.** A merged pull request leaves the inbox while its advisory still needs a
 release, its versions, and publishing. `RecordMerged`, fed by the inbox's outcomes through core's
 `advisoryOutcomes`, keeps when, as does a read that finds none of the fork's pull requests open and one
@@ -45,7 +61,9 @@ the window can't call it. `event.AdvisoriesUpdated` tells the window the list ch
 **The window.** `components/advisory/AdvisoryPanel` shows one, over `lib/useAdvisory` (`Open`, then
 `Refresh`, and `ReadAgain` on the user's click and as the window regains focus after its page was opened).
 The review sheet puts it at the top of its right column on a private fork's pull request, and
-`AdvisoryStrip`, above the inbox, lists `Unfinished` and opens the panel in `AdvisoryDialog`. The strip
+`AdvisoryStrip`, above the inbox, lists `Unfinished` and opens the panel in `AdvisoryDialog`. The versions
+are edited in `VersionsForm`, and `PublishDialog` shows all that becomes public, whatever Confirm before
+posting says, and holds its button for the tick. The strip
 loads on its own, so neither it nor the panel is in the first paint.
 
 `advisory_views` (`0135_advisory_views.sql`) keeps one row per fork, lower-cased. Rows unused for 90 days go

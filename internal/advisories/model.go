@@ -74,6 +74,11 @@ const (
 	// ActionAccept accepts the report as a draft advisory, and ActionComment comments on it.
 	ActionAccept  Action = "accept"
 	ActionComment Action = "comment"
+
+	// ActionVersions sets the versions each package is affected and fixed in, and
+	// ActionPublish makes the advisory public, which can't be undone.
+	ActionVersions Action = "versions"
+	ActionPublish  Action = "publish"
 )
 
 // Offer is one action the panel offers, enabled, or with the reason it isn't.
@@ -135,14 +140,23 @@ type Advisory struct {
 	Known   bool   `json:"known"`
 	Problem string `json:"problem"`
 
-	CVE     string `json:"cve"`
-	Summary string `json:"summary"`
+	CVE string `json:"cve"`
+
+	// Summary is its title, and Description its text, as markdown, both public once it is
+	// published.
+	Summary     string `json:"summary"`
+	Description string `json:"description"`
 
 	// Severity is critical, high, medium, or low, or "".
 	Severity string `json:"severity"`
 	State    State  `json:"state"`
 
 	Packages []Package `json:"packages"`
+
+	// Suggested are Packages with the versions to set: as they are, but one with no fixed
+	// version is fixed in the release since the merge.
+	Suggested []Package `json:"suggested"`
+
 	Comments []Comment `json:"comments"`
 	Pulls    []Pull    `json:"pulls"`
 
@@ -185,6 +199,14 @@ type ActRequest struct {
 
 	// Body is a comment's text.
 	Body string `json:"body"`
+
+	// Packages are the advisory's packages, every one in its order, with the versions to set
+	// (ActionVersions).
+	Packages []Package `json:"packages"`
+
+	// Understood reports that the user ticked that publishing can't be undone
+	// (ActionPublish), without which nothing is published.
+	Understood bool `json:"understood"`
 
 	// UpdatedAt is the advisory's as the user saw it (Advisory.UpdatedAt).
 	UpdatedAt string `json:"updatedAt"`
