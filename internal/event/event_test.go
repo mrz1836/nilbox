@@ -86,6 +86,7 @@ func TestEveryEventHasItsOwnName(t *testing.T) {
 		{event.SecurityUpdated{}, event.NameSecurityUpdated},
 		{event.SecurityProgress{}, event.NameSecurityProgress},
 		{event.FixesUpdated{}, event.NameFixesUpdated},
+		{event.AdvisoriesUpdated{}, event.NameAdvisoriesUpdated},
 	}
 
 	seen := make(map[string]bool, len(all))
@@ -116,6 +117,7 @@ func TestTheWindowHearsOnlyTheWindowEvents(t *testing.T) {
 		event.NameManifestsProgress, event.NameClonesUpdated, event.NameGHThreadsUpdated, event.NameGHThreadsBulk, event.NameServiceStatusUpdated, event.NameUpdatesUpdated, event.NameUpdateRestartRequested,
 		event.NameAutopilotUpdated, event.NameAutopilotRun, event.NameDescribeItUpdated, event.NameDescribeItProposals,
 		event.NameSecurityUpdated, event.NameSecurityProgress, event.NameFixesUpdated,
+		event.NameAdvisoriesUpdated,
 	}, names)
 
 	for _, e := range []event.Event{

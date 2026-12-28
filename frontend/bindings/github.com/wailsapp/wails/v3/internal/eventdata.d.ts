@@ -12,6 +12,7 @@ import type * as event$0 from "../../../../mrz1836/nilbox/internal/event/models.
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "advisories:updated": event$0.AdvisoriesUpdated;
             "app:quitRequested": event$0.QuitRequested;
             "autopilot:run": event$0.AutopilotRun;
             "autopilot:updated": event$0.AutopilotUpdated;

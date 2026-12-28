@@ -250,6 +250,20 @@ LEFT JOIN item_checks c ON c.item_id = i.id
 WHERE i.id IN (sqlc.slice(ids))
 ORDER BY i.id;
 
+-- name: ListRepoPullReviews :many
+-- ListRepoPullReviews returns the open pull requests stored of the repository owner/name,
+-- ignoring case, listed or not, each with where its reviews stand: GitHub's decision and the
+-- head commit, as its details last read them ('' before they did), and the user's own latest
+-- verdict with the commit it was left on.
+SELECT
+    i.number, i.viewer_review_state, i.viewer_review_commit, COALESCE(d.review_decision, '') AS review_decision,
+    COALESCE(d.head_oid, '') AS head_oid
+FROM items i
+JOIN repos r ON r.id = i.repo_id
+LEFT JOIN item_details d ON d.item_id = i.id
+WHERE r.owner = ? COLLATE NOCASE AND r.name = ? COLLATE NOCASE AND i.kind = 'pr' AND i.state NOT IN ('MERGED', 'CLOSED')
+ORDER BY i.number;
+
 -- name: GetEditItem :one
 -- GetEditItem returns what an edit to the item with id on GitHub needs: the item, its
 -- node ID, its author, its state, its repository, the account whose inbox lists it, the

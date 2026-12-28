@@ -12,17 +12,18 @@ import type { InboxItem, Review, ReviewResult, Settings } from '../../platform'
 import { deferred } from '../../test/async'
 import { renderAt } from '../../test/clock'
 import {
-  agentSession,
+  advisory,
   agents,
+  agentSession,
   approveRunsOffer,
   blockedOnGitHub,
   closeOffer,
   details,
   draftOffer,
+  fixPass,
   heldOnGitHub,
   heldRun,
   issueComment,
-  fixPass,
   item,
   itemResolution,
   mergeOffer,
@@ -32,12 +33,12 @@ import {
   ratedFixPass,
   readyOffer,
   replyList,
+  rerequestOffer,
   review,
   reviewCommit,
   reviewFile,
   reviewResult,
   reviewTimeline,
-  rerequestOffer,
   settings,
   updateBranchOffer,
   worktree,
@@ -164,6 +165,27 @@ describe('ReviewSheet', () => {
       'octo-reviewerapprovedan earlier commit',
     )
     expect(await actionButton('Approve & squash-merge')).toBeEnabled()
+  })
+
+  it('shows the advisory a private fork’s pull request fixes, and no other pull request one', async () => {
+    const { fork, ghsa, repo, url } = advisory()
+
+    platform.refreshReview.mockResolvedValue(review({ repo: fork, advisory: { ghsa, repo, url } }))
+
+    const { unmount } = renderAt(<Harness />)
+
+    const panel = await screen.findByRole('region', { name: 'Security advisory' })
+    expect(await within(panel).findByText('A short read panics')).toBeInTheDocument()
+    expect(platform.refreshAdvisory).toHaveBeenCalledWith(fork)
+    unmount()
+
+    platform.refreshReview.mockResolvedValue(review())
+    platform.refreshAdvisory.mockClear()
+    renderAt(<Harness />)
+
+    expect(await actionButton('Approve & squash-merge')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Security advisory' })).not.toBeInTheDocument()
+    expect(platform.refreshAdvisory).not.toHaveBeenCalled()
   })
 
   it('scrolls the diff to a file picked in the list, and clips rather than scrolls the sheet around its header', async () => {

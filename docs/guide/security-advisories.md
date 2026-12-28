@@ -15,13 +15,40 @@ alone) and its review sheet a **private advisory** tag; hover either for which a
 - **Nothing merges one pull request.** GitHub merges every open pull request on the fork at once,
   from the advisory's page, and has no API for it. So the review sheet offers no merge, no
   auto-merge, and no **Update branch** on one, and Autopilot can't send one either: the button is
-  **Approve**, and the sheet says the pull request merges from its security advisory, with
-  **Open GHSA-… on GitHub** to its page. A card that is approved says so too, in place of **Merge**.
+  **Approve**, and the sheet says the pull request merges from its security advisory, whose panel
+  opens its page. A card that is approved says so too, in place of **Merge**.
 - **No checks run.** GitHub Actions and other integrations don't run on the fork, so nothing has
   tested the commit you review. The sheet says so where the checks would be: run the repository's
   own before you approve.
 - **How far behind it is isn't shown.** The pull request merges into the public repository, whose
   newer commits the fork doesn't have.
+
+## The advisory's panel
+
+The review sheet's right column opens with the advisory itself: how severe it is, where it stands, the
+packages and versions it affects, and the six steps to finish it, the one to do now standing out.
+
+1. **Accept the report.** **Accept as draft…** turns a report into a draft advisory. It stays private,
+   and always asks first.
+2. **Review, fix, and approve.** Done once every open pull request on the fork is approved.
+3. **Merge on GitHub.** Opens the advisory's page, the only place it can be merged, and says when other
+   open pull requests on the fork would merge with it. Come back and the panel reads it again.
+4. **Release the fix**, 5. **set the versions**, and 6. **publish the advisory** follow. The panel says
+   when a release came out since the merge; set the versions and publish on GitHub for now.
+
+**Comment…** posts to the advisory, which only the people it names see, and shows the text first while
+**Confirm before posting to GitHub** is on. The comments already there fold beneath.
+
+Nilbox reads the advisory as you open the sheet, after you act, and as you come back from its page, never
+on a timer. Seeing an advisory that isn't published takes an admin or a security manager of the
+repository, or someone the advisory names; when GitHub won't show it, the panel says so and only links to
+it. If the report changed since you opened it, accepting it stops and says so.
+
+## After the merge
+
+A merge takes the pull request out of your inbox while its advisory still needs a release, its versions,
+and publishing. A strip above the inbox keeps it in sight, such as **example-repo · fix merged · needs a
+release**, until the advisory is published or closed. Click it for the same panel.
 
 ## Launching an agent on one
 

@@ -99,6 +99,10 @@ const loadIssueSheet = () => import('./issue/IssueSheet')
 const ReviewSheet = lazy(() => loadReviewSheet().then((m) => ({ default: m.ReviewSheet })))
 const IssueSheet = lazy(() => loadIssueSheet().then((m) => ({ default: m.IssueSheet })))
 
+// The strip of security advisories left to finish loads on its own too: most inboxes have
+// none, so its code, and the panel's it opens, stay out of the first paint.
+const AdvisoryStrip = lazy(() => import('./advisory/AdvisoryStrip').then((m) => ({ default: m.AdvisoryStrip })))
+
 // preloadSheets starts loading both sheets' code. A load that fails is left to the sheet's
 // own load on its opening, which tries again.
 function preloadSheets() {
@@ -968,6 +972,11 @@ export function InboxView({
       )}
       {snapshot !== null && snapshot.scopeWarning !== '' && (
         <p className="rounded-md border border-warning px-3 py-2 text-sm text-warning">{snapshot.scopeWarning}</p>
+      )}
+      {sheets && (
+        <Suspense fallback={null}>
+          <AdvisoryStrip confirmPosts={confirmPosts} />
+        </Suspense>
       )}
       {projectsTip && (
         <ProjectsTip

@@ -1637,6 +1637,63 @@ func (q *Queries) ListPushTargets(ctx context.Context, arg ListPushTargetsParams
 	return items, nil
 }
 
+const listRepoPullReviews = `-- name: ListRepoPullReviews :many
+SELECT
+    i.number, i.viewer_review_state, i.viewer_review_commit, COALESCE(d.review_decision, '') AS review_decision,
+    COALESCE(d.head_oid, '') AS head_oid
+FROM items i
+JOIN repos r ON r.id = i.repo_id
+LEFT JOIN item_details d ON d.item_id = i.id
+WHERE r.owner = ? COLLATE NOCASE AND r.name = ? COLLATE NOCASE AND i.kind = 'pr' AND i.state NOT IN ('MERGED', 'CLOSED')
+ORDER BY i.number
+`
+
+type ListRepoPullReviewsParams struct {
+	Owner string
+	Name  string
+}
+
+type ListRepoPullReviewsRow struct {
+	Number             int64
+	ViewerReviewState  string
+	ViewerReviewCommit string
+	ReviewDecision     string
+	HeadOID            string
+}
+
+// ListRepoPullReviews returns the open pull requests stored of the repository owner/name,
+// ignoring case, listed or not, each with where its reviews stand: GitHub's decision and the
+// head commit, as its details last read them (” before they did), and the user's own latest
+// verdict with the commit it was left on.
+func (q *Queries) ListRepoPullReviews(ctx context.Context, arg ListRepoPullReviewsParams) ([]ListRepoPullReviewsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRepoPullReviews, arg.Owner, arg.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRepoPullReviewsRow{}
+	for rows.Next() {
+		var i ListRepoPullReviewsRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.ViewerReviewState,
+			&i.ViewerReviewCommit,
+			&i.ReviewDecision,
+			&i.HeadOID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningChecks = `-- name: ListRunningChecks :many
 SELECT i.id, i.account_id, i.node_id, i.number, r.owner AS repo_owner, r.name AS repo_name,
     CAST(i.reason_review_requested = 1 OR i.reason_authored = 1 OR i.reason_assigned = 1 OR i.reason_pushed = 1 AS BOOLEAN) AS listed,

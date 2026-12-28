@@ -89,6 +89,10 @@ const (
 	// PurposeClones is Deps' Read again asking where the clones' branches are on GitHub
 	// (FetchBranchHeads), so only the clones that are behind are fetched.
 	PurposeClones Purpose = "clones"
+
+	// PurposeAdvisories is the review sheet's reads of the security advisory a pull request
+	// on its private fork fixes, and its changes and comments.
+	PurposeAdvisories Purpose = "advisories"
 )
 
 // purposeKey is the context key WithPurpose stores a Purpose under.

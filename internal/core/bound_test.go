@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/advisories"
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/autopilot"
@@ -66,6 +67,9 @@ const boundOwner = "acme-org"
 
 // boundRepo is the repository the core tests' clones and items belong to.
 const boundRepo = "example-repo"
+
+// boundFork is the private fork of a security advisory of boundRepo.
+const boundFork = boundOwner + "/" + boundRepo + "-ghsa-2c3f-4g5h-6j7m"
 
 // seededItems are the stored items the bound calls use: a pull request whose launch
 // settings resolve, and an issue whose settings cannot, because its repository's launch
@@ -842,6 +846,20 @@ func boundCalls(t *testing.T) map[string]boundCall {
 
 			return got, err
 		},
+		"advisories.Service.Open": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Advisories.Open(ctx, boundFork)
+		},
+		"advisories.Service.Unfinished": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			fork, err := repo.Parse(boundFork)
+			require.NoError(t, err)
+
+			advisories.RecordMerged(ctx, c.Advisories, map[repo.Name]time.Time{fork: time.Now()})
+
+			got, err := c.Advisories.Unfinished(ctx)
+			require.NotEmpty(t, got)
+
+			return got, err
+		},
 		"issues.Service.Open": func(ctx context.Context, c *Core, ids seededItems) (any, error) {
 			got, err := c.Issues.Open(ctx, ids.stuck)
 			require.NotEmpty(t, got.Timeline.Items)
@@ -1333,6 +1351,9 @@ func unreachedBound() map[string]string {
 		"review.Service.Act":                "edits GitHub; its steps start empty",
 		"review.Service.LearnReviewers":     "reads GitHub; its result is built as ReviewerCandidates'",
 		"review.Service.LearnAssignees":     "reads GitHub; its result is built as AssigneeCandidates'",
+		"advisories.Service.Refresh":        "reads GitHub; its advisory is built as Open's",
+		"advisories.Service.ReadAgain":      "reads GitHub; its advisory is built as Open's",
+		"advisories.Service.Act":            "edits GitHub; its advisory is built as Open's",
 		"issues.Service.LearnAssignees":     "reads GitHub; its result is built as AssigneeCandidates'",
 		"issues.Service.Refresh":            "reads GitHub; its issue is built as Open's",
 		"issues.Service.ReadAgain":          "reads GitHub; its issue is built as Open's",

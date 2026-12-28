@@ -665,7 +665,9 @@ func (w *engineWaker) Wake() {
 // The agent sessions hear what came of their items on GitHub (sessionOutcomes), which only
 // the sessions panel reads, the sheets what the inbox's own edits changed of the items they
 // keep (sheetOutcomes), and the Security tab and the catch-up of the clones last the pull
-// requests seen merged (securityOutcomes, catchUpOutcomes), which each only queues.
+// requests seen merged (securityOutcomes, catchUpOutcomes), which each only queues. The
+// advisories hear those too, to keep the ones merged on an advisory's private fork
+// (advisoryOutcomes).
 type outcomesFanOut struct {
 	threads  inbox.OutcomeSink
 	engine   engineOutcomes
@@ -673,6 +675,8 @@ type outcomesFanOut struct {
 	sheets   inbox.OutcomeSink
 	security inbox.OutcomeSink
 	clones   inbox.OutcomeSink
+
+	advisories inbox.OutcomeSink
 }
 
 // engineOutcomes is how the fan-out tells Autopilot's engine; *engineWaker is it.
@@ -681,7 +685,7 @@ type engineOutcomes interface {
 }
 
 // Settle tells the engine, then the mirror, then the sessions, then the sheets, then the
-// Security tab, then the catch-up of the clones.
+// Security tab, then the catch-up of the clones, then the advisories.
 func (o outcomesFanOut) Settle(ctx context.Context, outcomes []inbox.Outcome) {
 	if o.engine != nil {
 		o.engine.Outcomes(ctx, toEngineOutcomes(outcomes))
@@ -705,6 +709,10 @@ func (o outcomesFanOut) Settle(ctx context.Context, outcomes []inbox.Outcome) {
 
 	if o.clones != nil {
 		o.clones.Settle(ctx, outcomes)
+	}
+
+	if o.advisories != nil {
+		o.advisories.Settle(ctx, outcomes)
 	}
 }
 

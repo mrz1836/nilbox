@@ -1,0 +1,204 @@
+package advisories
+
+import (
+	"strings"
+
+	"github.com/mrz1836/nilbox/internal/textutil"
+)
+
+// Facts are what Decide knows of an advisory.
+type Facts struct {
+	// Known reports that GitHub showed it, and that it names the private fork.
+	Known bool
+	State State
+
+	// Approved reports that every open pull request of the fork the inbox holds is approved,
+	// and that it holds one.
+	Approved bool
+
+	// Merged reports that the fix merged, and Open how many of the fork's pull requests are
+	// open, which merge together.
+	Merged bool
+	Open   int
+
+	// Release is the tag of the newest release published since the fix merged, or "".
+	Release string
+
+	// Packages counts the packages it affects, and Unpatched those with no fixed version.
+	Packages  int
+	Unpatched int
+
+	// Repo is the public repository it is for.
+	Repo string
+}
+
+// Plan is what Decide made of the facts.
+type Plan struct {
+	Steps  []Step
+	Next   StepID
+	Offers []Offer
+}
+
+// offer returns the plan's offer of a, and whether it has one.
+func (p Plan) offer(a Action) (Offer, bool) {
+	for _, o := range p.Offers {
+		if o.Action == a {
+			return o, true
+		}
+	}
+
+	return Offer{}, false
+}
+
+// Decide works out the steps left, the next one, and what the panel offers. An advisory
+// GitHub didn't show, or that names another fork, has none of them.
+func Decide(f Facts) Plan {
+	if !f.Known {
+		return Plan{Steps: []Step{}, Offers: []Offer{}}
+	}
+
+	p := Plan{Steps: steps(f), Offers: offers(f)}
+
+	if f.State.over() {
+		return p
+	}
+
+	for i := range p.Steps {
+		if p.Steps[i].State != StepDone {
+			p.Steps[i].State, p.Next = StepNow, p.Steps[i].ID
+
+			break
+		}
+	}
+
+	return p
+}
+
+// steps are the steps in order, each done or still to do. A step past one still to do can be
+// done already: a fix may merge before anyone accepts the report.
+func steps(f Facts) []Step {
+	reviewed := f.Approved || f.Merged
+	list := []struct {
+		id   StepID
+		done bool
+	}{
+		{StepAccept, f.State != StateTriage},
+		{StepReview, reviewed},
+		{StepMerge, f.Merged},
+		{StepRelease, f.Release != ""},
+		{StepVersions, f.Packages > 0 && f.Unpatched == 0},
+		{StepPublish, f.State == StatePublished},
+	}
+	out := make([]Step, 0, len(list))
+
+	for _, s := range list {
+		step := Step{ID: s.id, State: StepTodo, Label: label(s.id), Detail: detail(s.id, f), Caution: caution(s.id, f)}
+		if s.done {
+			step.State = StepDone
+		}
+
+		out = append(out, step)
+	}
+
+	return out
+}
+
+// label names a step.
+func label(id StepID) string {
+	switch id {
+	case StepAccept:
+		return "Accept the report"
+	case StepReview:
+		return "Review, fix, and approve"
+	case StepMerge:
+		return "Merge on GitHub"
+	case StepRelease:
+		return "Release the fix"
+	case StepVersions:
+		return "Set the versions"
+	case StepPublish:
+		return "Publish the advisory"
+	case StepNone:
+	}
+
+	return ""
+}
+
+// detail says what a step takes, or what it came to.
+func detail(id StepID, f Facts) string {
+	switch id {
+	case StepAccept:
+		return "It becomes a draft advisory, still private."
+	case StepReview:
+		return "GitHub runs no checks on the private fork: run the repository's own."
+	case StepMerge:
+		return "From the advisory's page, the only place GitHub merges a private fork."
+	case StepRelease:
+		if f.Release != "" {
+			return f.Release + " is out."
+		}
+
+		return "A release of " + f.Repo + " that has the fix."
+	case StepVersions:
+		return "The versions affected, and the first one with the fix."
+	case StepPublish:
+		return "It becomes public, and can't be taken back."
+	case StepNone:
+	}
+
+	return ""
+}
+
+// caution is what to know before a step, or "": a merge takes every open pull request of the
+// fork at once.
+func caution(id StepID, f Facts) string {
+	if id != StepMerge || f.Merged || f.Open < 2 {
+		return ""
+	}
+
+	return "GitHub merges all " + textutil.Counted(f.Open, "open pull request", "open pull requests") +
+		" of the private fork together."
+}
+
+// The reasons an action isn't offered.
+const (
+	reasonOver     = "The advisory is over."
+	reasonAccepted = "It's already accepted."
+)
+
+// offers are the panel's actions.
+func offers(f Facts) []Offer {
+	accept := Offer{Action: ActionAccept, Label: "Accept as draft", Enabled: f.State == StateTriage}
+
+	switch {
+	case accept.Enabled:
+	case f.State.over():
+		accept.Reason = reasonOver
+	default:
+		accept.Reason = reasonAccepted
+	}
+
+	comment := Offer{Action: ActionComment, Label: "Comment", Enabled: !f.State.over()}
+	if !comment.Enabled {
+		comment.Reason = reasonOver
+	}
+
+	return []Offer{accept, comment}
+}
+
+// says is the step an unfinished advisory waits on, in a few words.
+func says(next StepID) string {
+	switch next {
+	case StepAccept:
+		return "needs accepting"
+	case StepRelease:
+		return "needs a release"
+	case StepVersions:
+		return "needs its versions"
+	case StepPublish:
+		return "ready to publish"
+	case StepReview, StepMerge, StepNone:
+	}
+
+	return strings.ToLower(label(StepPublish))
+}

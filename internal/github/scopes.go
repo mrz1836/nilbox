@@ -164,7 +164,8 @@ func (e *StatusError) MissingScope() (accepted []string, ok bool) {
 
 // scopeHolders names, for a scope, the broader scopes that hold it, as GitHub's classic
 // scopes nest: repo holds security_events and public_repo, admin:org holds write:org,
-// which holds read:org, and project holds read:project.
+// which holds read:org, project holds read:project, and repo holds what reading and writing a
+// repository's security advisories take.
 func scopeHolders() map[string][]string {
 	return map[string][]string{
 		"security_events": {scopeRepo},
@@ -172,9 +173,13 @@ func scopeHolders() map[string][]string {
 		"repo:status":     {scopeRepo},
 		"repo_deployment": {scopeRepo},
 		"repo:invite":     {scopeRepo},
-		scopeReadOrg:      {"write:org", "admin:org"},
-		"write:org":       {"admin:org"},
-		scopeReadProject:  {scopeProject},
+
+		"repository_advisories:read":  {"repository_advisories:write", scopeRepo},
+		"repository_advisories:write": {scopeRepo},
+
+		scopeReadOrg:     {"write:org", "admin:org"},
+		"write:org":      {"admin:org"},
+		scopeReadProject: {scopeProject},
 	}
 }
 
