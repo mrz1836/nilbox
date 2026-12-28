@@ -8,7 +8,7 @@
 - [An advisory left to finish](finishing.md)
 
 These notes cover what the inbox does for Autopilot: the routines' searches, which each
-refresh reads after the inbox's own four searches, and the reads Autopilot makes through it.
+refresh reads after the inbox's own four, and the reads Autopilot makes through it.
 Its refresh, triage, edits, and the review sheet's Actor are in the package's doc
 comments.
 
