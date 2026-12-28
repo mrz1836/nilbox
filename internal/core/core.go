@@ -36,6 +36,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/fixes"
+	"github.com/mrz1836/nilbox/internal/forkclones"
 	"github.com/mrz1836/nilbox/internal/ghthreads"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/gitread"
@@ -190,6 +191,7 @@ type Core struct {
 	Review         *review.Service
 	Issues         *issues.Service
 	Advisories     *advisories.Service
+	ForkClones     *forkclones.Service
 	Avatars        *avatars.Service
 	Integrations   *integrations.Service
 	ScriptRuns     *scriptrun.Service
@@ -498,7 +500,7 @@ func (c *Core) Services() []any {
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
 		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes, c.Pane, c.EndedTogether,
-		c.Advisories,
+		c.Advisories, c.ForkClones,
 	}
 }
 
@@ -1018,6 +1020,14 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Logger: logger,
 	})
 	advisoryNotes.service = advisorySvc
+	// The clones of private forks whose advisory is over are found, and removed on the user's
+	// click, from the repository locations, under the locks every change to a clone takes.
+	forkClones := forkclones.NewService(forkclones.Config{
+		Locations:  releaseClones{settings: prefs, home: opts.Home, reader: locations},
+		Advisories: forkAdvisories{service: advisorySvc}, Public: forkPublic{tokens: tokens, client: client},
+		Remotes: runner, Git: shellGit, Procs: procs.System{Run: runner}, Locks: clones, Trash: trashWith(runner),
+		Home: opts.Home, Logger: logger,
+	})
 	// The sheets' caches follow the inbox's own edits from now on (sheetOutcomes).
 	sheetNotes.pulls, sheetNotes.issues = review.NewInboxEdits(reviewSheet), issues.NewInboxEdits(issueSheet)
 
@@ -1164,6 +1174,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Review:                reviewSheet,
 		Issues:                issueSheet,
 		Advisories:            advisorySvc,
+		ForkClones:            forkClones,
 		Avatars:               pictures,
 		Contacts:              people.NewContacts(people.ContactsConfig{Pool: pool, Clock: opts.Clock}),
 		Watcher:               follow.watcher,
