@@ -28,6 +28,10 @@ type Facts struct {
 	Packages  int
 	Unpatched int
 
+	// Uncovered is the first version that is neither affected nor fixed, right before a fix, or
+	// "" (uncovered).
+	Uncovered string
+
 	// Unreleased is the first fixed version it names that no release since the merge has, or
 	// "", and Unreadable reports one that can't be told apart from the release's.
 	Unreleased string
@@ -91,7 +95,7 @@ func steps(f Facts) []Step {
 		{StepReview, reviewed},
 		{StepMerge, f.Merged},
 		{StepRelease, f.Release != ""},
-		{StepVersions, f.Packages > 0 && f.Unpatched == 0},
+		{StepVersions, f.Packages > 0 && f.Unpatched == 0 && f.Uncovered == ""},
 		{StepPublish, f.State == StatePublished},
 	}
 	out := make([]Step, 0, len(list))
@@ -137,14 +141,24 @@ func detail(id StepID, f Facts) string {
 	case StepReview:
 		return "GitHub runs no checks on the private fork: run the repository's own."
 	case StepMerge:
-		return "From the advisory's page, the only place GitHub merges a private fork."
+		// The page names neither the commits nor why a rule stops it, and the merge is what makes
+		// the fix public.
+		return "From the advisory's page, the only place GitHub merges a private fork. No checks run on the fork, so " +
+			"if " + f.Repo + " requires any, GitHub asks you to bypass that rule. Merging makes the fix public: " +
+			"be ready to release it."
 	case StepRelease:
 		if f.Release != "" {
 			return f.Release + " is out."
 		}
 
-		return "A release of " + f.Repo + " that has the fix."
+		// GitHub calls the advisory ready to publish as soon as its fix merged.
+		return "A release of " + f.Repo + " that has the fix, which the merge made public. Don't publish yet, even if " +
+			"GitHub's page says you're ready: the release comes first, then the versions."
 	case StepVersions:
+		if f.Uncovered != "" {
+			return uncoveredWords(f.Uncovered)
+		}
+
 		return "The versions affected, and the first one with the fix."
 	case StepPublish:
 		return "It becomes public, and can't be taken back."
@@ -224,6 +238,8 @@ func publishBlock(f Facts) string {
 		return "Release the fix first, so the people it warns have a version to update to."
 	case f.Unpatched > 0:
 		return "Set the versions first."
+	case f.Uncovered != "":
+		return "Set the versions first: " + uncoveredWords(f.Uncovered)
 	case f.Unreadable:
 		return "The fixed version can't be compared with the release " + f.Release + ". Publish it on GitHub."
 	case f.Unreleased != "":

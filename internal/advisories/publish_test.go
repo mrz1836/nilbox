@@ -91,6 +91,31 @@ func TestPublishNeedsTheTickAndSendsOnce(t *testing.T) {
 	assert.Equal(t, 1, h.github.calls.Count(callPublish), "never twice")
 }
 
+func TestAFixNamedPastTheReportsRangeCantBePublishedUntilTheRangeReachesIt(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.ready("v1.2.5", "1.2.5")
+	h.github.advisory.Packages[0].Range = "<= 1.2.0" // as the report had it
+
+	a := h.read(t)
+	assert.Equal(t, StepVersions, a.Next)
+	assert.Equal(t, "< 1.2.5", a.Suggested[0].Range)
+
+	_, err := h.svc.Act(t.Context(), ActRequest{
+		Fork: testFork, Action: ActionPublish, UpdatedAt: a.UpdatedAt, Understood: true,
+	})
+	require.ErrorIs(t, err, ErrNotOffered)
+	assert.Contains(t, uierr.Message(err), "1.2.4 is in neither the affected range nor the fix")
+	assert.Zero(t, h.github.calls.Count(callPublish))
+
+	res, err := h.svc.Act(t.Context(), ActRequest{
+		Fork: testFork, Action: ActionVersions, UpdatedAt: a.UpdatedAt, Packages: a.Suggested,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, StepPublish, res.Advisory.Next)
+}
+
 // TestPublishDecidesOnWhatGitHubSaysNow checks that each way an advisory can stop being ready
 // after the user opened the dialog stops the publishing, with nothing sent.
 func TestPublishDecidesOnWhatGitHubSaysNow(t *testing.T) {

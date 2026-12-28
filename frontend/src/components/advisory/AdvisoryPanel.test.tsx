@@ -279,6 +279,25 @@ describe('AdvisoryPanel', () => {
     expect(screen.getByText('pushed').tagName).toBe('STRONG')
   })
 
+  it('links to the commits a merge takes, which the advisory’s page leaves out', async () => {
+    const pulls = advisory().pulls.map((p) => ({ ...p, url: `https://github.com/${fork}/pull/1` }))
+    const merged = pulls.map((p) => ({ ...p, number: 2, url: `https://github.com/${fork}/pull/2`, open: false }))
+    await show(advisory({ state: 'draft', next: 'merge_on_github', pulls: [...pulls, ...merged] }))
+
+    expect(screen.getByRole('button', { name: 'Merge on GitHub' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Commits of #2' }), 'one already merged').not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Commits of #1' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(`https://github.com/${fork}/pull/1/commits`)
+  })
+
+  it('links to no commits before the merge is next', async () => {
+    const pulls = advisory().pulls.map((p) => ({ ...p, url: `https://github.com/${fork}/pull/1` }))
+    await show(advisory({ pulls }))
+
+    expect(screen.queryByRole('button', { name: 'Commits of #1' })).not.toBeInTheDocument()
+  })
+
   it('offers to remove the fork’s clone once the advisory is over', async () => {
     platform.foundForkClones.mockResolvedValueOnce([forkClone()]).mockResolvedValue([])
     platform.judgeForkClones.mockResolvedValue([forkClone()])

@@ -224,3 +224,60 @@ func TestAMergeOfSeveralPullRequestsIsCautionedAbout(t *testing.T) {
 	f.Merged = true
 	assert.Empty(t, merge(f).Caution, "nothing to merge any more")
 }
+
+func TestTheMergeAndTheReleaseSayWhatGitHubsPageDoesNot(t *testing.T) {
+	t.Parallel()
+
+	f := Facts{Known: true, State: StateDraft, Approved: true, Open: 1, Packages: 1, Unpatched: 1, Repo: "acme-org/example-repo"}
+	now := func(f Facts) Step {
+		for _, s := range Decide(f).Steps {
+			if s.State == StepNow {
+				return s
+			}
+		}
+
+		return Step{}
+	}
+
+	merge := now(f)
+	assert.Equal(t, StepMerge, merge.ID)
+	assert.Contains(t, merge.Detail, "if acme-org/example-repo requires any, GitHub asks you to bypass that rule")
+	assert.Contains(t, merge.Detail, "Merging makes the fix public")
+
+	f.Merged, f.Open = true, 0
+	release := now(f)
+	assert.Equal(t, StepRelease, release.ID)
+	assert.Contains(t, release.Detail, "Don't publish yet, even if GitHub's page says you're ready")
+
+	f.Release = "v1.2.1"
+	assert.NotContains(t, now(f).Detail, "Don't publish yet", "once it is out, the versions are next")
+}
+
+func TestAVersionNeitherAffectedNorFixedHoldsBackPublishing(t *testing.T) {
+	t.Parallel()
+
+	f := Facts{
+		Known: true, State: StateDraft, Merged: true, Release: "v1.4.2", Packages: 1, Uncovered: "1.4.1",
+		Repo: "acme-org/example-repo",
+	}
+	p := Decide(f)
+
+	const why = "1.4.1 is in neither the affected range nor the fix, so nobody on it would be warned."
+
+	assert.Equal(t, StepVersions, p.Next, "naming the fix alone doesn't set the versions")
+
+	for _, s := range p.Steps {
+		if s.ID == StepVersions {
+			assert.Equal(t, why, s.Detail)
+		}
+	}
+
+	publish, ok := p.offer(ActionPublish)
+	require.True(t, ok)
+	assert.False(t, publish.Enabled)
+	assert.Equal(t, "Set the versions first: "+why, publish.Reason)
+
+	f.Uncovered = ""
+	p = Decide(f)
+	assert.Equal(t, StepPublish, p.Next)
+}

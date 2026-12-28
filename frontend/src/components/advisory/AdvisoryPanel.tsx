@@ -178,6 +178,8 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
 
   const state = advisoryState(advisory?.state ?? '')
   const known = advisory?.known === true
+  // merging are the pull requests a merge on GitHub takes, whose commits its page leaves out.
+  const merging = advisory?.next === 'merge_on_github' ? advisory.pulls.filter((p) => p.open && p.url !== '') : []
 
   return (
     <section aria-labelledby={titleId} className="space-y-3 rounded-md border border-info/45 bg-info/5 p-3 text-xs">
@@ -270,6 +272,20 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
           <ExternalIcon className="size-3" />
           {advisory?.next === 'merge_on_github' ? 'Merge on GitHub' : `Open ${ghsa} on GitHub`}
         </button>
+        {merging.map((pull) => (
+          <button
+            key={pull.number}
+            type="button"
+            title="What merges: the advisory’s page lists the pull request, not its commits"
+            onClick={() => {
+              openExternal(`${pull.url}/commits`)
+            }}
+            className={quietButtonClass}
+          >
+            <ExternalIcon className="size-3" />
+            Commits of #{pull.number}
+          </button>
+        ))}
         {cloned && (
           <button
             type="button"
