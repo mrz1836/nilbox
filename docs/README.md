@@ -66,7 +66,7 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [Reviewing a pull request](guide/reviewing-a-pull-request.md) | The review sheet: what it shows, its one button, its notices, merges, held runs, assignees, line comments |
 | [Fixing a pull request](guide/fixing-a-pull-request.md) | Review & fix: the agent fixes what it finds, the Fix tab, the review it recommends, and telling the author |
-| [Security advisory pull requests](guide/security-advisories.md) | A pull request on an advisory's private fork: why nothing merges it here, the clone it needs and how it is cleaned up, and what its agent is told |
+| [Security advisory pull requests](guide/security-advisories.md) | A pull request on an advisory's private fork: why nothing merges it here, finishing its advisory from a card, the clone it needs and how it is cleaned up, and what its agent is told |
 | [Reading an issue](guide/reading-an-issue.md)        | The issue sheet: what it shows, commenting and closing, labels and assignees                  |
 
 ### Coding agents
@@ -189,6 +189,7 @@ before changing it.
 | [The request log](architecture/budget-and-github/request-log.md) | What the client logs of each request and GitHub's answer, and of each failed call from the window |
 | [`internal/inbox`](architecture/inbox/README.md)     | The searches, Review requested and Yours, triage, the checks and merge followers, and the routines' watched searches |
 | [The checks](architecture/inbox/checks.md)           | Held workflow runs, those the user just approved followed as running, replaced runs, and check names |
+| [A merged fix whose advisory is left to finish](architecture/inbox/finishing.md) | The card a private fork's pull request keeps in Yours after its merge, what says what is left, and what keeps it |
 | [`internal/reporules`](architecture/reporules.md)    | Pinned and muted repositories and orgs                                                        |
 | [`internal/heldruns`](architecture/heldruns.md)      | Which held workflow runs count toward where a pull request stands, and the Ignored workflows setting |
 | [`internal/threadrules`](architecture/threadrules.md) | The rules for clearing GitHub notifications                                                  |

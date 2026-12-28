@@ -80,7 +80,13 @@ renders again for them. `useCollapsedSections` loads the group's collapse with t
 The state column is `card/StateTrack` over `card/SizeGlyph` for a pull request, or
 `card/IssueState`, without tooltips (the numbers are in the peek and the screen-reader sentence),
 `card/AdvisoryChip` marks a security advisory's private fork (`InboxItem.advisory`), its icon and tag
-the compact card's and the review sheet's, and `card/RiskChip` is the one chip for trust and sensitive files. `StateTrack` draws its steps
+the compact card's and the review sheet's, and `card/RiskChip` is the one chip for trust and sensitive files.
+A merged pull request whose advisory is left to finish (`InboxItem.finish`) is a card by the same parts: its
+rule, `finish`, comes ahead of all its details say; `lib/finish`'s `cardRepo` names, filters, sorts, and mutes
+it by the public repository; its track is the advisory's three steps (`finishTrack`); and its chips but the
+advisory's, its size, its agent's slot, and its menu's edits on GitHub are left out. Opening it opens
+`AdvisoryDialog`, which `InboxView` keeps apart from the sheets: they step past such a card, and one open on a
+pull request that merges gives way to it. `StateTrack` draws its steps
 with `Track` (each look's mark is `lookIcon`'s, as the key explains it), `CardActions` its column
 with `ActionColumn`, and `LaunchControls`' card variant its agent's slot with `card/AgentSlot`
 (the split control closed by its ▾: the launch, or the session's pill for its state); the

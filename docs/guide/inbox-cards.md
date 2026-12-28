@@ -32,7 +32,9 @@ Cards** can make every card one line instead (**Compact cards**, below).
   checks failing**, **Approved · ready to merge**, **Claude needs approval**, **Waiting on the
   author · you requested changes**, or **Merges when green · squash**; in the Snoozed and
   Dismissed tabs, when it comes back or when it was dismissed, then, muted, where it stands, as
-  its story would begin in its list (**Back tomorrow, 6:45 PM · Waiting on the author**).
+  its story would begin in its list (**Back tomorrow, 6:45 PM · Waiting on the author**). A
+  merged fix whose [security advisory](security-advisories.md#after-the-merge) isn't published yet says what
+  is left, such as **Release the fix · fix is public**, and its three circles are those steps.
   Then the byline: the repository and number, the author (**you** for your own; hover it for your login, and it still
   filters by the login), why it is yours (**via @team** for a review asked of a team,
   **assigned** when it is assigned to you, in either list), and how long ago it last changed. Then, only when there is something to say, a blue

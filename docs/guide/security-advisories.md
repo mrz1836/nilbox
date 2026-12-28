@@ -68,9 +68,20 @@ it. If the report changed since you opened it, accepting it stops and says so.
 
 ## After the merge
 
-A merge takes the pull request out of your inbox while its advisory still needs a release, its versions,
-and publishing. A strip above the inbox keeps it in sight, such as **example-repo · fix merged · needs a
-release**, until the advisory is published or closed. Click it for the same panel.
+Merging makes the fix public while its advisory isn't yet, so nobody who depends on the repository is told
+to update until you release it, set the versions, and publish. So the pull request keeps its card, which moves
+to **Yours** and says what is left: **Release the fix**, **Set the versions**, then **Publish the advisory**.
+Its three circles are those steps, ticked as each is done. It names the public repository and the advisory,
+not the private fork, and **Finish** opens the panel above.
+
+It is a card like any other: it counts in the inbox's number and the menu bar, holds off
+[inbox nil](inbox-nil.md), and you can snooze it, as while you wait for an agreed date, dismiss it when someone
+else will publish it, or pin it. It goes once the advisory is published or closed, wherever that is done.
+
+The card keeps itself up to date: as the inbox refreshes, and as soon as Nilbox makes a release, it looks
+whether the step it waits on is done. While its fix waits on a release, the panel offers **Release
+example-repo…**, which opens the [Release page](release.md)'s own sheet, when you have a clone of the public
+repository and magex.
 
 ## Launching an agent on one
 
