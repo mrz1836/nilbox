@@ -396,6 +396,34 @@ func TestRemoveTakesTheWorktreesThenTheClone(t *testing.T) {
 	assert.Empty(t, found)
 }
 
+func TestTheAppsEmptyFolderGoesThoughItsWorktreesWentBefore(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	folder := filepath.Dir(w.worktree)
+	testutil.RunGit(t, w.clone, "worktree", "remove", w.worktree)
+	require.DirExists(t, folder, "cleaning up after the merge leaves it")
+
+	got, err := w.svc.Remove(t.Context(), []Pick{{Path: w.clone}})
+	require.NoError(t, err)
+	require.True(t, got[0].Removed, got[0].Reason)
+	assert.Equal(t, []string{w.clone}, w.trashed)
+	assert.NoDirExists(t, folder)
+}
+
+func TestAFolderWithSomethingLeftInItStays(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	folder := filepath.Dir(w.worktree)
+	testutil.WriteFile(t, filepath.Join(folder, "notes.md"), "mine\n")
+
+	got, err := w.svc.Remove(t.Context(), []Pick{{Path: w.clone}})
+	require.NoError(t, err)
+	require.True(t, got[0].Removed, got[0].Reason)
+	assert.FileExists(t, filepath.Join(folder, "notes.md"))
+}
+
 func TestAWorktreeElsewhereKeepsItsFolder(t *testing.T) {
 	t.Parallel()
 

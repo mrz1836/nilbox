@@ -171,8 +171,13 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
     openExternal(url)
   }
 
+  // run does action on GitHub. Accepting and publishing keep their dialogs open, saying so,
+  // until GitHub answers; a comment's button, and the versions' form, say so themselves.
   const run = async (action: PanelAction, packages: AdvisoryPackage[] = []) => {
-    setAsking('')
+    if (action === 'comment') {
+      setAsking('')
+    }
+
     setSaid('')
 
     const result = await act.run({
@@ -184,6 +189,8 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
       understood: action === 'publish',
       updatedAt: advisory?.updatedAt ?? '',
     })
+
+    setAsking('')
 
     if (result.ok) {
       set(result.data.advisory)
@@ -405,8 +412,9 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
       {asking === 'accept' && (
         <ConfirmDialog
           title={`Accept ${ghsa}?`}
-          confirmLabel="Accept as draft"
+          confirmLabel={act.pending ? 'Accepting…' : 'Accept as draft'}
           tone="primary"
+          busy={act.pending}
           onCancel={() => {
             setAsking('')
           }}
@@ -423,6 +431,7 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
       {asking === 'publish' && advisory !== null && (
         <PublishDialog
           advisory={advisory}
+          busy={act.pending}
           onPublish={() => {
             void run('publish')
           }}

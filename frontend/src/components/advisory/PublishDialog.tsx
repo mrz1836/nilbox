@@ -7,6 +7,9 @@ import { Markdown } from '../Markdown'
 
 export interface PublishDialogProps {
   advisory: Advisory
+  // busy reports it on its way to GitHub, which takes a few seconds: the dialog stays, saying
+  // so, until GitHub answers.
+  busy: boolean
   onPublish: () => void
   onCancel: () => void
 }
@@ -14,7 +17,7 @@ export interface PublishDialogProps {
 // PublishDialog asks before an advisory is made public, always, whatever Confirm before
 // posting says: it shows what everyone will read, says what GitHub does with it, and waits
 // for a tick that it can't be undone. Cancel, the safe choice it starts on, publishes nothing.
-export function PublishDialog({ advisory, onPublish, onCancel }: PublishDialogProps) {
+export function PublishDialog({ advisory, busy, onPublish, onCancel }: PublishDialogProps) {
   const [understood, setUnderstood] = useState(false)
   const severity =
     advisory.severity in severityLabels ? severityLabels[advisory.severity as keyof typeof severityLabels] : 'Not rated'
@@ -22,8 +25,9 @@ export function PublishDialog({ advisory, onPublish, onCancel }: PublishDialogPr
   return (
     <ConfirmDialog
       title={`Publish ${advisory.ghsa}?`}
-      confirmLabel="Publish"
+      confirmLabel={busy ? 'Publishing…' : 'Publish'}
       confirmDisabled={!understood}
+      busy={busy}
       size="wide"
       onConfirm={onPublish}
       onCancel={onCancel}
@@ -59,6 +63,7 @@ export function PublishDialog({ advisory, onPublish, onCancel }: PublishDialogPr
         <input
           type="checkbox"
           checked={understood}
+          disabled={busy}
           onChange={(e) => {
             setUnderstood(e.target.checked)
           }}
@@ -66,6 +71,11 @@ export function PublishDialog({ advisory, onPublish, onCancel }: PublishDialogPr
         />
         I’ve read it, and I understand this can’t be undone.
       </label>
+      {busy && (
+        <p role="status" className="mt-3 text-xs">
+          Reading it from GitHub once more, then publishing it. This takes a few seconds.
+        </p>
+      )}
     </ConfirmDialog>
   )
 }
