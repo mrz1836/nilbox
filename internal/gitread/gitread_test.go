@@ -1179,6 +1179,8 @@ func TestEveryAllowlistEntryIsUsed(t *testing.T) {
 	_, _ = g.Changes(ctx, repoDir)
 	_, _ = g.Entries(ctx, repoDir)
 	_, _ = g.CheckedOutElsewhere(ctx, repoDir, mainBranch)
+	_, _ = g.Worktrees(ctx, repoDir)
+	_, _ = g.Tips(ctx, repoDir)
 	_, _ = g.LocalBranch(ctx, repoDir, mainBranch)
 	_, _ = g.TrackingBranch(ctx, repoDir, mainBranch)
 	_, _ = g.HasCommit(ctx, repoDir, headSHA)

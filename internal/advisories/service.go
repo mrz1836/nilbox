@@ -389,7 +389,8 @@ func (s *Service) fetchPulls(ctx context.Context, tok github.Token, t target, k 
 
 	for _, p := range got.Pulls {
 		k.view.Pulls = append(k.view.Pulls, Pull{
-			Number: p.Number, Title: p.Title, URL: p.URL, Open: p.Open, Draft: p.Draft, MergedAt: stamp(p.MergedAt),
+			Number: p.Number, Title: p.Title, URL: p.URL, Head: p.Head, Open: p.Open, Draft: p.Draft,
+			MergedAt: stamp(p.MergedAt),
 		})
 		open = open || p.Open
 

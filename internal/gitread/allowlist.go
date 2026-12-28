@@ -232,6 +232,7 @@ func allowlist() []command {
 			words: fixed("symbolic-ref", quietFlag, "--short", originHeadRef),
 		},
 		{name: "the worktrees", words: fixed("worktree", "list", "--porcelain", "-z")},
+		{name: "the commits the branches and the stash hold", words: fixed(tipsArgs()...)},
 		{name: "a setting", words: append(fixed(configCmd, getFlag), value(slotConfigKey))},
 		{name: "a switch", words: append(fixed(configCmd, "--type=bool", getFlag), value(slotBoolKey))},
 		{name: "unpushed commits", words: append(fixed("rev-list", "--count"), value(slotUnpushedRange), word{text: "--"})},
@@ -613,6 +614,10 @@ func currentBranchArgs() []string { return []string{"symbolic-ref", quietFlag, "
 func originHeadArgs() []string { return []string{"symbolic-ref", quietFlag, "--short", originHeadRef} }
 
 func worktreesArgs() []string { return []string{"worktree", "list", "--porcelain", "-z"} }
+
+func tipsArgs() []string {
+	return []string{"for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes", stashRef}
+}
 
 func configArgs(key string) []string { return []string{configCmd, getFlag, key} }
 

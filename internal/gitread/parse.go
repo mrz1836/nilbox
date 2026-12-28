@@ -144,6 +144,31 @@ func parseWorktrees(out []byte) []worktree {
 	return list
 }
 
+// stashRef is the ref git keeps the newest stash under.
+const stashRef = "refs/stash"
+
+// parseTips reads `git for-each-ref`'s "<object ID> <ref>" lines into the branches and
+// whether there is a stash. A line of any other shape is an error: a branch missed would be
+// one whose commits nobody is told of.
+func parseTips(out []byte) (Tips, error) {
+	tips := Tips{Branches: map[string]string{}}
+
+	for line := range strings.Lines(string(out)) {
+		oid, ref, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+
+		switch {
+		case !ok || !objectIDPattern.MatchString(oid) || ref == "":
+			return Tips{}, fmt.Errorf("%w: a ref as %q", errOutput, line)
+		case ref == stashRef:
+			tips.Stashed = true
+		default:
+			tips.Branches[ref] = oid
+		}
+	}
+
+	return tips, nil
+}
+
 // parseRemoteRefs reads ls-remote's "<object ID>\t<ref>" lines into origin's branches and
 // tags. An annotated tag's "<tag>^{}" line gives the commit it names; a lightweight tag
 // names its own object. Lines of any other shape are skipped.

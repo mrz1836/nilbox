@@ -147,6 +147,9 @@ type ForkPull struct {
 	Title  string
 	URL    string
 
+	// Head is its newest commit.
+	Head string
+
 	// Open reports one still open, and MergedAt when one merged, or zero.
 	Open     bool
 	Draft    bool
@@ -424,6 +427,9 @@ func (c *Client) fetchForkPulls(ctx context.Context, tok Token, fork repo.Name, 
 		State    string     `json:"state"`
 		Draft    bool       `json:"draft"`
 		MergedAt *time.Time `json:"merged_at"`
+		Head     struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
 	}
 
 	if err = json.Unmarshal(raw, &answer); err != nil {
@@ -433,7 +439,7 @@ func (c *Client) fetchForkPulls(ctx context.Context, tok Token, fork repo.Name, 
 	out := &ForkPulls{Pulls: make([]ForkPull, 0, len(answer)), ETag: header.Get("ETag")}
 
 	for _, p := range answer {
-		pull := ForkPull{Number: p.Number, Title: p.Title, URL: p.HTMLURL, Open: p.State == "open", Draft: p.Draft}
+		pull := ForkPull{Number: p.Number, Title: p.Title, URL: p.HTMLURL, Head: p.Head.SHA, Open: p.State == "open", Draft: p.Draft}
 		if p.MergedAt != nil {
 			pull.MergedAt = p.MergedAt.UTC()
 		}
