@@ -14,6 +14,18 @@ export interface ActRequest {
     "body": string;
 
     /**
+     * Packages are the advisory's packages, every one in its order, with the versions to set
+     * (ActionVersions).
+     */
+    "packages": Package[] | null;
+
+    /**
+     * Understood reports that the user ticked that publishing can't be undone
+     * (ActionPublish), without which nothing is published.
+     */
+    "understood": boolean;
+
+    /**
      * UpdatedAt is the advisory's as the user saw it (Advisory.UpdatedAt).
      */
     "updatedAt": string;
@@ -22,7 +34,7 @@ export interface ActRequest {
 /**
  * Action is something the panel does on GitHub.
  */
-export type Action = "" | "accept" | "comment";
+export type Action = "" | "accept" | "comment" | "versions" | "publish";
 
 /**
  * The values of Action, by the names of their Go constants.
@@ -40,6 +52,13 @@ export const Action = {
      */
     ActionAccept: "accept",
     ActionComment: "comment",
+
+    /**
+     * ActionVersions sets the versions each package is affected and fixed in, and
+     * ActionPublish makes the advisory public, which can't be undone.
+     */
+    ActionVersions: "versions",
+    ActionPublish: "publish",
 } as const;
 
 /**
@@ -62,7 +81,13 @@ export interface Advisory {
     "known": boolean;
     "problem": string;
     "cve": string;
+
+    /**
+     * Summary is its title, and Description its text, as markdown, both public once it is
+     * published.
+     */
     "summary": string;
+    "description": string;
 
     /**
      * Severity is critical, high, medium, or low, or "".
@@ -70,6 +95,12 @@ export interface Advisory {
     "severity": string;
     "state": State;
     "packages": Package[] | null;
+
+    /**
+     * Suggested are Packages with the versions to set: as they are, but one with no fixed
+     * version is fixed in the release since the merge.
+     */
+    "suggested": Package[] | null;
     "comments": Comment[] | null;
     "pulls": Pull[] | null;
 
@@ -137,6 +168,11 @@ export interface Package {
 export interface Pull {
     "number": number;
     "title": string;
+
+    /**
+     * Head is its newest commit.
+     */
+    "head": string;
     "url": string;
     "open": boolean;
     "draft": boolean;

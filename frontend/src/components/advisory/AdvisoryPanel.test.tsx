@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { renderAt } from '../../test/clock'
-import { advisory } from '../../test/fixtures'
+import { advisory, forkClone } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import type { Advisory } from '../../platform'
 import { AdvisoryPanel } from './AdvisoryPanel'
@@ -61,6 +61,8 @@ describe('AdvisoryPanel', () => {
       fork,
       action: 'accept',
       body: '',
+      packages: [],
+      understood: false,
       updatedAt: '2026-06-14T09:00:00Z',
     })
     expect(await screen.findByRole('status')).toHaveTextContent('Accepted it as a draft')
@@ -143,6 +145,111 @@ describe('AdvisoryPanel', () => {
     await act(() => Promise.resolve())
   })
 
+  // finishing is the advisory as a draft whose fix merged and is out in v1.2.1, at step next.
+  const finishing = (next: 'versions' | 'publish', overrides: Partial<Advisory> = {}) =>
+    advisory({
+      state: 'draft',
+      next,
+      release: { tag: 'v1.2.1', url: '', at: '2026-06-15T10:00:00Z' },
+      suggested: [{ ecosystem: 'go', name: 'example.com/acme/widget', range: '< 1.2.1', patched: '1.2.1' }],
+      offers: [
+        { action: 'versions', label: 'Set the versions', enabled: true, reason: '' },
+        { action: 'publish', label: 'Publish', enabled: next === 'publish', reason: '' },
+      ],
+      ...overrides,
+    })
+
+  it('fills the versions in from the release, and sends them as the user left them', async () => {
+    platform.actOnAdvisory.mockResolvedValue({ message: 'Set the versions', advisory: finishing('publish') })
+    await show(finishing('versions'))
+    expect(screen.queryByRole('button', { name: 'Publish…' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Set versions…' }))
+
+    const form = within(screen.getByRole('form', { name: 'Versions' }))
+    expect(screen.getByText(/^Filled in from v1\.2\.1/)).toBeInTheDocument()
+    expect(form.getByRole('textbox', { name: 'Affected' })).toHaveValue('< 1.2.1')
+    expect(form.getByRole('textbox', { name: 'Fixed in' })).toHaveValue('1.2.1')
+
+    await userEvent.clear(form.getByRole('textbox', { name: 'Affected' }))
+    expect(form.getByRole('button', { name: 'Set versions' })).toBeDisabled()
+    await userEvent.type(form.getByRole('textbox', { name: 'Affected' }), '>= 1.0.0, < 1.2.1')
+    await userEvent.click(form.getByRole('button', { name: 'Set versions' }))
+
+    expect(platform.actOnAdvisory).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        action: 'versions',
+        packages: [{ ecosystem: 'go', name: 'example.com/acme/widget', range: '>= 1.0.0, < 1.2.1', patched: '1.2.1' }],
+        understood: false,
+      }),
+    )
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Publish…' })).toBeInTheDocument()
+  })
+
+  it('keeps the versions typed when GitHub refuses them', async () => {
+    platform.actOnAdvisory.mockRejectedValue(new Error('1.2.1 is in the affected range.'))
+    await show(finishing('versions'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Set versions…' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Fixed in' }), '0')
+    await userEvent.click(screen.getByRole('button', { name: 'Set versions' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('1.2.1 is in the affected range.')
+    expect(screen.getByRole('textbox', { name: 'Fixed in' })).toHaveValue('1.2.10')
+  })
+
+  it('shows all that becomes public, and publishes only once the user ticks that it can’t be undone', async () => {
+    platform.actOnAdvisory.mockResolvedValue({
+      message: 'Published it',
+      advisory: finishing('publish', { state: 'published', next: '', offers: [] }),
+    })
+    await show(
+      finishing('publish', {
+        packages: [{ ecosystem: 'go', name: 'example.com/acme/widget', range: '< 1.2.1', patched: '1.2.1' }],
+      }),
+      // Asked even with Confirm before posting off.
+      false,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish…' }))
+
+    const dialog = within(screen.getByRole('dialog', { name: `Publish ${ghsa}?` }))
+    const shown = dialog.getByRole('region', { name: 'What becomes public' })
+
+    expect(shown).toHaveTextContent('A short read panics')
+    expect(shown).toHaveTextContent('A crafted read of one byte panics.')
+    expect(shown).toHaveTextContent('example.com/acme/widget < 1.2.1, fixed in 1.2.1')
+    expect(dialog.getByText(fork)).toBeInTheDocument()
+
+    const publish = dialog.getByRole('button', { name: 'Publish' })
+
+    expect(publish).toBeDisabled()
+    await userEvent.click(publish)
+    expect(platform.actOnAdvisory).not.toHaveBeenCalled()
+
+    await userEvent.click(dialog.getByRole('checkbox', { name: /can’t be undone/ }))
+    await userEvent.click(publish)
+
+    expect(platform.actOnAdvisory).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ action: 'publish', understood: true, updatedAt: '2026-06-14T09:00:00Z' }),
+    )
+    expect(await screen.findByText('Published')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Publish…' })).not.toBeInTheDocument()
+  })
+
+  it('publishes nothing when the user cancels, and asks for the tick afresh', async () => {
+    await show(finishing('publish'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish…' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /can’t be undone/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(platform.actOnAdvisory).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish…' }))
+    expect(screen.getByRole('checkbox', { name: /can’t be undone/ })).not.toBeChecked()
+  })
+
   it('only links to GitHub when it doesn’t show the advisory', async () => {
     const panel = await show(
       advisory({
@@ -170,5 +277,33 @@ describe('AdvisoryPanel', () => {
 
     expect(screen.getByText('1 comment on the advisory')).toBeInTheDocument()
     expect(screen.getByText('pushed').tagName).toBe('STRONG')
+  })
+
+  it('offers to remove the fork’s clone once the advisory is over', async () => {
+    platform.foundForkClones.mockResolvedValueOnce([forkClone()]).mockResolvedValue([])
+    platform.judgeForkClones.mockResolvedValue([forkClone()])
+    await show(advisory({ state: 'published', offers: [], next: '' }))
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove its clone…' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Move 1 clone to the Trash' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }))
+
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Remove its clone…' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('offers no clone of another fork', async () => {
+    platform.foundForkClones.mockResolvedValue([forkClone({ fork: 'acme-org/another-ghsa-2c3f-4g5h-6j7m' })])
+    await show(advisory({ state: 'published', offers: [], next: '' }))
+
+    expect(platform.foundForkClones).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Remove its clone…' })).not.toBeInTheDocument()
+  })
+
+  it('looks for no clone while the advisory is open', async () => {
+    await show(advisory({ state: 'draft' }))
+
+    expect(platform.foundForkClones).not.toHaveBeenCalled()
   })
 })

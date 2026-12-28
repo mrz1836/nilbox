@@ -1,6 +1,6 @@
 # Security advisory pull requests
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/review`](../architecture/review.md), [`internal/launcher`](../architecture/launcher.md), [`internal/prompts`](../architecture/prompts.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/review`](../architecture/review.md), [`internal/launcher`](../architecture/launcher.md), [`internal/prompts`](../architecture/prompts.md), [`internal/forkclones`](../architecture/forkclones.md)
 
 When someone reports a vulnerability in a repository, GitHub can make a **temporary private fork**
 for its security advisory, where the fix is worked on before the advisory is published. The fork is
@@ -33,8 +33,16 @@ packages and versions it affects, and the six steps to finish it, the one to do 
 2. **Review, fix, and approve.** Done once every open pull request on the fork is approved.
 3. **Merge on GitHub.** Opens the advisory's page, the only place it can be merged, and says when other
    open pull requests on the fork would merge with it. Come back and the panel reads it again.
-4. **Release the fix**, 5. **set the versions**, and 6. **publish the advisory** follow. The panel says
-   when a release came out since the merge; set the versions and publish on GitHub for now.
+4. **Release the fix.** Done once the public repository has a release newer than the merge.
+5. **Set the versions.** **Set versions…** fills in that release as the first fixed version, and
+   everything below it as affected, since a report's range was written before the fix. Check both and
+   change what's wrong. A fixed version inside the affected range is refused.
+6. **Publish the advisory.** **Publish…** shows once the fix is merged, released, and named. Its dialog
+   shows the title, severity, packages, and description everyone will read, and waits for you to tick
+   that it can't be undone. GitHub then warns the people who depend on the packages, and deletes the
+   private fork with anything on it that was never merged.
+
+Nothing publishes an advisory but that button: no shortcut, no routine, and nothing in bulk.
 
 **Comment…** posts to the advisory, which only the people it names see, and shows the text first while
 **Confirm before posting to GitHub** is on. The comments already there fold beneath.
@@ -68,6 +76,25 @@ GitHub account can.
 An outside contributor's pull request there launches read-only, like every other one
 ([Outside contributors](outside-contributors.md)). Tick **Use profile permissions for this item** to
 let **Review & fix** push its fixes to the fork.
+
+## Cleaning up its clone
+
+The clone you made for the fix is of no use once the advisory is published or closed: GitHub deletes the
+private fork as you publish, so nothing can be pushed to it or fetched from it any more. Nilbox offers to
+remove it in three places, which open the same dialog:
+
+- **Remove its clone…** in the advisory's panel, which shows once the advisory is over.
+- **Remove…** at the top of the [Worktrees view](worktrees-view.md), which lists every such clone.
+- **Clean up ⌄ → Remove private advisory clones…** there.
+
+The dialog reads each clone and its advisory again. One that may go with nothing lost starts ticked. One
+that holds something found nowhere in the public repository, such as uncommitted files, a stash, or commits
+that never merged, says what would go with it and waits for you to tick it. One that can't go yet stays, and
+says why: its advisory is still open, an agent or an editor works in it, or it couldn't be read.
+
+Each goes to the Trash with its worktrees, so **Put Back** in Finder brings it back until you empty the
+Trash. The first time, macOS asks whether Nilbox may control Finder. Nothing removes a clone on its own, and
+Nilbox never removes any other clone of yours.
 
 ## What else leaves the fork out
 

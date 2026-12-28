@@ -66,7 +66,7 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [Reviewing a pull request](guide/reviewing-a-pull-request.md) | The review sheet: what it shows, its one button, its notices, merges, held runs, assignees, line comments |
 | [Fixing a pull request](guide/fixing-a-pull-request.md) | Review & fix: the agent fixes what it finds, the Fix tab, the review it recommends, and telling the author |
-| [Security advisory pull requests](guide/security-advisories.md) | A pull request on an advisory's private fork: why nothing merges it here, the clone it needs, and what its agent is told |
+| [Security advisory pull requests](guide/security-advisories.md) | A pull request on an advisory's private fork: why nothing merges it here, the clone it needs and how it is cleaned up, and what its agent is told |
 | [Reading an issue](guide/reading-an-issue.md)        | The issue sheet: what it shows, commenting and closing, labels and assignees                  |
 
 ### Coding agents
@@ -178,7 +178,7 @@ before changing it.
 | [`internal/appinfo`](architecture/appinfo.md)        | App info, Report a bug, and Send feedback                                                     |
 | [`internal/devtools`](architecture/devtools.md)      | The inspector a build from source carries (the `devtools` tag, never a release's), which `magex inspect:*` talks to |
 | [`internal/store`](architecture/store.md)            | Opens the database, self-heals, backs up and restores; what outlives the database            |
-| [Shared building blocks](architecture/shared-building-blocks.md) | `repo`, `item`, `agent`, `procs`, `execpath`, `shellenv`, `clock`, `periodic`, `flight`, `paths`, `progress`, `textutil`, `toolsigns`, `fixlist`, and the test support |
+| [Shared building blocks](architecture/shared-building-blocks.md) | `repo`, `item`, `agent`, `procs`, `execpath`, `shellenv`, `clock`, `periodic`, `flight`, `paths`, `progress`, `textutil`, `toolsigns`, `trash`, `fixlist`, and the test support |
 
 ### GitHub, the inbox, and notifications
 
@@ -246,6 +246,7 @@ before changing it.
 | [`internal/localrepos`](architecture/localrepos.md)  | Finds the user's clones in the clone root and the other repository locations                  |
 | [`internal/pushwatch`](architecture/pushwatch.md)    | Notices a push made on this Mac to an inbox pull request, and has it read again               |
 | [`internal/catchup`](architecture/catchup.md)        | Fetches, or pulls, a repository's clones after a merge, and those behind when Deps is read again |
+| [`internal/forkclones`](architecture/forkclones.md)  | Finds the clones of advisories' private forks, and moves those done with to the Trash         |
 | [`internal/worktrees`](architecture/worktrees/README.md)    | Makes the app's worktrees, records them, and removes them and their branches safely           |
 | [In use, and agent locks](architecture/worktrees/in-use.md) | The running processes that hold a worktree, stopping one left behind, and Claude Code's locks |
 | [`internal/gitread`](architecture/gitread.md)        | The allowlisted read-only git, and the guarded setups for the git commands that change a clone |
@@ -328,7 +329,7 @@ before changing it.
 
 | Package                                              | Its notes                                                                                     |
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| `internal/agent`, `clock`, `execpath`, `flight`, `item`, `paths`, `periodic`, `procs`, `progress`, `repo`, `shellenv`, `textutil`, `toolsigns`, `testutil`, and the test fakes (`githubtest`, `assigneestest`, `localrepostest`, `scriptruntest`) | [Shared building blocks](architecture/shared-building-blocks.md) |
+| `internal/agent`, `clock`, `execpath`, `flight`, `item`, `paths`, `periodic`, `procs`, `progress`, `repo`, `shellenv`, `textutil`, `toolsigns`, `trash`, `testutil`, and the test fakes (`githubtest`, `assigneestest`, `localrepostest`, `scriptruntest`) | [Shared building blocks](architecture/shared-building-blocks.md) |
 | `internal/agentrun`, `internal/agentrun/runevent`    | [Agents in the background](architecture/autopilot/agents-in-the-background.md) and [Codex in the background](architecture/autopilot/codex-in-the-background.md) |
 | `internal/autopilot/catalog`, `watch`, `spec`, `facts`, `eval` | [`internal/autopilot`](architecture/autopilot/README.md), the routines core's five leaves |
 | `internal/autopilot/sim`                             | [Local actions](architecture/autopilot/local-actions.md) and [The GitHub step](architecture/autopilot/github-step.md) |

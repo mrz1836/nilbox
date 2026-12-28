@@ -19,7 +19,8 @@ GitHub about their pull requests and issues. While a change runs, the same place
 doing, as in **Removing example-repo/pr-7…**. Neither moves the rows. Then come **Check again** and
 the cleanups: **Clean up N finished** while any worktree is finished, with **⌄** beside it for
 **Remove N clean worktrees…** and **Clean up merged branches…**, or **Clean up ⌄** alone while none
-is, its menu saying why a cleanup has nothing to take.
+is, its menu saying why a cleanup has nothing to take. While you have a clone of a security
+advisory's private fork, the menu also has **Remove private advisory clones…**.
 
 ## Chips
 
@@ -38,6 +39,10 @@ holds uncommitted files. On the right it counts its worktrees that run, are at r
 have a problem, and offers **Prune** when git still lists worktrees whose folders are gone. Clicking
 the heading folds the clone's rows away. The main checkout isn't a row of its own. Every clone
 shares one set of columns, so the rows line up down the whole page.
+
+A clone made to fix a [security advisory](security-advisories.md#cleaning-up-its-clone) in its private
+fork carries a **private advisory** tag, and a box above the clones lists each one, worktrees or none,
+with where its advisory stands. **Remove…** there moves those done with to the Trash.
 
 ## Rows
 

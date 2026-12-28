@@ -321,6 +321,7 @@ describe('cleanupMenuItems', () => {
       disabled: false,
       onRemoveAllClean: vi.fn(),
       onCleanUpMerged: vi.fn(),
+      onRemoveForkClones: undefined,
       ...overrides,
     }
 
@@ -346,6 +347,17 @@ describe('cleanupMenuItems', () => {
       'The local branches whose pull requests merged, in every clone',
     )
     expect(shown(menu({ cleanCount: 1 }).items)).toContain('Remove 1 clean worktree…')
+  })
+
+  it('offers the clones of private forks only while there is one', () => {
+    const { o, items } = menu({ onRemoveForkClones: vi.fn() })
+
+    expect(shown(items).at(-1)).toBe('Remove private advisory clones…')
+    pick(items, 'Remove private advisory clones…').onSelect?.()
+    expect(o.onRemoveForkClones).toHaveBeenCalledOnce()
+    expect(shown(menu({ onRemoveForkClones: vi.fn(), disabled: true }).items).at(-1)).toMatch(
+      /^Remove private advisory clones… \(off/,
+    )
   })
 
   it('asks before each cleanup it offers', () => {

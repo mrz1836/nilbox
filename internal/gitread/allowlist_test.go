@@ -44,6 +44,7 @@ func readOnlyForms() map[string]string {
 		// same, and could check a signature too, which every log turns off (assertSafeDiff).
 		"diff": "--no-ext-diff", logCmd: "--no-ext-diff",
 		lsTreeCmd: "", catFileCmd: blobType,
+		"for-each-ref": "--format=%(objectname) %(refname)",
 	}
 }
 

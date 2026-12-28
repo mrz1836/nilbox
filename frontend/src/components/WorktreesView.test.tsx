@@ -18,6 +18,7 @@ import {
   agentSession,
   details as itemDetails,
   finishedWorktree,
+  forkClone,
   item,
   linkedItem,
   mainWorktree,
@@ -1998,5 +1999,62 @@ describe('WorktreesView progress', () => {
     await vi.waitFor(() => {
       expect(screen.queryByRole('region', { name: 'Recently cleaned up' })).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('WorktreesView, with a security advisory’s private fork cloned', () => {
+  const fork = forkClone()
+
+  it('lists the clone though it has no worktree, and removes it on the user’s word', async () => {
+    platform.listWorktrees.mockResolvedValue(worktreesSnapshot())
+    platform.foundForkClones.mockResolvedValueOnce([fork]).mockResolvedValue([])
+    platform.judgeForkClones.mockResolvedValue([fork])
+    draw()
+
+    const strip = await screen.findByRole('region', { name: 'Private advisory clones' })
+    expect(strip).toHaveTextContent('~/projects/example-repo-ghsa-2c3f-4g5h-6j7m Published')
+    expect(platform.judgeForkClones, 'showing the page asks GitHub nothing').not.toHaveBeenCalled()
+
+    await choose(await cleanupMenu(), 'Remove private advisory clones…')
+    await userEvent.click(await screen.findByRole('button', { name: 'Move 1 clone to the Trash' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }))
+
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Private advisory clones' })).not.toBeInTheDocument()
+    })
+    expect(platform.listWorktrees).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the same dialog from the list, and reads nothing again when nothing went', async () => {
+    platform.listWorktrees.mockResolvedValue(worktreesSnapshot())
+    platform.foundForkClones.mockResolvedValue([fork])
+    draw()
+
+    const strip = await screen.findByRole('region', { name: 'Private advisory clones' })
+    await userEvent.click(within(strip).getByRole('button', { name: 'Remove…' }))
+    await confirmWith('Cancel')
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(platform.listWorktrees).toHaveBeenCalledOnce()
+  })
+
+  it('marks the clone’s own heading, and no other', async () => {
+    const other = worktreeRepo({ path: '/home/user/projects/other-repo', name: 'other-repo' })
+    platform.listWorktrees.mockResolvedValue(worktreesSnapshot({ repos: [worktreeRepo({ path: fork.path }), other] }))
+    platform.foundForkClones.mockResolvedValue([fork])
+    draw()
+
+    await screen.findByRole('region', { name: 'Private advisory clones' })
+    expect(heading('example-repo')).toHaveTextContent('private advisory')
+    expect(heading('other-repo')).not.toHaveTextContent('private advisory')
+  })
+
+  it('has neither the list nor the menu item without one', async () => {
+    platform.listWorktrees.mockResolvedValue(worktreesSnapshot())
+    draw()
+
+    const menu = await cleanupMenu()
+    expect(menu.queryByRole('menuitem', { name: 'Remove private advisory clones…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Private advisory clones' })).not.toBeInTheDocument()
   })
 })

@@ -50,6 +50,7 @@ interface CleanupSplitProps {
   onCleanUpFinished: () => void
   onRemoveAllClean: () => void
   onCleanUpMerged: () => void
+  onRemoveForkClones: (() => void) | undefined
 }
 
 // CleanupSplit is the page's cleanup control: Clean up N finished, in green, while any
@@ -62,8 +63,10 @@ function CleanupSplit({
   onCleanUpFinished,
   onRemoveAllClean,
   onCleanUpMerged,
+  onRemoveForkClones,
 }: CleanupSplitProps) {
-  const items = () => cleanupMenuItems({ finishedCount, cleanCount, disabled, onRemoveAllClean, onCleanUpMerged })
+  const items = () =>
+    cleanupMenuItems({ finishedCount, cleanCount, disabled, onRemoveAllClean, onCleanUpMerged, onRemoveForkClones })
 
   if (finishedCount === 0) {
     return (
@@ -140,6 +143,8 @@ export interface PageHeadProps {
   onCleanUpFinished: () => void
   onRemoveAllClean: () => void
   onCleanUpMerged: () => void
+  // onRemoveForkClones offers the clones of advisories' private forks, undefined for none.
+  onRemoveForkClones: (() => void) | undefined
   // children are what the latest change did, or why it failed, under the banners.
   children?: ReactNode
 }
@@ -167,6 +172,7 @@ export function PageHead({
   onCleanUpFinished,
   onRemoveAllClean,
   onCleanUpMerged,
+  onRemoveForkClones,
   children,
 }: PageHeadProps) {
   const linked = repos.reduce((n, repo) => n + repo.worktrees.filter((wt) => !wt.main).length, 0)
@@ -210,6 +216,7 @@ export function PageHead({
             onCleanUpFinished={onCleanUpFinished}
             onRemoveAllClean={onRemoveAllClean}
             onCleanUpMerged={onCleanUpMerged}
+            onRemoveForkClones={onRemoveForkClones}
           />
         )}
       </div>

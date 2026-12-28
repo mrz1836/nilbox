@@ -23,6 +23,7 @@ import {
   TrashIcon,
   UnlockIcon,
   WorktreeIcon,
+  LockIcon,
 } from '../icons'
 import type { MenuItem } from '../Menu'
 
@@ -246,11 +247,15 @@ export interface CleanupMenuOptions {
   disabled: boolean
   onRemoveAllClean: () => void
   onCleanUpMerged: () => void
+  // onRemoveForkClones offers the clones of security advisories' private forks; undefined
+  // while there is none.
+  onRemoveForkClones: (() => void) | undefined
 }
 
 // cleanupMenuItems are the page's cleanup ⌄, beside Clean up N finished, which runs that
 // cleanup itself: Clean up finished… only while none is finished, to say why, Remove the
-// clean worktrees…, and Clean up merged branches…, each saying what it takes.
+// clean worktrees…, Clean up merged branches…, and, while there is one, Remove private
+// advisory clones…, each saying what it takes.
 export function cleanupMenuItems(o: CleanupMenuOptions): MenuItem[] {
   const items: MenuItem[] = []
 
@@ -286,6 +291,16 @@ export function cleanupMenuItems(o: CleanupMenuOptions): MenuItem[] {
       onSelect: o.onCleanUpMerged,
     },
   )
+
+  if (o.onRemoveForkClones !== undefined) {
+    items.push({
+      label: 'Remove private advisory clones…',
+      icon: <LockIcon className={icon} />,
+      disabled: o.disabled,
+      note: 'The clones made to fix a security advisory that is over, each with its worktrees, to the Trash',
+      onSelect: o.onRemoveForkClones,
+    })
+  }
 
   return items
 }

@@ -22,15 +22,16 @@ type view struct {
 	Known   bool   `json:"known"`
 	Problem string `json:"problem"`
 
-	CVE       string    `json:"cve"`
-	Summary   string    `json:"summary"`
-	Severity  string    `json:"severity"`
-	State     State     `json:"state"`
-	UpdatedAt string    `json:"updatedAt"`
-	Packages  []Package `json:"packages"`
-	Comments  []Comment `json:"comments"`
-	Pulls     []Pull    `json:"pulls"`
-	Release   Release   `json:"release"`
+	CVE         string    `json:"cve"`
+	Summary     string    `json:"summary"`
+	Description string    `json:"description"`
+	Severity    string    `json:"severity"`
+	State       State     `json:"state"`
+	UpdatedAt   string    `json:"updatedAt"`
+	Packages    []Package `json:"packages"`
+	Comments    []Comment `json:"comments"`
+	Pulls       []Pull    `json:"pulls"`
+	Release     Release   `json:"release"`
 
 	// The ETags of the last answers, for the next read to ask what changed.
 	AdvisoryTag string `json:"advisoryTag"`

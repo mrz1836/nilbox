@@ -25,7 +25,7 @@ func TestOpenAsksGitHubNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Advisory{
 		Fork: testFork, Repo: testRepo, GHSA: testGHSA, URL: "https://github.com/" + testRepo + "/security/advisories/" + testGHSA,
-		Packages: []Package{}, Comments: []Comment{}, Pulls: []Pull{}, Steps: []Step{}, Offers: []Offer{}, Stale: true,
+		Packages: []Package{}, Suggested: []Package{}, Comments: []Comment{}, Pulls: []Pull{}, Steps: []Step{}, Offers: []Offer{}, Stale: true,
 	}, a, "never read: only where it is")
 
 	h.read(t)
@@ -316,4 +316,36 @@ func TestKeptAdvisoriesArePruned(t *testing.T) {
 	list, err := h.svc.Unfinished(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, list, 1, "one that still needs finishing stays")
+}
+
+func TestStandingOfSaysWhatIsLeftOfThePrivateFork(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	fork, err := repo.Parse(testFork)
+	require.NoError(t, err)
+
+	st, err := StandingOf(t.Context(), h.svc, fork, false)
+	require.NoError(t, err)
+	assert.Equal(t, Standing{Merged: []string{}}, st)
+	assert.False(t, st.Over(), "one never read isn't over")
+	assert.Zero(t, h.github.calls.Len())
+
+	h.merge()
+	h.github.pulls[0].Head = "abc"
+	h.github.pulls = append(h.github.pulls, github.ForkPull{Number: 2, Head: "def"})
+	h.read(t)
+
+	// Published, its fork deleted: the heads that merged are still known.
+	h.github.advisory.State, h.github.advisory.Fork, h.github.advisory.ETag = github.AdvisoryPublished, repo.Name{}, `"p1"`
+	h.github.pullsErr = github.ErrAdvisoryHidden
+	h.clock.Advance(refreshAfter)
+
+	st, err = StandingOf(t.Context(), h.svc, fork, true)
+	require.NoError(t, err)
+	assert.Equal(t, Standing{State: StatePublished, Known: true, Merged: []string{"abc"}}, st)
+	assert.True(t, st.Over())
+
+	_, err = StandingOf(t.Context(), h.svc, repo.Name{Owner: "acme-org", Repo: "example-repo"}, false)
+	require.ErrorIs(t, err, ErrNotFork)
 }

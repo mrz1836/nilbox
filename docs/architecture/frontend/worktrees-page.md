@@ -42,6 +42,13 @@ commits equal to the listing's keeps the listing's `onGitHub`, and one that chan
 GitHub; `notOnGitHub` is that count, which the drawer's column and Force remove's list go by, each
 saying where the rest are past the first 200 (`git log`).
 
+The clones of security advisories' private forks ([`internal/forkclones`](../forkclones.md)) come from a
+read of their own, `foundForkClones`, made with each listing, since a listing leaves out a clone with no
+linked worktree. `worktrees/ForkClonesStrip` lists them over the grid, `CloneSection` marks the heading of
+one listed there (`fork`), and both the strip and **Clean up ⌄** open `advisory/ForkClonesDialog`, which the
+page holds beside `useWorktrees`' confirmations: it asks, runs, and reports its own removals, and the page
+lists again once one went.
+
 Every clone shares one grid, `worktreeGridClass` in `worktrees/layout.ts`, of nine columns, the
 verb's apart from the tools' so a launch's control never widens them; each `CloneSection`, its
 `<ul>`, and each `WorktreeLine` row is a `grid-cols-subgrid` of it, so the columns line up down the

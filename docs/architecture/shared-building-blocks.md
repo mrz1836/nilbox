@@ -77,6 +77,12 @@ nothing of the app's, so the setup's Tools step, which counts the clones that ho
 which finds them in the tree of the commit it reads, share the list without either importing the
 other.
 
+`internal/trash` moves a file or a folder to the Trash through Finder (`Move`: `osascript`, the path passed
+as an argument, never written into the script), so Finder's Put Back works, and fails with
+`ErrAutomationDenied` while the user hasn't let the app control Finder. What may go is the caller's to
+decide: a tool's copy ([`internal/integrations`](integrations.md)), and a private fork's clone
+([`internal/forkclones`](forkclones.md)); a repoguard test holds it to the two.
+
 `internal/fixlist` is a fix pass's checklist: the markers a fix prompt's agent writes above its
 list and the app writes around its section in a pull request's description, and how the list is
 read (`Parse`, `StartsList`), with what to add to the description (`AmendMarker`), rated

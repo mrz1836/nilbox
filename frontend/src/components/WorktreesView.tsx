@@ -1,12 +1,21 @@
 import { useState, type ReactNode } from 'react'
 
 import { whereClones } from '../lib/locations'
+import { useQuery } from '../lib/useQuery'
 import { useWorktreeDetails } from '../lib/useWorktreeDetails'
 import { useWorktrees, type WorktreesOptions } from '../lib/useWorktrees'
 import { filterWorktrees } from '../lib/worktreeFilter'
 import { factsOf, itemFacts, liveSessions } from '../lib/worktreeParts'
 import { attentionSort } from '../lib/worktrees'
-import type { AgentID, BranchRules, InboxItem, LinkedItem, SessionsSnapshot } from '../platform'
+import {
+  foundForkClones,
+  type AgentID,
+  type BranchRules,
+  type InboxItem,
+  type LinkedItem,
+  type SessionsSnapshot,
+} from '../platform'
+import { ForkClonesDialog } from './advisory/ForkClonesDialog'
 import { linkClass } from './controls'
 import { ErrorBanner } from './ErrorBanner'
 import type { LaunchPlace } from './LaunchControls'
@@ -15,6 +24,7 @@ import { BulkResults } from './worktrees/BulkResults'
 import { CleanupHistory } from './worktrees/CleanupHistory'
 import { CloneSection } from './worktrees/CloneSection'
 import { ConfirmationDialog } from './worktrees/ConfirmationDialog'
+import { ForkClonesStrip } from './worktrees/ForkClonesStrip'
 import { skeletonClass, worktreeGridClass } from './worktrees/layout'
 import { PageHead } from './worktrees/PageHead'
 import { ResultCard } from './worktrees/ResultCard'
@@ -97,6 +107,9 @@ function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
 // showing a box for each worktree and branch it would take. While a change runs, each worktree
 // it takes shows it; once done, each shows what became of it until the list is read again.
 //
+// The clones of security advisories' private forks are listed over the rest, worktrees or
+// none, with the way to remove them: read with each listing, at no request.
+//
 // The toolbar's filter narrows the clones and worktrees shown, and says at the top when
 // nothing matches. The bulk cleanups still offer every worktree they would take, since
 // their confirmation lists each one, and the recently cleaned-up list is not filtered.
@@ -136,6 +149,16 @@ export function WorktreesView({
     ...actions
   } = useWorktrees(props)
   const details = useWorktreeDetails(listing)
+  const forks = useQuery(() => foundForkClones(), [listing], {
+    enabled: listing > 0,
+    log: 'could not look for the clones of private forks',
+  })
+  const forkClones = forks.data ?? []
+  // removingForks reports the dialog that removes them open.
+  const [removingForks, setRemovingForks] = useState(false)
+  const askRemoveForks = () => {
+    setRemovingForks(true)
+  }
   // open are the worktrees whose drawers are unfolded, and folded the clones whose rows are
   // put away, by path: both outlast a listing.
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
@@ -167,6 +190,7 @@ export function WorktreesView({
         onCleanUpFinished={actions.askCleanUpFinished}
         onRemoveAllClean={actions.askRemoveAllClean}
         onCleanUpMerged={actions.askCleanUpMerged}
+        onRemoveForkClones={forkClones.length > 0 ? askRemoveForks : undefined}
       >
         {(error !== '' || notice !== null || bulk !== null || branchResults !== null) && (
           <div data-results className={resultsClass}>
@@ -178,6 +202,7 @@ export function WorktreesView({
         )}
       </PageHead>
       <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-3 pb-4">
+        <ForkClonesStrip clones={forkClones} disabled={disabled} onRemove={askRemoveForks} />
         {snapshot === null
           ? loadError === '' && <Skeleton />
           : repos.length === 0 && (
@@ -210,6 +235,7 @@ export function WorktreesView({
               <CloneSection
                 key={repo.path}
                 repo={repo}
+                fork={forkClones.some((c) => c.path === repo.path)}
                 shown={worktrees.length}
                 filtered={filter !== null}
                 open={!folded.has(repo.path)}
@@ -274,6 +300,17 @@ export function WorktreesView({
           agentName={agentName}
           onConfirm={actions.confirm}
           onCancel={actions.cancel}
+        />
+      )}
+      {removingForks && (
+        <ForkClonesDialog
+          onClose={(removed) => {
+            setRemovingForks(false)
+
+            if (removed) {
+              actions.refresh()
+            }
+          }}
         />
       )}
     </section>

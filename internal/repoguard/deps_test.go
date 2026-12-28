@@ -325,6 +325,12 @@ func boundaries() []boundary {
 			why:       "the issue sheet reaches the inbox through its own Inbox interface, and knows nothing of the review sheet",
 		},
 		{
+			pkg:       "internal/forkclones",
+			forbidden: append(slices.Clone(noService), "internal/advisories", "internal/worktrees", "internal/trash"),
+			why: "forkclones reaches the advisories, GitHub, the settings, and Finder through its own interfaces, which " +
+				"core adapts; it stores nothing",
+		},
+		{
 			pkg:       "internal/advisories",
 			forbidden: append(slices.Clone(sheets), "internal/review", "internal/issues", "internal/secalerts"),
 			why: "the advisories reach the inbox's account and reviews through their own Account and Reviews interfaces, " +

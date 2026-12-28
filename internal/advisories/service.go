@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -34,6 +33,9 @@ var (
 	// ErrChanged is returned for an action on an advisory that changed since the user saw it;
 	// nothing is sent.
 	ErrChanged = errors.New("the advisory changed since it was shown")
+
+	// ErrVersions is returned for versions that can't be right; nothing is sent.
+	ErrVersions = errors.New("the versions can't be right")
 )
 
 // Account runs call with a token of the account whose inbox is shown, borrowed again once
@@ -60,6 +62,10 @@ type GitHub interface {
 	AddAdvisoryComment(
 		ctx context.Context, tok github.Token, ref github.AdvisoryRef, body string,
 	) (*github.AdvisoryComment, error)
+	SetAdvisoryPackages(
+		ctx context.Context, tok github.Token, ref github.AdvisoryRef, packages []github.AdvisoryPackage,
+	) (*github.RepoAdvisory, error)
+	PublishAdvisory(ctx context.Context, tok github.Token, ref github.AdvisoryRef) (*github.RepoAdvisory, error)
 }
 
 // Config holds a Service's dependencies. Events, Clock, and Logger may be nil.
@@ -317,7 +323,7 @@ func (v *view) take(t target, got *github.RepoAdvisory) {
 	}
 
 	v.Known, v.Problem = true, ""
-	v.CVE, v.Summary, v.Severity, v.State = got.CVE, got.Summary, got.Severity, state
+	v.CVE, v.Summary, v.Description, v.Severity, v.State = got.CVE, got.Summary, got.Description, got.Severity, state
 	v.UpdatedAt, v.AdvisoryTag = stamp(got.UpdatedAt), got.ETag
 	v.Packages = make([]Package, 0, len(got.Packages))
 
@@ -383,7 +389,8 @@ func (s *Service) fetchPulls(ctx context.Context, tok github.Token, t target, k 
 
 	for _, p := range got.Pulls {
 		k.view.Pulls = append(k.view.Pulls, Pull{
-			Number: p.Number, Title: p.Title, URL: p.URL, Open: p.Open, Draft: p.Draft, MergedAt: stamp(p.MergedAt),
+			Number: p.Number, Title: p.Title, URL: p.URL, Head: p.Head, Open: p.Open, Draft: p.Draft,
+			MergedAt: stamp(p.MergedAt),
 		})
 		open = open || p.Open
 
@@ -436,8 +443,8 @@ func (s *Service) build(ctx context.Context, t target, k kept) (Advisory, error)
 
 	return Advisory{
 		Fork: t.fork.String(), Repo: t.ref.Repo.String(), GHSA: t.ref.GHSA, URL: github.AdvisoryURL(t.ref.Repo, t.ref.GHSA),
-		Known: v.Known, Problem: v.Problem, CVE: v.CVE, Summary: v.Summary, Severity: v.Severity, State: v.State,
-		Packages: textutil.NonNil(v.Packages), Comments: textutil.NonNil(v.Comments), Pulls: textutil.NonNil(v.Pulls),
+		Known: v.Known, Problem: v.Problem, CVE: v.CVE, Summary: v.Summary, Description: v.Description, Severity: v.Severity,
+		State: v.State, Packages: textutil.NonNil(v.Packages), Suggested: suggested(v.Packages, v.Release.Tag), Comments: textutil.NonNil(v.Comments), Pulls: textutil.NonNil(v.Pulls),
 		Release: v.Release, Steps: plan.Steps, Next: plan.Next, Offers: plan.Offers,
 		UpdatedAt: v.UpdatedAt, FetchedAt: stamp(k.fetchedAt), Stale: s.now().Sub(k.fetchedAt) >= refreshAfter,
 	}, nil
@@ -457,7 +464,16 @@ func factsOf(t target, k kept, approved bool) Facts {
 		}
 	}
 
-	f.Unpatched = len(slices.DeleteFunc(slices.Clone(v.Packages), func(p Package) bool { return p.Patched != "" }))
+	for _, p := range v.Packages {
+		switch out, ok := released(v.Release.Tag, p.Patched); {
+		case p.Patched == "":
+			f.Unpatched++
+		case !ok:
+			f.Unreadable = true
+		case !out && f.Unreleased == "":
+			f.Unreleased = p.Patched
+		}
+	}
 
 	return f
 }

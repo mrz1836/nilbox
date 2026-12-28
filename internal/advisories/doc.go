@@ -7,8 +7,9 @@
 // advisory nothing happened to costs nothing. Decide is pure: it works out the steps from
 // accepting the report to publishing the advisory, the next of them, and the actions offered,
 // and Act reads the advisory again and decides again before it sends anything. Nothing here
-// merges a fix, which GitHub does only from the advisory's page, and nothing publishes an
-// advisory.
+// merges a fix, which GitHub does only from the advisory's page. Publish is offered only once
+// the fix is merged, released, and named as the fixed version, and sent only at the user's
+// tick that it can't be undone: no routine, shortcut, or bulk action reaches it.
 //
 // GitHub is asked of the public repository the advisory is for, as the account whose inbox is
 // shown. The fork's name says which advisory it is, and the advisory naming the fork confirms

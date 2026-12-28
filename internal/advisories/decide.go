@@ -28,6 +28,11 @@ type Facts struct {
 	Packages  int
 	Unpatched int
 
+	// Unreleased is the first fixed version it names that no release since the merge has, or
+	// "", and Unreadable reports one that can't be told apart from the release's.
+	Unreleased string
+	Unreadable bool
+
 	// Repo is the public repository it is for.
 	Repo string
 }
@@ -183,7 +188,49 @@ func offers(f Facts) []Offer {
 		comment.Reason = reasonOver
 	}
 
-	return []Offer{accept, comment}
+	return []Offer{accept, comment, offer(ActionVersions, "Set the versions", versionsBlock(f)), offer(ActionPublish, "Publish", publishBlock(f))}
+}
+
+// offer is an action held back by reason, or enabled with none.
+func offer(a Action, words, reason string) Offer {
+	return Offer{Action: a, Label: words, Enabled: reason == "", Reason: reason}
+}
+
+// versionsBlock is why the versions can't be set, or "".
+func versionsBlock(f Facts) string {
+	switch {
+	case f.State.over():
+		return reasonOver
+	case f.State == StateTriage:
+		return "Accept the report first."
+	case f.Packages == 0:
+		return "The advisory names no package. Add it on GitHub."
+	default:
+		return ""
+	}
+}
+
+// publishBlock is why the advisory can't be published, or "": everyone it warns needs a
+// version to move to, so its fix is merged, released, and named first.
+func publishBlock(f Facts) string {
+	if reason := versionsBlock(f); reason != "" {
+		return reason
+	}
+
+	switch {
+	case !f.Merged:
+		return "Merge the fix first: publishing deletes the private fork it is on."
+	case f.Release == "":
+		return "Release the fix first, so the people it warns have a version to update to."
+	case f.Unpatched > 0:
+		return "Set the versions first."
+	case f.Unreadable:
+		return "The fixed version can't be compared with the release " + f.Release + ". Publish it on GitHub."
+	case f.Unreleased != "":
+		return f.Unreleased + " isn't released yet: the newest release is " + f.Release + "."
+	default:
+		return ""
+	}
 }
 
 // says is the step an unfinished advisory waits on, in a few words.
