@@ -16,8 +16,8 @@ less than ten minutes old).
 checking, until this run's ends, and `event.ToolsUpdated` tells the window; a `List` that finds this
 run's detection older than `staleAfter` (ten minutes) wakes the finder too. `Trash` moves a copy the
 last detection found (the one in use when the app installed it, or any other) to the Trash through
-Finder (`osascript`, the path passed as an argument, so Put Back works), never a link or a Homebrew
-copy, and fails with `ErrAutomationDenied` while the user hasn't let the app control Finder;
+Finder ([`internal/trash`](shared-building-blocks.md), so Put Back works), never a link or a Homebrew
+copy, and fails with `trash.ErrAutomationDenied` while the user hasn't let the app control Finder;
 `Reveal` shows such a copy in Finder (`open -R`).
 
 It writes the `tools.*` preferences and only reads `integrations.*`, which settings writes through

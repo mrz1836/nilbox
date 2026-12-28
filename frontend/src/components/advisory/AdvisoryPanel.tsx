@@ -1,17 +1,18 @@
 import { useId, useState } from 'react'
 
+import { advisoryOver, advisoryState } from '../../lib/advisories'
 import { counted } from '../../lib/format'
 import { severityLabels, severityTones } from '../../lib/security'
 import { formatAgo } from '../../lib/time'
-import type { Tone } from '../../lib/tone'
 import { useAdvisory } from '../../lib/useAdvisory'
 import { useMutation } from '../../lib/useMutation'
+import { useQuery } from '../../lib/useQuery'
 import {
   actOnAdvisory,
+  foundForkClones,
   openExternal,
   type Advisory,
   type AdvisoryPackage,
-  type AdvisoryState,
   type AdvisoryStep,
 } from '../../platform'
 import { ToneChip } from '../card/CardParts'
@@ -21,22 +22,13 @@ import { CheckIcon, ExternalIcon, RefreshIcon } from '../icons'
 import { Markdown } from '../Markdown'
 import { PostConfirmDialog } from '../PostConfirmDialog'
 import { RelativeTime } from '../RelativeTime'
+import { ForkClonesDialog } from './ForkClonesDialog'
 import { PublishDialog } from './PublishDialog'
 import { VersionsForm } from './VersionsForm'
 
 // The security advisory a pull request on its private fork fixes: how bad it is, where it
 // stands, the steps left, and what can be done about it here. The review sheet shows it
 // beside the pull request, and AdvisoryDialog on its own, once the pull request merged.
-
-// states word and tone each state of an advisory.
-const states: Readonly<Record<AdvisoryState, { words: string; tone: Tone }>> = {
-  '': { words: 'Not read yet', tone: 'muted' },
-  triage: { words: 'Report, not accepted', tone: 'warning' },
-  draft: { words: 'Draft, private', tone: 'info' },
-  published: { words: 'Published', tone: 'success' },
-  closed: { words: 'Closed', tone: 'muted' },
-  withdrawn: { words: 'Withdrawn', tone: 'muted' },
-}
 
 // StepRow is one step: done with a tick, the one to do now standing out with what it takes,
 // and one still to come quiet.
@@ -140,6 +132,14 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
   // writing is the comment being written, or null while none is.
   const [writing, setWriting] = useState<string | null>(null)
   const [said, setSaid] = useState('')
+  // over is an advisory done with, whose private fork's clone, if the user has one, can go.
+  const over = advisoryOver(advisory?.state ?? '')
+  const clones = useQuery(() => foundForkClones(), [over], {
+    enabled: over,
+    log: 'could not look for the clone of the private fork',
+  })
+  const cloned = over && clones.data?.some((c) => c.fork === fork) === true
+  const [removing, setRemoving] = useState(false)
 
   const offered = (action: PanelAction) => advisory?.offers.find((o) => o.action === action)?.enabled === true
 
@@ -176,7 +176,7 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
     }
   }
 
-  const state = states[advisory?.state ?? '']
+  const state = advisoryState(advisory?.state ?? '')
   const known = advisory?.known === true
 
   return (
@@ -270,6 +270,17 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
           <ExternalIcon className="size-3" />
           {advisory?.next === 'merge_on_github' ? 'Merge on GitHub' : `Open ${ghsa} on GitHub`}
         </button>
+        {cloned && (
+          <button
+            type="button"
+            onClick={() => {
+              setRemoving(true)
+            }}
+            className={buttonClass}
+          >
+            Remove its clone…
+          </button>
+        )}
         {offered('comment') && writing === null && (
           <button
             type="button"
@@ -339,6 +350,18 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
         </div>
       )}
       {known && <Comments advisory={advisory} />}
+      {removing && (
+        <ForkClonesDialog
+          fork={fork}
+          onClose={(removed) => {
+            setRemoving(false)
+
+            if (removed) {
+              void clones.refetch()
+            }
+          }}
+        />
+      )}
       {asking === 'accept' && (
         <ConfirmDialog
           title={`Accept ${ghsa}?`}

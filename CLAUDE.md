@@ -254,9 +254,9 @@ that before changing the package, and put new design detail there, never here
   headless and conversation halves, version, and sign-in.
 - `internal/procs`, `internal/execpath`, `internal/shellenv`: running processes; finding and
   starting programs; the login shell's environment.
-- `internal/clock`, `periodic`, `flight`, `paths`, `progress`, `textutil`, `toolsigns`: the
-  clock, the interval runner, one call per key, paths, progress, text and shell quoting, and
-  tools' marker files.
+- `internal/clock`, `periodic`, `flight`, `paths`, `progress`, `textutil`, `toolsigns`, `trash`:
+  the clock, the interval runner, one call per key, paths, progress, text and shell quoting,
+  tools' marker files, the Trash.
 - `internal/testutil`, `internal/scriptrun/scriptruntest`,
   `internal/localrepos/localrepostest`, `internal/assignees/assigneestest`,
   `internal/secalerts/secalertstest`: the shared test fakes and fixtures; only tests import them.
@@ -278,10 +278,9 @@ that before changing the package, and put new design detail there, never here
   notifications, and marks threads done or read, in bulk too.
 - [`internal/statusprefs`](docs/architecture/statusprefs.md): the service status
   catalog and what the user watches.
-- [`internal/svcstatus`](docs/architecture/svcstatus.md): follows GitHub's, Claude's,
-  and OpenAI's status pages.
+- [`internal/svcstatus`](docs/architecture/svcstatus.md): follows the services' status pages.
 - [`internal/milestones`](docs/architecture/milestones.md): the log of the inbox at
-  nil: the streak, the achievements, and confetti.
+  nil: the streak, achievements, and confetti.
 - [`internal/secalerts`](docs/architecture/secalerts/README.md): the Security tab's alerts (Labs).
 
 **The sheets**
@@ -290,13 +289,12 @@ that before changing the package, and put new design detail there, never here
 - [`internal/issues`](docs/architecture/issues.md): the issue sheet's service and cache.
 - [`internal/advisories`](docs/architecture/advisories.md): the advisory a private fork fixes.
 - [`internal/timeline`](docs/architecture/timeline.md): the conversation both sheets show.
-- [`internal/avatars`](docs/architecture/avatars.md): the profile pictures the sheets
-  and the inbox's cards show.
+- [`internal/avatars`](docs/architecture/avatars.md): the window's profile pictures.
 - [`internal/people`](docs/architecture/people.md): the local directory of who works on
-  each repository and can be assigned there, and contacts.
+  each repository or can be assigned, and contacts.
 - [`internal/assignees`](docs/architecture/assignees.md): whom both sheets' assignee
   pickers offer.
-- [`internal/bump`](docs/architecture/bump.md): reads a dependency update from a bot's pull request.
+- [`internal/bump`](docs/architecture/bump.md): reads a bot's dependency update.
 
 **Agents and launches**
 
@@ -310,10 +308,11 @@ that before changing the package, and put new design detail there, never here
 
 - [`internal/localrepos`](docs/architecture/localrepos.md): finds the user's clones in
   the repository locations.
-- [`internal/pushwatch`](docs/architecture/pushwatch.md): notices a push made on this
-  Mac to an inbox pull request, and has it read again.
+- [`internal/pushwatch`](docs/architecture/pushwatch.md): notices this Mac's pushes to
+  inbox pull requests.
 - [`internal/catchup`](docs/architecture/catchup.md): brings clones up to date
   after a merge, and for Deps.
+- [`internal/forkclones`](docs/architecture/forkclones.md): moves private forks' clones to the Trash.
 - [`internal/worktrees`](docs/architecture/worktrees/README.md): makes (one per
   item per clone), records (`worklog`), and safely removes worktrees and their branches.
 - [`internal/gitread`](docs/architecture/gitread.md): the allowlisted read-only git, and

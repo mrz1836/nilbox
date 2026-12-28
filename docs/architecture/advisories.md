@@ -58,6 +58,10 @@ release, its versions, and publishing. `RecordMerged`, fed by the inbox's outcom
 merged; `Unfinished` lists those not published, closed, or withdrawn. It is a function, not a method, so
 the window can't call it. `event.AdvisoriesUpdated` tells the window the list changed.
 
+**What cleans up after it.** `StandingOf`, a function too, says where a fork's advisory stands and the heads
+of its pull requests that merged, for [`internal/forkclones`](forkclones.md), which removes the fork's clone
+once the advisory is over. The panel then offers it, while the user has one.
+
 **The window.** `components/advisory/AdvisoryPanel` shows one, over `lib/useAdvisory` (`Open`, then
 `Refresh`, and `ReadAgain` on the user's click and as the window regains focus after its page was opened).
 The review sheet puts it at the top of its right column on a private fork's pull request, and

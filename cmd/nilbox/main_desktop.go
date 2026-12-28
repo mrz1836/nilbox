@@ -55,6 +55,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/fence"
 	"github.com/mrz1836/nilbox/internal/fixes"
+	"github.com/mrz1836/nilbox/internal/forkclones"
 	"github.com/mrz1836/nilbox/internal/ghthreads"
 	"github.com/mrz1836/nilbox/internal/hooks"
 	"github.com/mrz1836/nilbox/internal/inbox"
@@ -559,7 +560,7 @@ func binders() []func(svc any, logger *slog.Logger) (application.Service, bool) 
 		binder[settings.Service], binder[profiles.Service], binder[prompts.Service],
 		binder[launchdefaults.Service], binder[inbox.Service], binder[launcher.Service],
 		binder[worktrees.Service], binder[notify.Service], binder[appinfo.Service], binder[budget.Service],
-		binder[sessions.Service], binder[review.Service], binder[issues.Service], binder[advisories.Service], binder[avatars.Service],
+		binder[sessions.Service], binder[review.Service], binder[issues.Service], binder[advisories.Service], binder[forkclones.Service], binder[avatars.Service],
 		binder[integrations.Service], binder[scriptrun.Service], binder[releases.Service], binder[hooks.Service],
 		binder[scripts.Service], binder[ghthreads.Service], binder[backup.Service], binder[svcstatus.Service],
 		binder[setup.Service], binder[update.Service], binder[autopilot.Service], binder[milestones.Service],

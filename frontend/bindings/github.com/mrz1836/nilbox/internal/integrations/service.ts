@@ -62,8 +62,8 @@ export function Reveal(id: integrationprefs$0.ID, path: string): $CancellablePro
 
 /**
  * Trash moves a copy of a tool to the Trash through Finder, so Finder's Put Back works:
- * one the app installed, or another copy detection found, never anything else. The path
- * is passed to the script as an argument, never written into it. When the user hasn't let
+ * one the app installed, or another copy detection found, never anything else (trash.Move).
+ * When the user hasn't let
  * the app control Finder, it returns ErrAutomationDenied.
  */
 export function Trash(id: integrationprefs$0.ID, path: string): $CancellablePromise<$models.Tools> {

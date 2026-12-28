@@ -110,8 +110,12 @@ type Comment struct {
 // Pull is a pull request on an advisory's private fork. MergedAt is when it merged, as RFC
 // 3339, or "".
 type Pull struct {
-	Number   int    `json:"number"`
-	Title    string `json:"title"`
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+
+	// Head is its newest commit.
+	Head string `json:"head"`
+
 	URL      string `json:"url"`
 	Open     bool   `json:"open"`
 	Draft    bool   `json:"draft"`

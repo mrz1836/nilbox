@@ -29,6 +29,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/describeit"
 	"github.com/mrz1836/nilbox/internal/fixes"
+	"github.com/mrz1836/nilbox/internal/forkclones"
 	"github.com/mrz1836/nilbox/internal/ghthreads"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/hooks"
@@ -856,6 +857,18 @@ func boundCalls(t *testing.T) map[string]boundCall {
 			advisories.RecordMerged(ctx, c.Advisories, map[repo.Name]time.Time{fork: time.Now()})
 
 			got, err := c.Advisories.Unfinished(ctx)
+			require.NotEmpty(t, got)
+
+			return got, err
+		},
+		"forkclones.Service.Found": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.ForkClones.Found(ctx)
+		},
+		"forkclones.Service.List": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.ForkClones.List(ctx)
+		},
+		"forkclones.Service.Remove": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			got, err := c.ForkClones.Remove(ctx, []forkclones.Pick{{Path: "/nowhere"}})
 			require.NotEmpty(t, got)
 
 			return got, err

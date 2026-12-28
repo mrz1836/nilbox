@@ -2,33 +2,25 @@ package integrations
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/mrz1836/nilbox/internal/brand"
 	"github.com/mrz1836/nilbox/internal/integrationprefs"
 	"github.com/mrz1836/nilbox/internal/paths"
+	"github.com/mrz1836/nilbox/internal/trash"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
-const (
-	// osascript and openProgram are macOS's own programs, run by their paths.
-	osascript   = "/usr/bin/osascript"
-	openProgram = "/usr/bin/open"
-
-	// automationDenied is the AppleScript error macOS returns when the user hasn't let
-	// the app control Finder.
-	automationDenied = "-1743"
-)
+// openProgram is macOS's own program that opens Finder, run by its path.
+const openProgram = "/usr/bin/open"
 
 // ErrAutomationDenied is returned by Trash when the user hasn't let the app control
 // Finder; the window offers Reveal in Finder instead.
-var ErrAutomationDenied = errors.New("not allowed to control Finder")
+var ErrAutomationDenied = trash.ErrAutomationDenied
 
 // Trash moves a copy of a tool to the Trash through Finder, so Finder's Put Back works:
-// one the app installed, or another copy detection found, never anything else. The path
-// is passed to the script as an argument, never written into it. When the user hasn't let
+// one the app installed, or another copy detection found, never anything else (trash.Move).
+// When the user hasn't let
 // the app control Finder, it returns ErrAutomationDenied.
 func (s *Service) Trash(ctx context.Context, id integrationprefs.ID, path string) (Tools, error) {
 	c, err := s.knownCopy(id, path)
@@ -43,23 +35,8 @@ func (s *Service) Trash(ctx context.Context, id integrationprefs.ID, path string
 			c.DisplayPath, brand.Name), fmt.Errorf("%w: %s is a link", ErrNotACopy, c.Path))
 	}
 
-	if s.commands == nil {
-		return Tools{}, uierr.New(brand.Name+" can't move files to the Trash here.", ErrNotACopy)
-	}
-
-	_, stderr, err := s.commands.Run(ctx, osascript,
-		"-e", "on run argv",
-		"-e", `tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)`,
-		"-e", "end run",
-		c.Path)
-	if err != nil {
-		if strings.Contains(string(stderr), automationDenied) {
-			return Tools{}, uierr.New(brand.Name+" isn't allowed to control Finder, so it can't move this to the Trash.",
-				fmt.Errorf("%w: %w", ErrAutomationDenied, err))
-		}
-
-		return Tools{}, uierr.New(fmt.Sprintf("Finder couldn't move %s to the Trash: %s", c.DisplayPath,
-			firstLine(stderr, nil, err.Error())), err)
+	if err = trash.Move(ctx, s.commands, c.Path, c.DisplayPath); err != nil {
+		return Tools{}, err
 	}
 
 	if err = s.detect(ctx); err != nil {

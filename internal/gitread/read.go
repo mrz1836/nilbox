@@ -301,6 +301,44 @@ func (g *Git) CheckedOutElsewhere(ctx context.Context, dir, branch string) ([]st
 	return others, nil
 }
 
+// Worktrees returns the folders of every worktree of the clone at dir, its own first.
+func (g *Git) Worktrees(ctx context.Context, dir string) ([]string, error) {
+	out, err := g.read(ctx, dir, worktreesArgs())
+	if err != nil {
+		return nil, err
+	}
+
+	list := parseWorktrees(out)
+	folders := make([]string, 0, len(list))
+
+	for _, wt := range list {
+		folders = append(folders, wt.path)
+	}
+
+	return folders, nil
+}
+
+// Tips are the commits a clone's own refs hold: what would go with it.
+type Tips struct {
+	// Branches maps each local and remote-tracking branch, by its full ref, to its commit.
+	Branches map[string]string
+
+	// Stashed reports changes set aside with git's stash, which no branch holds.
+	Stashed bool
+}
+
+// Tips returns the commits the clone's branches point at, its own and the ones it fetched,
+// and whether it holds a stash. The tags are left out: a tag's commit is a branch's, or was
+// fetched with it.
+func (g *Git) Tips(ctx context.Context, dir string) (Tips, error) {
+	out, err := g.read(ctx, dir, tipsArgs())
+	if err != nil {
+		return Tips{}, err
+	}
+
+	return parseTips(out)
+}
+
 // LocalBranch returns the commit the clone's branch points at, or "" when it has no such
 // branch.
 func (g *Git) LocalBranch(ctx context.Context, dir, branch string) (string, error) {

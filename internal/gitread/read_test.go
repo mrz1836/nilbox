@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/execpath"
+	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
@@ -698,4 +699,48 @@ func TestReadsOriginHead(t *testing.T) {
 	head, err = g.OriginHead(t.Context(), cloned)
 	require.NoError(t, err)
 	assert.Equal(t, "trunk", head, "git clone writes it")
+}
+
+func TestWorktreesAndTipsAreAllACloneHolds(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := t.Context()
+
+	folders, err := f.git.Worktrees(ctx, f.clone)
+	require.NoError(t, err)
+	require.Len(t, folders, 3)
+	assert.Equal(t, paths.Resolved(f.clone), paths.Resolved(folders[0]), "its own first")
+
+	for i, folder := range folders {
+		folders[i] = paths.Resolved(folder)
+	}
+
+	assert.ElementsMatch(t, []string{paths.Resolved(f.clone), paths.Resolved(f.feature), paths.Resolved(f.detached)}, folders)
+
+	tips, err := f.git.Tips(ctx, f.clone)
+	require.NoError(t, err)
+	assert.Equal(t, Tips{Branches: map[string]string{
+		"refs/heads/main": f.third, "refs/heads/feature": f.third, "refs/remotes/origin/main": f.second,
+	}}, tips)
+
+	testutil.RunGit(t, f.clone, "stash", "push", "-q")
+
+	tips, err = f.git.Tips(ctx, f.feature)
+	require.NoError(t, err)
+	assert.True(t, tips.Stashed, "from any of its worktrees")
+	assert.Len(t, tips.Branches, 3, "and the stash is no branch")
+}
+
+func TestTipsRefusesAnAnswerItCantRead(t *testing.T) {
+	t.Parallel()
+
+	tips, err := parseTips(nil)
+	require.NoError(t, err)
+	assert.Empty(t, tips.Branches)
+
+	for _, out := range []string{"nonsense\n", "123 refs/heads/main\n", strings.Repeat("a", 40) + " \n"} {
+		_, err = parseTips([]byte(out))
+		require.ErrorIs(t, err, errOutput, out)
+	}
 }

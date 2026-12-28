@@ -290,13 +290,13 @@ func TestFetchForkPullsReadsOpenAndMergedOnes(t *testing.T) {
 		assert.Equal(t, "all", r.URL.Query().Get("state"))
 
 		_, _ = io.WriteString(w, `[{"number":2,"title":"A follow-up","html_url":"u2","state":"open","draft":true,"merged_at":null},`+
-			`{"number":1,"title":"Bound the read","html_url":"u1","state":"closed","merged_at":"2026-12-27T10:00:00Z"}]`)
+			`{"number":1,"title":"Bound the read","html_url":"u1","state":"closed","merged_at":"2026-12-27T10:00:00Z","head":{"sha":"abc123"}}]`)
 	})
 
 	got, err := client.FetchForkPulls(t.Context(), NewToken(fakeToken), repo.Name{Owner: filesOwner, Repo: forkRepo}, "")
 	require.NoError(t, err)
 	assert.Equal(t, []ForkPull{
 		{Number: 2, Title: "A follow-up", URL: "u2", Open: true, Draft: true},
-		{Number: 1, Title: "Bound the read", URL: "u1", MergedAt: time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)},
+		{Number: 1, Title: "Bound the read", URL: "u1", Head: "abc123", MergedAt: time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)},
 	}, got.Pulls)
 }

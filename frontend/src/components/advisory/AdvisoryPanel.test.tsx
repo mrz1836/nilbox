@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { renderAt } from '../../test/clock'
-import { advisory } from '../../test/fixtures'
+import { advisory, forkClone } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import type { Advisory } from '../../platform'
 import { AdvisoryPanel } from './AdvisoryPanel'
@@ -277,5 +277,33 @@ describe('AdvisoryPanel', () => {
 
     expect(screen.getByText('1 comment on the advisory')).toBeInTheDocument()
     expect(screen.getByText('pushed').tagName).toBe('STRONG')
+  })
+
+  it('offers to remove the fork’s clone once the advisory is over', async () => {
+    platform.foundForkClones.mockResolvedValueOnce([forkClone()]).mockResolvedValue([])
+    platform.judgeForkClones.mockResolvedValue([forkClone()])
+    await show(advisory({ state: 'published', offers: [], next: '' }))
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove its clone…' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Move 1 clone to the Trash' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }))
+
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Remove its clone…' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('offers no clone of another fork', async () => {
+    platform.foundForkClones.mockResolvedValue([forkClone({ fork: 'acme-org/another-ghsa-2c3f-4g5h-6j7m' })])
+    await show(advisory({ state: 'published', offers: [], next: '' }))
+
+    expect(platform.foundForkClones).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Remove its clone…' })).not.toBeInTheDocument()
+  })
+
+  it('looks for no clone while the advisory is open', async () => {
+    await show(advisory({ state: 'draft' }))
+
+    expect(platform.foundForkClones).not.toHaveBeenCalled()
   })
 })

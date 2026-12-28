@@ -16,6 +16,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/integrationprefs"
 	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/toolinstall"
+	"github.com/mrz1836/nilbox/internal/trash"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -278,7 +279,7 @@ func TestHashOfReadsOnlyAFileItCanRead(t *testing.T) {
 // finderTrashes answers Finder's delete by removing the file named last, as the Trash
 // takes it away, and every other command as done.
 func finderTrashes(_ context.Context, argv []string) ([]byte, []byte, error) {
-	if argv[0] == osascript {
+	if argv[0] == trash.Program {
 		return nil, nil, os.Remove(argv[len(argv)-1])
 	}
 
@@ -359,7 +360,7 @@ func TestTrashAndRevealNeedFinder(t *testing.T) {
 	h.svc.commands = nil
 
 	_, err := h.svc.Trash(t.Context(), integrationprefs.MageX, shadow)
-	require.ErrorIs(t, err, ErrNotACopy)
+	require.ErrorIs(t, err, trash.ErrNoFinder)
 	assert.Equal(t, brand.Name+" can't move files to the Trash here.", uierr.Message(err))
 
 	err = h.svc.Reveal(t.Context(), integrationprefs.MageX, shadow)
