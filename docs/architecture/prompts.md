@@ -175,7 +175,9 @@ on any text of `Data` that `sanitized` leaves dirty.
 (`ErrPromptTooLong`), then `tidy`s it: trailing spaces trimmed, runs of blank lines collapsed to
 one, blank lines at either end dropped, and one closing newline. An agent prompt that comes out
 empty (`ErrEmptyPrompt`) or starts with `-` (`ErrLeadingDash`: it is the agent's first argument) is
-refused; a reply may be either. `Render` adds `Notice` to an agent prompt: a line for an outside
+refused; a reply may be either. `Render` adds `Notice` to an agent prompt: a line for a security
+advisory's private fork (`advisoryNotice`, by `.Repo`'s name, so a repository's launch gets it too: the
+vulnerability isn't public, push only to the fork, and no checks run there), a line for an outside
 contributor's item, or else a bot's, whose text can quote other projects (`trustNotice`), then one
 naming a pull request's sensitive files (`sensitiveNotice`), so no prompt can leave them out. The
 template has `missingkey=error` and its own `printf`, `print`, and `println`, each refusing a

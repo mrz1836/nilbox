@@ -33,3 +33,10 @@ each read of another location than the clone root, the resolution of its links i
 to `DefaultReadLimit` (5 s) and keeps one of each going per location: a share that hangs
 reads as `StateNotAnswering` and is skipped, its hung read joined until it ends, never
 started again beside it. The clone root is always read directly.
+
+`LocalRepo.RemoteFor` says which remote of a clone is a repository's: `origin` first, else the first by
+name. For a security advisory's private fork (`repo.Name.Advisory`) it is `origin` or none, so a clone of
+the public repository with the fork as another remote is never the fork's clone, for a launch
+(`Resolve`), a folder the user picks (the launcher's `cloneOf`), or a remembered path (`cloneAt`): a
+plain push there would publish the vulnerability, and both repositories' pull request 1 would share a
+folder, a branch, and a worktree record.

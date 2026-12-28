@@ -244,6 +244,9 @@ A launch finds the item's worktree, or makes it, in this order:
    worktree-issue-<n>`, so a push never lands on that branch. When the fetch fails (offline, say)
    and an earlier fetch left the branch, the worktree starts from that, and the launch says so.
 
+A [security advisory's private fork](security-advisories.md) is launched only from a clone of its own,
+whose `origin` is the fork, never from the public repository's clone.
+
 Whichever of these a pull request's launch does, it also fetches the branch the pull request
 merges into, such as `main`, into its remote-tracking branch, `origin/main`, the same fetch an
 issue's worktree starts from. An agent working in the worktree then has the base as GitHub has it

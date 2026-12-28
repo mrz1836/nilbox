@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/localrepos"
 	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
@@ -158,4 +159,48 @@ func TestLinkCloneRefuses(t *testing.T) {
 	}
 
 	assert.Empty(t, h.cachedPath(t, "missing-repo"), "nothing refused is remembered")
+}
+
+// advisoryFork is a security advisory's private fork of example-repo.
+const advisoryFork = exampleRepo + "-ghsa-2c3f-4g5h-6j7m"
+
+func TestAnAdvisorysPrivateForkNeedsACloneOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	gh := h.withGH()
+	itemID := h.store(t, storedItem(advisoryFork, item.KindPR, 1, "MEMBER", true))[0]
+	public := filepath.Join(h.root, exampleRepo)
+
+	h.git.setRemotes(public, "remote.origin.url https://github.com/acme-org/example-repo.git\n"+
+		"remote.advisory.url https://github.com/acme-org/"+advisoryFork+".git\n")
+	h.remember(t, advisoryFork, public)
+
+	svc := h.service()
+
+	got, err := svc.CloneTarget(t.Context(), itemID)
+	require.NoError(t, err)
+	assert.Equal(t, CloneTarget{
+		Repo: "acme-org/" + advisoryFork, Dir: "~/projects/" + advisoryFork, Where: "~/projects",
+	}, got, "the public repository's clone, with the fork as a remote, is neither used nor offered")
+
+	_, err = svc.Launch(t.Context(), LaunchRequest{ItemID: itemID})
+	require.ErrorIs(t, err, localrepos.ErrCloneNotFound)
+
+	_, err = svc.LinkClone(t.Context(), itemID, "~/projects/example-repo")
+	require.ErrorIs(t, err, ErrNotTheClone)
+	assert.Equal(t, "~/projects/example-repo isn't a clone of acme-org/"+advisoryFork+"; its origin is acme-org/example-repo.",
+		uierr.Message(err))
+
+	cloned, err := svc.Clone(t.Context(), itemID)
+	require.NoError(t, err)
+	assert.True(t, cloned.Cloned)
+	assert.Equal(t, [][]string{
+		{"gh", "repo", "clone", "acme-org/" + advisoryFork, filepath.Join(h.root, advisoryFork)},
+	}, gh.recorded())
+
+	res, _ := h.launch(t, LaunchRequest{ItemID: itemID})
+	assert.Equal(t, "~/projects/"+advisoryFork, res.ClonePath)
+	assert.Contains(t, promptFor(t, res.ScriptPath), "is fixed before anyone outside knows of it",
+		"the prompt says it is private")
 }

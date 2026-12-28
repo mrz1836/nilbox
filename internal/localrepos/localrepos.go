@@ -70,11 +70,21 @@ type LocalRepo struct {
 // otherwise the alphabetically first. The comparison ignores case. A remote whose name
 // starts with "-" is never chosen: git would read it as an option, so every command that
 // names a remote refuses it, and "-" sorts before every letter and digit.
+//
+// A security advisory's temporary private fork (repo.Name.Advisory) is origin or nothing: a
+// clone of the public repository the advisory is for, with the fork as another remote, is
+// no clone of the fork. A plain `git push` there goes to the public repository, which would
+// publish the vulnerability, and pull request 1 of the fork would share its folder, its
+// branch, and its record with pull request 1 of the public repository.
 func (r LocalRepo) RemoteFor(name repo.Name) (string, bool) {
 	want := name.Key()
 
 	if origin, ok := r.Remotes[originRemote]; ok && origin.Key() == want {
 		return originRemote, true
+	}
+
+	if _, _, advisory := name.Advisory(); advisory {
+		return "", false
 	}
 
 	names := make([]string, 0, len(r.Remotes))

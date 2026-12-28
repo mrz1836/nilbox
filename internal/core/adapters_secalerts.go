@@ -112,7 +112,8 @@ type secalertsRepos struct {
 }
 
 // Clones lists the clones whose origin is on GitHub, complete unless a location other than
-// the clone root couldn't be read.
+// the clone root couldn't be read. A security advisory's private fork is left out: its
+// alerts are the public repository's, read there, and it goes once the advisory publishes.
 func (r secalertsRepos) Clones(ctx context.Context) (secalerts.Clones, error) {
 	roots, err := releaseClones{settings: r.settings, home: r.home, reader: r.reader}.Roots(ctx)
 	if err != nil {
@@ -135,7 +136,10 @@ func (r secalertsRepos) Clones(ctx context.Context) (secalerts.Clones, error) {
 	}
 
 	for _, clone := range found {
-		if origin, onGitHub := clone.Remotes["origin"]; onGitHub {
+		origin, onGitHub := clone.Remotes["origin"]
+		_, _, advisory := origin.Advisory()
+
+		if onGitHub && !advisory {
 			out.Repos = append(out.Repos, origin)
 
 			if _, seen := out.Dirs[origin.Key()]; !seen {
