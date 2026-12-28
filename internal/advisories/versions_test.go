@@ -33,6 +33,10 @@ func TestSuggestedVersionsComeFromTheRelease(t *testing.T) {
 			name: "one set already", in: Package{Range: "< 1.3.0", Patched: "1.3.0"}, tag: "v1.4.2",
 			want: Package{Range: "< 1.3.0", Patched: "1.3.0"},
 		},
+		{
+			name: "a fix named past the range", in: Package{Range: ">= 1.0.0, <= 1.3.4", Patched: "1.3.9"}, tag: "v1.4.2",
+			want: Package{Range: ">= 1.0.0, < 1.3.9", Patched: "1.3.9"},
+		},
 		{name: "no release", in: Package{Range: "<= 1.2.0"}, want: Package{Range: "<= 1.2.0"}},
 		{name: "a tag that is no version", in: Package{Range: "<= 1.2.0"}, tag: "nightly", want: Package{Range: "<= 1.2.0"}},
 	}
@@ -64,6 +68,11 @@ func TestVersionsThatCantBeRight(t *testing.T) {
 			rng: "<= 1.4.2", patched: fixedIn,
 			says: "1.4.2 is in the affected range <= 1.4.2, so everyone who updates to it would still be warned.",
 		},
+		{
+			rng: ">= 1.0.0, <= 1.3.7", patched: fixedIn,
+			says: "1.4.1 is in neither the affected range nor the fix, so nobody on it would be warned. " +
+				"Make the affected range >= 1.0.0, < 1.4.2.",
+		},
 	}
 
 	for _, tt := range tests {
@@ -72,6 +81,29 @@ func TestVersionsThatCantBeRight(t *testing.T) {
 
 			assert.Equal(t, tt.says, versionProblem(tt.rng, tt.patched))
 		})
+	}
+}
+
+func TestUncovered(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		rng, patched, left string
+	}{
+		{rng: "<= 1.4.1", patched: "1.4.2"},
+		{rng: "< 1.4.2", patched: "v1.4.2"},
+		{rng: ">= 1.0.0, < 1.4.2", patched: "1.4.2"},
+		{rng: "<= 1.3.7", patched: "1.4.2", left: "1.4.1"},
+		{rng: "<= 1.4.0", patched: "v1.4.2", left: "1.4.1"},
+		{rng: "<= 1.3.7", patched: "1.4.0"}, // nothing says which came right before
+		{rng: "<= 1.3.7", patched: "1.4.2-rc.1"},
+		{rng: "<= 1.3.7", patched: ""},
+		{rng: "", patched: "1.4.2"},
+		{rng: "~> 1.3", patched: "1.4.2"},
+	}
+
+	for _, tt := range tests {
+		assert.Equal(t, tt.left, uncovered(tt.rng, tt.patched), "%q fixed in %q", tt.rng, tt.patched)
 	}
 }
 

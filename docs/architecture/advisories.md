@@ -21,7 +21,8 @@ being `Next`, and to the offers. A step may be done before one ahead of it, as a
 accepts the report. The review counts as done once every open pull request of the fork the inbox holds is
 approved (`Reviews`, over `inbox.Store.ForkApproved`: GitHub's decision, or the user's own approval of the
 head, all a repository with no review rules says), since GitHub merges them together; the merge step
-cautions how many go. The merge itself has no API.
+cautions how many go, and says what GitHub's page doesn't: that a rule requiring checks has to be bypassed,
+since none run on the fork, and that the merge makes the fix public. The merge itself has no API.
 
 **Reads.** `Open` serves `advisory_views` with no request. `Refresh` reads GitHub unless the last read is
 under 20 seconds old, and `ReadAgain` always, one read of an advisory at a time: the advisory, its
@@ -41,6 +42,9 @@ since the merge, a package with no fixed version: fixed in that release, and aff
 bounds kept, since a report's range is written before the fix. GitHub replaces an advisory's packages
 whole, so `setVersions` reads them again, checks that the advisory is still the one the user saw, and sends
 every package back as GitHub holds it (its vulnerable functions too) with nothing but the versions changed.
+`uncovered` finds the version right before a fix when the range stops short of it, as a report's range does
+once only the fix is named: it is neither affected nor fixed, so nobody on it is warned. The versions then
+count as not set, `Suggested` brings the range up to the fix, and nothing is published from the app.
 `versionProblem` refuses a fixed version inside the range it is meant to fix, and takes what it can't read
 as written, as an ecosystem's own versions may be.
 

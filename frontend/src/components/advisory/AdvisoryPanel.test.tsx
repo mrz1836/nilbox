@@ -2,10 +2,11 @@ import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
+import { deferred } from '../../test/async'
 import { renderAt } from '../../test/clock'
 import { advisory, forkClone } from '../../test/fixtures'
 import { platform } from '../../test/platform'
-import type { Advisory } from '../../platform'
+import type { Advisory, AdvisoryResult } from '../../platform'
 import { AdvisoryPanel } from './AdvisoryPanel'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
@@ -238,6 +239,61 @@ describe('AdvisoryPanel', () => {
     expect(screen.queryByRole('button', { name: 'Publish…' })).not.toBeInTheDocument()
   })
 
+  it('says it is publishing until GitHub answers, and lets nothing else happen meanwhile', async () => {
+    const answer = deferred<AdvisoryResult>()
+    platform.actOnAdvisory.mockReturnValue(answer.promise)
+    await show(finishing('publish'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish…' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /can’t be undone/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+    const dialog = within(screen.getByRole('dialog', { name: `Publish ${ghsa}?` }))
+    const button = dialog.getByRole('button', { name: 'Publishing…' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(dialog.getByRole('checkbox', { name: /can’t be undone/ })).toBeDisabled()
+    expect(dialog.getByRole('status')).toHaveTextContent('This takes a few seconds.')
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: `Publish ${ghsa}?` }), 'Escape stops nothing').toBeInTheDocument()
+
+    await act(async () => {
+      answer.resolve({
+        message: `Published ${ghsa}`,
+        advisory: finishing('publish', { state: 'published', offers: [] }),
+      })
+      await answer.promise
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(`Published ${ghsa}`)
+    expect(platform.actOnAdvisory).toHaveBeenCalledOnce()
+  })
+
+  it('closes the dialog and says why when GitHub doesn’t publish it', async () => {
+    platform.actOnAdvisory.mockRejectedValue(new Error('It changed since you opened it.'))
+    await show(finishing('publish'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish…' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /can’t be undone/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('It changed since you opened it.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Publish…' })).toBeEnabled()
+  })
+
+  it('says it is accepting the report until GitHub answers', async () => {
+    platform.actOnAdvisory.mockReturnValue(deferred<AdvisoryResult>().promise)
+    await show()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept as draft…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Accept as draft' }))
+
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accepting…' })).toBeDisabled()
+  })
+
   it('publishes nothing when the user cancels, and asks for the tick afresh', async () => {
     await show(finishing('publish'))
 
@@ -277,6 +333,43 @@ describe('AdvisoryPanel', () => {
 
     expect(screen.getByText('1 comment on the advisory')).toBeInTheDocument()
     expect(screen.getByText('pushed').tagName).toBe('STRONG')
+  })
+
+  it('folds the whole text, and says what of it is changed on GitHub', async () => {
+    const panel = await show(advisory({ state: 'draft' }))
+    const fold = within(panel).getByText('Read the whole advisory').closest('details')
+
+    expect(fold).not.toHaveAttribute('open')
+    expect(fold).toHaveTextContent('A crafted read of one byte panics.')
+    expect(panel).toHaveTextContent(
+      'Change its title, text, severity, or credits, or request a CVE, on GitHub. Only its versions are set here.',
+    )
+  })
+
+  it('offers nothing to change of an advisory that is over, or to read of one with no text', async () => {
+    const panel = await show(advisory({ state: 'published', description: ' ', offers: [], next: '' }))
+
+    expect(panel).not.toHaveTextContent('Change its title')
+    expect(panel).not.toHaveTextContent('Read the whole advisory')
+  })
+
+  it('links to the commits a merge takes, which the advisory’s page leaves out', async () => {
+    const pulls = advisory().pulls.map((p) => ({ ...p, url: `https://github.com/${fork}/pull/1` }))
+    const merged = pulls.map((p) => ({ ...p, number: 2, url: `https://github.com/${fork}/pull/2`, open: false }))
+    await show(advisory({ state: 'draft', next: 'merge_on_github', pulls: [...pulls, ...merged] }))
+
+    expect(screen.getByRole('button', { name: 'Merge on GitHub' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Commits of #2' }), 'one already merged').not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Commits of #1' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(`https://github.com/${fork}/pull/1/commits`)
+  })
+
+  it('links to no commits before the merge is next', async () => {
+    const pulls = advisory().pulls.map((p) => ({ ...p, url: `https://github.com/${fork}/pull/1` }))
+    await show(advisory({ pulls }))
+
+    expect(screen.queryByRole('button', { name: 'Commits of #1' })).not.toBeInTheDocument()
   })
 
   it('offers to remove the fork’s clone once the advisory is over', async () => {

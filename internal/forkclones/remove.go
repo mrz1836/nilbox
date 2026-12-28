@@ -101,18 +101,19 @@ func mayGo(c Clone, p Pick) error {
 	return nil
 }
 
-// trash moves folders, the clone f's own last, to the Trash.
+// trash moves folders, the clone f's own last, to the Trash, then takes away the folder the app
+// made for the clone's worktrees, once it is empty: cleaning up after the merge often took
+// them already, and leaves it.
 func (s *Service) trash(ctx context.Context, f found, folders []string) error {
 	for _, dir := range folders {
 		if err := s.cfg.Trash(ctx, dir, paths.Tilde(dir, s.cfg.Home)); err != nil {
 			return err
 		}
+	}
 
-		// The last of the clone's worktrees leaves the folder the app made for them empty:
-		// removing one that isn't fails, and changes nothing.
-		if own := filepath.Dir(dir); own == appWorktrees(f.path) {
-			_ = os.Remove(own)
-		}
+	// Removing a folder that isn't empty fails, and changes nothing. A link is the user's.
+	if own := appWorktrees(f.path); !isLink(own) {
+		_ = os.Remove(own)
 	}
 
 	return nil

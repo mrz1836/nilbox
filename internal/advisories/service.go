@@ -1,6 +1,7 @@
 package advisories
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -465,6 +466,8 @@ func factsOf(t target, k kept, approved bool) Facts {
 	}
 
 	for _, p := range v.Packages {
+		f.Uncovered = cmp.Or(f.Uncovered, uncovered(p.Range, p.Patched))
+
 		switch out, ok := released(v.Release.Tag, p.Patched); {
 		case p.Patched == "":
 			f.Unpatched++

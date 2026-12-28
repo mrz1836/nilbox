@@ -75,6 +75,29 @@ function Affected({ advisory }: { advisory: Advisory }) {
   )
 }
 
+// FullText folds the advisory's own text, all everyone reads once it is published, and says
+// what of it is changed on GitHub: the panel sets its versions alone. One that is over has
+// nothing left to change.
+function FullText({ advisory, over }: { advisory: Advisory; over: boolean }) {
+  return (
+    <div className="space-y-1.5">
+      {advisory.description.trim() !== '' && (
+        <details>
+          <summary className="cursor-default text-muted select-none">Read the whole advisory</summary>
+          <div className="mt-2 max-h-96 overflow-y-auto rounded-md border border-border bg-raised p-3">
+            <Markdown text={advisory.description} />
+          </div>
+        </details>
+      )}
+      {!over && (
+        <p className="text-muted">
+          Change its title, text, severity, or credits, or request a CVE, on GitHub. Only its versions are set here.
+        </p>
+      )}
+    </div>
+  )
+}
+
 // Comments folds the advisory's comments under their count.
 function Comments({ advisory }: { advisory: Advisory }) {
   if (advisory.comments.length === 0) {
@@ -148,8 +171,13 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
     openExternal(url)
   }
 
+  // run does action on GitHub. Accepting and publishing keep their dialogs open, saying so,
+  // until GitHub answers; a comment's button, and the versions' form, say so themselves.
   const run = async (action: PanelAction, packages: AdvisoryPackage[] = []) => {
-    setAsking('')
+    if (action === 'comment') {
+      setAsking('')
+    }
+
     setSaid('')
 
     const result = await act.run({
@@ -161,6 +189,8 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
       understood: action === 'publish',
       updatedAt: advisory?.updatedAt ?? '',
     })
+
+    setAsking('')
 
     if (result.ok) {
       set(result.data.advisory)
@@ -178,6 +208,8 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
 
   const state = advisoryState(advisory?.state ?? '')
   const known = advisory?.known === true
+  // merging are the pull requests a merge on GitHub takes, whose commits its page leaves out.
+  const merging = advisory?.next === 'merge_on_github' ? advisory.pulls.filter((p) => p.open && p.url !== '') : []
 
   return (
     <section aria-labelledby={titleId} className="space-y-3 rounded-md border border-info/45 bg-info/5 p-3 text-xs">
@@ -208,6 +240,7 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
           </div>
           <p className="text-sm font-medium text-text">{advisory.summary}</p>
           <Affected advisory={advisory} />
+          <FullText advisory={advisory} over={over} />
           <ol aria-label="Steps" className="space-y-1.5">
             {advisory.steps.map((s) => (
               <StepRow key={s.id} step={s} />
@@ -270,6 +303,20 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
           <ExternalIcon className="size-3" />
           {advisory?.next === 'merge_on_github' ? 'Merge on GitHub' : `Open ${ghsa} on GitHub`}
         </button>
+        {merging.map((pull) => (
+          <button
+            key={pull.number}
+            type="button"
+            title="What merges: the advisory’s page lists the pull request, not its commits"
+            onClick={() => {
+              openExternal(`${pull.url}/commits`)
+            }}
+            className={quietButtonClass}
+          >
+            <ExternalIcon className="size-3" />
+            Commits of #{pull.number}
+          </button>
+        ))}
         {cloned && (
           <button
             type="button"
@@ -365,8 +412,9 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
       {asking === 'accept' && (
         <ConfirmDialog
           title={`Accept ${ghsa}?`}
-          confirmLabel="Accept as draft"
+          confirmLabel={act.pending ? 'Accepting…' : 'Accept as draft'}
           tone="primary"
+          busy={act.pending}
           onCancel={() => {
             setAsking('')
           }}
@@ -383,6 +431,7 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
       {asking === 'publish' && advisory !== null && (
         <PublishDialog
           advisory={advisory}
+          busy={act.pending}
           onPublish={() => {
             void run('publish')
           }}

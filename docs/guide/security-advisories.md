@@ -29,17 +29,28 @@ alone) and its review sheet a **private advisory** tag; hover either for which a
 ## The advisory's panel
 
 The review sheet's right column opens with the advisory itself: how severe it is, where it stands, the
-packages and versions it affects, and the six steps to finish it, the one to do now standing out.
+packages and versions it affects, and the six steps to finish it, the one to do now standing out. **Read
+the whole advisory** unfolds its text, all that everyone reads once it is published.
+
+Nilbox sets the advisory's versions and nothing else of it. Its title, text, severity, and credits are
+changed on GitHub, and a CVE is requested there; **Open GHSA-… on GitHub** goes to its page, and the panel
+reads it again when you come back.
 
 1. **Accept the report.** **Accept as draft…** turns a report into a draft advisory. It stays private,
    and always asks first.
 2. **Review, fix, and approve.** Done once every open pull request on the fork is approved.
 3. **Merge on GitHub.** Opens the advisory's page, the only place it can be merged, and says when other
-   open pull requests on the fork would merge with it. Come back and the panel reads it again.
-4. **Release the fix.** Done once the public repository has a release newer than the merge.
+   open pull requests on the fork would merge with it. That page lists the pull request, not its commits:
+   **Commits of #1** opens those. No checks run on the fork, so if the repository requires any, GitHub shows
+   the merge as blocked and asks you to bypass that rule. Run the repository's own checks first. Merging
+   makes the fix public, so be ready to release it. Come back and the panel reads it again.
+4. **Release the fix.** Done once the public repository has a release newer than the merge. GitHub's page
+   says you're ready to publish as soon as the fix merged, but wait: until the release is out and the
+   versions are set, the advisory can't tell anyone what to update to, and may name too few versions.
 5. **Set the versions.** **Set versions…** fills in that release as the first fixed version, and
    everything below it as affected, since a report's range was written before the fix. Check both and
-   change what's wrong. A fixed version inside the affected range is refused.
+   change what's wrong. A fixed version inside the affected range is refused, and so is a range that stops
+   short of it: with `<= 1.2.0` affected and 1.2.5 fixed, nobody on 1.2.1 to 1.2.4 would be warned.
 6. **Publish the advisory.** **Publish…** shows once the fix is merged, released, and named. Its dialog
    shows the title, severity, packages, and description everyone will read, and waits for you to tick
    that it can't be undone. GitHub then warns the people who depend on the packages, and deletes the
