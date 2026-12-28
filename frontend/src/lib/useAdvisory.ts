@@ -5,6 +5,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import { openAdvisory, readAdvisoryAgain, refreshAdvisory, type Advisory } from '../platform'
+import { attempt } from './call'
+import { useOn } from './useOn'
 import { useQuery } from './useQuery'
 
 export interface AdvisoryView {
@@ -52,6 +54,16 @@ export function useAdvisory(fork: string, standing = ''): AdvisoryView {
       window.removeEventListener('focus', onFocus)
     }
   }, [])
+
+  // What the app learned of it meanwhile, as the release it waited on, shows at once: from
+  // what it kept, with no request.
+  useOn('advisories:updated', () => {
+    void attempt(openAdvisory(fork)).then((kept) => {
+      if (kept.ok && refreshed.data !== undefined) {
+        refreshed.set(() => kept.data)
+      }
+    })
+  })
 
   const mine = (a: Advisory | undefined) => (a?.fork === fork ? a : undefined)
 

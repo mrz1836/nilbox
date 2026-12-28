@@ -489,7 +489,6 @@ function answers(
     refreshAdvisory: () => Promise.resolve(advisory()),
     readAdvisoryAgain: () => Promise.resolve(advisory()),
     actOnAdvisory: () => Promise.resolve({ message: 'Done', advisory: advisory() }),
-    unfinishedAdvisories: () => Promise.resolve([]),
     foundForkClones: () => Promise.resolve([]),
     judgeForkClones: () => Promise.resolve([]),
     removeForkClones: (picks) =>
@@ -738,6 +737,7 @@ function answers(
     startRelease: () => Promise.resolve(7),
     getReleaseResult: () => Promise.resolve(releaseResult()),
     offerReleaseAfterMerge: () => Promise.resolve(afterMerge({ offer: false, repo: '', dir: '', branch: '' })),
+    offerReleaseOf: () => Promise.resolve(afterMerge({ offer: false, repo: '', dir: '', branch: '' })),
     openReleaseTerminal: done,
 
     listScriptRepos: () => Promise.resolve(scriptClones()),

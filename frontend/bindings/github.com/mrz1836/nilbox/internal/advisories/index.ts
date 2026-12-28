@@ -22,6 +22,5 @@ export type {
     Pull,
     Release,
     Result,
-    Step,
-    Unfinished
+    Step
 } from "./models.js";

@@ -9,10 +9,14 @@ import { tagClass, ToneChip } from './CardParts'
 
 // Advisory is what the mark reads of an item: the advisory's GHSA ID, '' for none, and the
 // public repository it is for.
-type Advisory = Pick<InboxItem, 'advisory' | 'advisoryRepo'>
+type Advisory = Pick<InboxItem, 'advisory' | 'advisoryRepo' | 'finish'>
 
-// advisoryTitle says what makes the pull request different.
-export function advisoryTitle({ advisory, advisoryRepo }: Advisory): string {
+// advisoryTitle says what makes the pull request different, or, once it merged, what it left.
+export function advisoryTitle({ advisory, advisoryRepo, finish }: Advisory): string {
+  if (finish !== null) {
+    return `The fix of ${advisory}, a security advisory of ${advisoryRepo}, merged, so it is public. The advisory isn’t yet: nobody is told to update until you publish it.`
+  }
+
   return `Fixes ${advisory}, a security advisory of ${advisoryRepo} that isn’t public yet, in its private fork. No checks run there, and GitHub merges it from the advisory.`
 }
 

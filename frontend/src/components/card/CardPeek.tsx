@@ -9,13 +9,14 @@ import { nudgeable } from '../../lib/nudge'
 import { sensitiveCount } from '../../lib/sensitive'
 import { setupWords, sinceWhen, stateLabel, stateText } from '../../lib/sessions'
 import { checksSignal, sizeOf } from '../../lib/signals'
-import { capitalize, dayPassed, formatAge, formatDay } from '../../lib/time'
+import { capitalize, dayPassed, formatAge, formatAgo, formatDay } from '../../lib/time'
 import { isPinnedItself, isPinned, snoozeLength, type TriageTab } from '../../lib/triage'
 import { useNowAs } from '../../lib/useNow'
 import {
   openExternal,
   type AgentInfo,
   type AgentSession,
+  type Finish,
   type InboxItem,
   type IssueField,
   type IssueRef,
@@ -128,6 +129,23 @@ function StandsPR({ d }: { d: ItemDetails }) {
         {more !== '' && <span className="text-muted">{` · ${more}`}</span>}
       </Fact>
       <Fact term="Merge">{mergeStepText(d)}</Fact>
+    </Area>
+  )
+}
+
+// Left is what is left of the security advisory a merged pull request fixed: its next step,
+// when the fix merged, which made it public, and the advisory itself.
+function Left({ item, finish }: { item: InboxItem; finish: Finish }) {
+  return (
+    <Area heading="What is left">
+      <Fact term="Next">{finish.says}</Fact>
+      <Fact term="Fix merged">
+        <RelativeTime iso={finish.mergedAt} show={formatAgo} />
+        <span className="text-muted"> · public since, with nobody told to update yet</span>
+      </Fact>
+      <Fact term="Advisory">
+        {item.advisory} in {item.advisoryRepo}
+      </Fact>
     </Area>
   )
 }
@@ -350,6 +368,10 @@ function teamsWords(teams: readonly string[]): string {
 // whyWords say why an item is in the inbox, in full: how it asks for the user's review,
 // or that the user opened it, then that it is assigned to them, and its comments.
 function whyWords(item: InboxItem): string {
+  if (item.finish !== null) {
+    return 'You reviewed its fix, and its advisory isn’t published yet'
+  }
+
   const asked: Readonly<Record<InboxItem['reviewRequest'], string>> = {
     you: 'review requested from you',
     team: `review requested via ${teamsWords(item.reviewTeams)}`,
@@ -458,7 +480,7 @@ function Around({
 
 // opensIt are the primaries that already open the item: the peek offers no Review or Read
 // beside them.
-const opensIt: readonly Verb[] = ['review', 'rereview', 'read', 'open', 'merge']
+const opensIt: readonly Verb[] = ['review', 'rereview', 'read', 'open', 'merge', 'finish']
 
 export interface CardPeekProps {
   // id is the peek's ID, which the card's Show details buttons name while it is open.
@@ -528,8 +550,14 @@ export function CardPeek({
       aria-label="Details"
       className="relative z-10 col-span-full row-start-2 mt-3 grid grid-cols-3 gap-5.5 border-t border-dashed border-border bg-linear-to-b from-accent/5 to-transparent pt-4 pl-15.25 text-xs @max-4xl:grid-cols-2 @max-4xl:pl-4 @max-xl:grid-cols-1"
     >
-      {d !== null && (isPR ? <StandsPR d={d} /> : <StandsIssue d={d} />)}
-      {d !== null && (isPR ? <Change item={item} d={d} /> : <Planning item={item} d={d} />)}
+      {item.finish !== null ? (
+        <Left item={item} finish={item.finish} />
+      ) : (
+        <>
+          {d !== null && (isPR ? <StandsPR d={d} /> : <StandsIssue d={d} />)}
+          {d !== null && (isPR ? <Change item={item} d={d} /> : <Planning item={item} d={d} />)}
+        </>
+      )}
       <Around item={item} session={session} agents={agents} onFilterBy={onFilterBy} />
       <div className="col-span-full flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
         <PrimaryVerb
@@ -546,7 +574,7 @@ export function CardPeek({
         />
         {!opensIt.includes(step.primary) && (
           <button type="button" onClick={open} className={smallButtonClass}>
-            {isPR ? 'Review' : 'Read'}
+            {item.finish !== null ? 'Finish' : isPR ? 'Review' : 'Read'}
           </button>
         )}
         {onNudge !== undefined && step.primary !== 'nudge' && nudgeable(item) && (

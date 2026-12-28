@@ -74,6 +74,7 @@ import {
 import { quietButtonClass } from './controls'
 import { ErrorBanner } from './ErrorBanner'
 import { InboxFilling } from './InboxFilling'
+import type { LeftAdvisory } from './advisory/AdvisoryDialog'
 import type { InboxNil } from './InboxNil'
 import { LinksContext, type Links } from './ItemLink'
 import { ListSection, NoMatches, type Reveal } from './ListSection'
@@ -99,9 +100,15 @@ const loadIssueSheet = () => import('./issue/IssueSheet')
 const ReviewSheet = lazy(() => loadReviewSheet().then((m) => ({ default: m.ReviewSheet })))
 const IssueSheet = lazy(() => loadIssueSheet().then((m) => ({ default: m.IssueSheet })))
 
-// The strip of security advisories left to finish loads on its own too: most inboxes have
-// none, so its code, and the panel's it opens, stay out of the first paint.
-const AdvisoryStrip = lazy(() => import('./advisory/AdvisoryStrip').then((m) => ({ default: m.AdvisoryStrip })))
+// The dialog of a security advisory left to finish loads on its own too, once its card opens
+// it: most inboxes have none, so its code stays out of the first paint.
+const AdvisoryDialog = lazy(() => import('./advisory/AdvisoryDialog').then((m) => ({ default: m.AdvisoryDialog })))
+
+// leftAdvisory is the advisory a card's merged pull request fixed, whose address the card's
+// is.
+function leftAdvisory(item: InboxItem): LeftAdvisory {
+  return { fork: item.repo, repo: item.advisoryRepo, ghsa: item.advisory, url: item.url }
+}
 
 // preloadSheets starts loading both sheets' code. A load that fails is left to the sheet's
 // own load on its opening, which tries again.
@@ -568,6 +575,9 @@ export function InboxView({
   }, [reveal, revealIn, collapsed, onCollapse])
 
   const [viewing, setViewing] = useState<Viewing | null>(null)
+  // finishing is the card whose security advisory is open to finish, with what the dialog
+  // shows of it, kept once publishing it takes the card out of the inbox.
+  const [finishing, setFinishing] = useState<{ id: number; advisory: LeftAdvisory } | null>(null)
   const sheets = drafts !== undefined
 
   useEffect(() => {
@@ -593,6 +603,13 @@ export function InboxView({
   // list's own tab steps through the Pinned group.
   const [openIn] = useState(() => {
     const open = (item: InboxItem, tab: TriageTab, list: ListKey, from: InboxSection) => {
+      // A merged pull request whose advisory is left to finish has no sheet: it opens that.
+      if (item.finish !== null) {
+        setFinishing({ id: item.id, advisory: leftAdvisory(item) })
+
+        return
+      }
+
       setViewing({ id: item.id, kind: item.kind, list, tab, from, arrow: '', back: null, refocus: 0, came: null })
     }
     const listOfCard = (item: InboxItem) =>
@@ -690,11 +707,19 @@ export function InboxView({
 
   // Each opening of a sheet is heard once, and marks read the item it opened on and the one
   // it moved from.
-  const viewingId = viewing === null || !sheets ? 0 : viewing.id
+  const viewingId = !sheets ? 0 : (viewing?.id ?? finishing?.id ?? 0)
 
   useSheetVisits(viewingId, seen, onItemOpened)
 
   const viewed = viewing === null || snapshot === null ? undefined : findItem(snapshot, viewing.id)
+
+  // The fix the sheet shows merged, from its advisory's page on GitHub: what is left of the
+  // advisory takes the sheet's place.
+  if (viewed !== undefined && viewed.finish !== null) {
+    setViewing(null)
+    setFinishing({ id: viewed.id, advisory: leftAdvisory(viewed) })
+  }
+
   // source is the section the sheet steps through now (sheetSource). The sheet remembers it,
   // so a card that then leaves the inbox, merged or closed, is stepped past among its
   // neighbours there.
@@ -707,12 +732,14 @@ export function InboxView({
   // A sheet steps through the cards of its section and tab as the section shows them, pull
   // requests and issues alike: the filter's matches, in the section's sort, and the card it
   // shows, kept in its place should the filter stop matching it.
-  const siblings =
+  // One whose advisory is left to finish has no sheet to step to.
+  const siblings = (
     viewing === null || grouped === null || source === null
       ? []
       : source === 'pinned'
         ? keptInPlace(group.shown, group.all, viewing.id)
         : sheetCards(grouped.lists[source], viewing.tab, matches?.lists[source], shownOrder(order, source), viewing.id)
+  ).filter((card) => card.finish === null)
   const listTitle = source === null ? '' : source === 'pinned' ? pinnedTitle : listTitles[source]
 
   // toCard is the sheet from moved to the card with id among its cards, which switches the
@@ -743,7 +770,7 @@ export function InboxView({
   // still in the inbox to name it.
   const listed = snapshot === null ? null : itemsByRef(snapshot)
   const links: Links = {
-    holds: (repo, number) => listed?.has(itemKey(repo, number)) === true,
+    holds: (repo, number) => listed?.get(itemKey(repo, number))?.item.finish === null,
     follow: (repo, number) => {
       const target = listed?.get(itemKey(repo, number))
 
@@ -973,11 +1000,6 @@ export function InboxView({
       {snapshot !== null && snapshot.scopeWarning !== '' && (
         <p className="rounded-md border border-warning px-3 py-2 text-sm text-warning">{snapshot.scopeWarning}</p>
       )}
-      {sheets && (
-        <Suspense fallback={null}>
-          <AdvisoryStrip confirmPosts={confirmPosts} />
-        </Suspense>
-      )}
       {projectsTip && (
         <ProjectsTip
           on={projectsOn}
@@ -1129,6 +1151,25 @@ export function InboxView({
           )}
         </Suspense>
       </LinksContext>
+      {finishing !== null && sheets && (
+        <Suspense fallback={null}>
+          <AdvisoryDialog
+            advisory={finishing.advisory}
+            confirmPosts={confirmPosts}
+            onRelease={
+              onRelease === undefined
+                ? undefined
+                : (offer) => {
+                    setFinishing(null)
+                    onRelease(offer)
+                  }
+            }
+            onClose={() => {
+              setFinishing(null)
+            }}
+          />
+        </Suspense>
+      )}
       {nudgeDialog}
       <Toast toast={sheetOpen ? null : toast} seconds={toastSeconds} onClose={closeToast} />
     </div>

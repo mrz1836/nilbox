@@ -213,6 +213,10 @@ export type IssueField = NonNullLists<inbox.IssueField>
 export type ItemMilestone = NonNullLists<inbox.Milestone>
 export type IssueRef = NonNullLists<inbox.IssueRef>
 export type InboxItem = NonNullLists<inbox.Item>
+// FinishStep is what a security advisory whose fix merged waits on, which the card of its
+// pull request says (InboxItem.finish).
+export type FinishStep = inbox.FinishStep
+export type Finish = NonNullLists<inbox.Finish>
 export type Label = NonNullLists<inbox.Label>
 export type InboxList = NonNullLists<inbox.List>
 export type Project = NonNullLists<inbox.Project>
@@ -858,7 +862,6 @@ export type AdvisoryPackage = NonNullLists<advisories.Package>
 export type AdvisoryResult = NonNullLists<advisories.Result>
 export type AdvisoryState = advisories.State
 export type AdvisoryStep = NonNullLists<advisories.Step>
-export type UnfinishedAdvisory = NonNullLists<advisories.Unfinished>
 // A clone of an advisory's private fork, one picked to remove, and what became of it.
 export type ForkClone = NonNullLists<forkclones.Clone>
 export type ForkClonePick = NonNullLists<forkclones.Pick>
@@ -1197,14 +1200,13 @@ export const {
 
 // The security advisory a pull request on its private fork fixes, by the fork's name:
 // openAdvisory serves what was last read, refreshAdvisory reads GitHub unless it just did,
-// and readAdvisoryAgain always. unfinishedAdvisories lists those whose fix merged and that
-// aren't published yet.
+// and readAdvisoryAgain always. One whose fix merged keeps a card in the inbox until it is
+// published (InboxItem.finish).
 export const {
   Open: openAdvisory,
   Refresh: refreshAdvisory,
   ReadAgain: readAdvisoryAgain,
   Act: actOnAdvisory,
-  Unfinished: unfinishedAdvisories,
 } = narrow(advisories.Service)
 
 // The clones of advisories' private forks: foundForkClones lists them at no request, and
@@ -1443,6 +1445,7 @@ export const {
   Start: startRelease,
   ReleaseResult: getReleaseResult,
   OfferAfterMerge: offerReleaseAfterMerge,
+  OfferFor: offerReleaseOf,
   OpenTerminal: openReleaseTerminal,
 } = narrow(release.Service)
 

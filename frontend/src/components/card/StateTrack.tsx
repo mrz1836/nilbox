@@ -2,14 +2,14 @@ import type { ReactNode } from 'react'
 
 import { mergeMethodText } from '../../lib/nextStep'
 import { checksSignal, reviewsSignal } from '../../lib/signals'
-import type { InboxItem, ItemDetails } from '../../platform'
+import type { FinishStep, InboxItem, ItemDetails } from '../../platform'
 import { AutopilotIcon, CheckIcon, ClockIcon, ConflictIcon, RereviewIcon, XIcon } from '../icons'
 import { StatusDot } from '../StatusDot'
 
 // Look is how a step's circle is drawn: in a color with a faint tint of it behind (ok,
 // bad, rereview, held), a still ring (waiting, dashed; none, dotted), a dashed one in the
 // success color (auto, for auto-merge), or a warning ring with a moving dot (running).
-export type Look = 'ok' | 'bad' | 'rereview' | 'held' | 'running' | 'waiting' | 'none' | 'auto'
+export type Look = 'ok' | 'bad' | 'now' | 'rereview' | 'held' | 'running' | 'waiting' | 'none' | 'auto'
 
 // looks are each look's circle, spelled out in full so Tailwind finds them. A tint is mixed
 // over the surface so the line joining the steps never shows through it.
@@ -17,6 +17,7 @@ const looks: Readonly<Record<Look, string>> = {
   ok: 'border-success text-success wash-success',
   bad: 'border-danger text-danger wash-danger',
   rereview: 'border-accent text-accent wash-accent',
+  now: 'border-accent bg-surface text-accent',
   held: 'border-warning text-warning wash-warning',
   running: 'border-warning/22 bg-surface text-warning',
   waiting: 'border-dashed border-muted/75 bg-surface text-muted/75',
@@ -55,6 +56,8 @@ export function lookIcon(look: Look): ReactNode {
       return <ClockIcon className={iconClass} />
     case 'running':
       return <StatusDot color="bg-warning" ping />
+    case 'now':
+      return <StatusDot color="bg-accent" />
     case 'auto':
       return <AutopilotIcon className={iconClass} />
     case 'waiting':
@@ -168,10 +171,38 @@ function ring(sentence: string): TrackStep {
 
 const names = ['checks', 'review', 'merge'] as const
 
+// finishSteps are the three steps left of a security advisory once its fix merged, in order,
+// each with what it says done and not.
+const finishSteps: readonly { step: FinishStep; done: string; left: string }[] = [
+  { step: 'release', done: 'Its fix is released', left: 'Its fix isn’t released yet' },
+  { step: 'versions', done: 'Its versions are set', left: 'Its versions aren’t set yet' },
+  { step: 'publish', done: 'It is published', left: 'It isn’t published yet' },
+]
+
+// finishTrack is where a security advisory stands once its fix merged: the steps before the
+// one it waits on ticked, that one in the accent, and the rest dashed. A report nobody
+// accepted yet waits on that ahead of all three.
+function finishTrack(waits: FinishStep): NamedStep[] {
+  const at = finishSteps.findIndex((s) => s.step === waits)
+
+  return finishSteps.map(({ step, done, left }, i) => {
+    const look: Look = i < at ? 'ok' : i === at ? 'now' : 'waiting'
+
+    return { name: step, state: look, look, icon: lookIcon(look), sentence: look === 'ok' ? done : left }
+  })
+}
+
 // trackOf is a pull request's three steps, and the sentence that says them all. A draft's
 // review and merge are dotted rings; while the details load, all three are, and the
-// sentence says they aren't read yet.
-function trackOf(item: InboxItem): { shown: TrackStep[]; sentence: string } {
+// sentence says they aren't read yet. One that merged and has its security advisory left to
+// finish shows that instead (finishTrack).
+function trackOf(item: InboxItem): { shown: NamedStep[]; sentence: string } {
+  if (item.finish !== null) {
+    const shown = finishTrack(item.finish.step)
+
+    return { shown, sentence: `The advisory: ${shown.map((s) => s.sentence).join('. ')}.` }
+  }
+
   const d = item.details
   const steps =
     d === null
@@ -181,7 +212,7 @@ function trackOf(item: InboxItem): { shown: TrackStep[]; sentence: string } {
         : [checksStep(d), reviewStep(d), mergeStep(d)]
 
   return {
-    shown: steps ?? names.map(() => ring('')),
+    shown: names.map((name, i) => ({ ...(steps?.[i] ?? ring('')), name })),
     sentence:
       steps === null ? 'Checks, review, and merge: not read yet' : `${steps.map((s) => s.sentence).join('. ')}.`,
   }
@@ -243,11 +274,12 @@ export function Track({ steps, sentence = '', titled = false }: TrackProps) {
 // its checks as they are and the other two as dotted rings; while the details load, all
 // three are dotted rings, so the card keeps its shape. It has no tooltips, since the
 // triage buttons cover it while the pointer is on the card: the peek has the numbers, and
-// a screen reader reads each step's sentence.
+// a screen reader reads each step's sentence. For one whose security advisory is left to
+// finish, the steps are the advisory's: released, versions set, published.
 export function StateTrack({ item }: { item: InboxItem }) {
   const { shown, sentence } = trackOf(item)
 
-  return <Track steps={shown.map((step, i) => ({ ...step, name: names[i] ?? '' }))} sentence={sentence} />
+  return <Track steps={shown} sentence={sentence} />
 }
 
 // trackStepClass is a step's circle in a look, as the card guide's key draws the track's
@@ -264,6 +296,7 @@ const miniLooks: Readonly<Record<Look, string>> = {
   ok: 'border-success bg-success',
   bad: 'border-danger bg-danger',
   rereview: 'border-accent bg-accent',
+  now: 'border-accent bg-accent/45',
   held: 'border-warning bg-warning/45',
   running: 'border-warning',
   waiting: 'border-dashed border-muted opacity-80',
@@ -283,11 +316,11 @@ export function MiniTrack({ item }: { item: InboxItem }) {
       title={sentence}
       className="relative z-10 inline-flex items-center justify-end gap-1.25"
     >
-      {shown.map((step, i) => (
+      {shown.map((step) => (
         <span
-          key={names[i]}
+          key={step.name}
           aria-hidden="true"
-          data-step={names[i]}
+          data-step={step.name}
           data-state={step.state}
           className={`relative block size-2.25 shrink-0 rounded-full border-[1.5px] ${miniLooks[step.look]}`}
         >

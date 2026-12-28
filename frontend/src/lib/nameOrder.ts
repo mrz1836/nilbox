@@ -2,6 +2,7 @@
 // Z, each newest first as the items were given (sortAtoZ), and in a list's tabs the pinned
 // items first (sortByName).
 
+import { cardRepo } from './finish'
 import type { InboxItem } from '../platform'
 import { isPinned } from './triage'
 
@@ -30,7 +31,7 @@ export function sortByName(items: readonly InboxItem[], nameOf: (item: InboxItem
 
 // sortByRepo groups the items by repository, "owner/name", A to Z.
 export function sortByRepo(items: readonly InboxItem[]): InboxItem[] {
-  return sortByName(items, (item) => item.repo)
+  return sortByName(items, cardRepo)
 }
 
 // sortByAuthor groups the items by their author's login, A to Z.

@@ -10,10 +10,12 @@ import { useQuery } from '../../lib/useQuery'
 import {
   actOnAdvisory,
   foundForkClones,
+  offerReleaseOf,
   openExternal,
   type Advisory,
   type AdvisoryPackage,
   type AdvisoryStep,
+  type AfterMerge,
 } from '../../platform'
 import { ToneChip } from '../card/CardParts'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -143,9 +145,12 @@ export interface AdvisoryPanelProps {
   // confirmPosts is Settings → Reviewing's Confirm before posting to GitHub, which asks
   // before a comment. Accepting the report and publishing always ask.
   confirmPosts: boolean
+  // onRelease opens the app's own release sheet of the public repository, while its fix waits
+  // on a release and the app can make one; without it, the step says to make it elsewhere.
+  onRelease?: ((offer: AfterMerge) => void) | undefined
 }
 
-export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: AdvisoryPanelProps) {
+export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts, onRelease }: AdvisoryPanelProps) {
   const titleId = useId()
   const { advisory, checking, error, reload, set, leaving } = useAdvisory(fork, standing)
   const act = useMutation(actOnAdvisory)
@@ -163,6 +168,14 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
   })
   const cloned = over && clones.data?.some((c) => c.fork === fork) === true
   const [removing, setRemoving] = useState(false)
+
+  // release is the app's own way to release the fix, while that is what is next.
+  const repo = advisory?.repo ?? ''
+  const release = useQuery(() => offerReleaseOf(repo), [repo], {
+    enabled: onRelease !== undefined && repo !== '' && advisory?.next === 'release',
+    log: 'could not ask whether the app can release the fix',
+  })
+  const releases = advisory?.next === 'release' && release.data?.offer === true ? release.data : null
 
   const offered = (action: PanelAction) => advisory?.offers.find((o) => o.action === action)?.enabled === true
 
@@ -267,6 +280,18 @@ export function AdvisoryPanel({ fork, ghsa, url, standing = '', confirmPosts }: 
             className={advisory?.next === 'accept' ? primaryButtonClass : buttonClass}
           >
             Accept as draft…
+          </button>
+        )}
+        {onRelease !== undefined && releases !== null && (
+          <button
+            type="button"
+            title="Tag it and push the tag, from the release sheet, which shows what is in it first"
+            onClick={() => {
+              onRelease(releases)
+            }}
+            className={primaryButtonClass}
+          >
+            Release {repo.split('/').at(-1)}…
           </button>
         )}
         {offered('versions') && !setting && (advisory?.next === 'versions' || advisory?.next === 'publish') && (

@@ -1,6 +1,7 @@
 import { Fragment, memo, use, useId, useState, type ReactNode } from 'react'
 
 import { CardPrefsContext } from '../lib/cardPrefs'
+import { cardRepo, opensWords } from '../lib/finish'
 import { counted } from '../lib/format'
 import { labelsShown, useLabelRoom } from '../lib/labelFit'
 import { HiddenLabelsContext } from '../lib/labels'
@@ -260,7 +261,8 @@ function teamsText(teams: readonly string[]): string {
 // Byline is where a card's item is and who opened it, after its story: the repository
 // (its org dimmed, left out in a list narrower than 36rem) and number, the author ("you"
 // for the user's own), why it is the user's ("via @team" for a review asked of a team,
-// "assigned"), and how long ago it last moved. It truncates before the story does.
+// "assigned"), and how long ago it last moved. It truncates before the story does. One whose
+// security advisory is left to finish is the public repository's, by the advisory's ID.
 function Byline({
   item,
   onFilterBy,
@@ -268,9 +270,10 @@ function Byline({
   item: InboxItem
   onFilterBy: ((key: string, value: string) => void) | undefined
 }) {
-  const slash = item.repo.indexOf('/')
-  const org = item.repo.slice(0, slash + 1)
-  const name = item.repo.slice(slash + 1)
+  const repo = cardRepo(item)
+  const slash = repo.indexOf('/')
+  const org = repo.slice(0, slash + 1)
+  const name = repo.slice(slash + 1)
   const reasons = [
     item.reviewRequest === 'team' ? `via ${teamsText(item.reviewTeams)}` : '',
     item.assigned ? 'assigned' : '',
@@ -281,11 +284,11 @@ function Byline({
       <span aria-hidden="true" className="mr-2 opacity-60">
         ·
       </span>
-      <FilterText filterKey="repo" value={item.repo} name="repository" onFilterBy={onFilterBy}>
+      <FilterText filterKey="repo" value={repo} name="repository" onFilterBy={onFilterBy}>
         <span className="opacity-60 @max-xl:hidden">{org}</span>
         {name}
       </FilterText>
-      {` #${String(item.number)} · `}
+      {item.finish === null ? ` #${String(item.number)} · ` : ` ${item.advisory} · `}
       <FilterText
         filterKey="author"
         value={item.author}
@@ -458,7 +461,8 @@ export const ItemRow = memo(function ItemRow({
   // by outcomeClass, then the peek while it is open. Until the launch options load, column
   // frames no slot.
   const slot = (column: (agent?: ReactNode) => ReactNode, outcomeClass: string) =>
-    launch === null ? (
+    // An agent has nothing to do on a merged pull request whose advisory is left to finish.
+    launch === null || item.finish !== null ? (
       <>
         {column()}
         {peeking && peek(null)}
@@ -536,11 +540,7 @@ export const ItemRow = memo(function ItemRow({
             type="button"
             data-guide="title"
             data-card-title
-            title={
-              opens
-                ? `${item.title}\n${item.kind === 'pr' ? 'Review' : 'Read'} it here; ⌘-click opens GitHub`
-                : item.title
-            }
+            title={opens ? `${item.title}\n${opensWords(item)} here; ⌘-click opens GitHub` : item.title}
             onClick={(e) => {
               if (opens && !e.metaKey) {
                 onOpen(item, tab)
@@ -588,10 +588,14 @@ export const ItemRow = memo(function ItemRow({
           <Byline item={item} onFilterBy={onFilterBy} />
           <span className="relative z-10 inline-flex shrink-0 items-center gap-1.5 empty:hidden has-[[aria-expanded=true]]:z-30">
             <AdvisoryChip item={item} />
-            <RiskChip item={item} onFilesSettings={onFilesSettings} />
-            <SecurityChip itemId={item.id} />
-            <LinkChip item={item} />
-            <CardChips chips={chips} />
+            {item.finish === null && (
+              <>
+                <RiskChip item={item} onFilesSettings={onFilesSettings} />
+                <SecurityChip itemId={item.id} />
+                <LinkChip item={item} />
+                <CardChips chips={chips} />
+              </>
+            )}
           </span>
         </div>
       </div>
@@ -602,9 +606,11 @@ export const ItemRow = memo(function ItemRow({
         {item.kind === 'pr' ? (
           <>
             <StateTrack item={item} />
-            <div className="@max-4xl:hidden">
-              <SizeGlyph item={item} />
-            </div>
+            {item.finish === null && (
+              <div className="@max-4xl:hidden">
+                <SizeGlyph item={item} />
+              </div>
+            )}
           </>
         ) : (
           <IssueState item={item} />

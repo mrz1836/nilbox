@@ -3,6 +3,7 @@
 // list. The snapshot keeps its two lists, which the menu bar and the counts read; the
 // window groups the pinned cards after triage and after the filter, and only here.
 
+import { cardRepo } from './finish'
 import type { InboxItem, InboxOrder, ListKey, PinnedSort, PriorityBasis } from '../platform'
 import type { FilteredList, InboxFilter } from './inboxFilter'
 import { sortAtoZ } from './nameOrder'
@@ -164,7 +165,7 @@ export function sortPinned(
     case 'priority':
       return sortByPriority(items, order.basis, edgeOf)
     case 'repo':
-      return sortAtoZ(items, (item) => item.repo)
+      return sortAtoZ(items, cardRepo)
     case 'kind':
       return [...items.filter((item) => item.kind === 'pr'), ...items.filter((item) => item.kind !== 'pr')]
     default:

@@ -105,6 +105,7 @@ export function guideItem(now: Date): InboxItem {
     repo: 'acme-org/example-repo',
     advisory: '',
     advisoryRepo: '',
+    finish: null,
     author: 'contributor-a',
     updatedAt: ago(now, 18),
     unread: true,

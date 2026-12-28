@@ -1,6 +1,7 @@
 // Filtering the inbox by the toolbar's query (see lib/query.ts). The whole inbox is in the
 // window, so a query matches in memory, at once, without asking GitHub anything.
 
+import { cardRepo } from './finish'
 import type { InboxItem, ListKey, Reviews } from '../platform'
 import {
   fold,
@@ -84,9 +85,9 @@ function valuesOf(item: InboxItem, key: string): string[] | null {
     case 'is':
       return flags(item)
     case 'repo':
-      return [item.repo]
+      return [cardRepo(item)]
     case 'org':
-      return [item.repo.split('/', 1).join('')]
+      return [cardRepo(item).split('/', 1).join('')]
     case 'author':
       return [item.author]
     default:
@@ -143,8 +144,8 @@ const factsOf = weakCache((item: InboxItem): Facts => {
   return {
     hay: haystack([
       item.title,
-      item.repo,
-      `#${String(item.number)}`,
+      cardRepo(item),
+      item.finish === null ? `#${String(item.number)}` : item.advisory,
       item.author,
       item.branch,
       ...(details?.labels.map((l) => l.name) ?? []),

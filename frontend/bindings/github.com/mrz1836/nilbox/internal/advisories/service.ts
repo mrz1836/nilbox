@@ -46,11 +46,3 @@ export function ReadAgain(fork: string): $CancellablePromise<$models.Advisory> {
 export function Refresh(fork: string): $CancellablePromise<$models.Advisory> {
     return $Call.ByID(2313319432, fork);
 }
-
-/**
- * Unfinished lists the advisories whose fix merged and that aren't published or closed yet,
- * the latest merge first, as they were last read, with no request.
- */
-export function Unfinished(): $CancellablePromise<$models.Unfinished[] | null> {
-    return $Call.ByID(998340640);
-}

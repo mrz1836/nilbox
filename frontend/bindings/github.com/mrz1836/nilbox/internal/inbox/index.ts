@@ -8,6 +8,7 @@ export {
 
 export {
     ClosingLink,
+    FinishStep,
     NudgeVia,
     ProjectAccess,
     ReviewRequest,
@@ -19,6 +20,7 @@ export type {
     Checks,
     ClosingPull,
     Details,
+    Finish,
     IssueField,
     IssueInfo,
     IssueRef,

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { deferred } from '../../test/async'
 import { renderAt } from '../../test/clock'
 import { advisory, forkClone } from '../../test/fixtures'
-import { platform } from '../../test/platform'
+import { platform, send } from '../../test/platform'
 import type { Advisory, AdvisoryResult } from '../../platform'
 import { AdvisoryPanel } from './AdvisoryPanel'
 
@@ -384,6 +384,18 @@ describe('AdvisoryPanel', () => {
     await vi.waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Remove its clone…' })).not.toBeInTheDocument()
     })
+  })
+
+  it('shows what the app learned of it meanwhile, with no request', async () => {
+    await show(advisory({ state: 'draft', next: 'release' }))
+    const asked = platform.refreshAdvisory.mock.calls.length
+
+    platform.openAdvisory.mockResolvedValue(advisory({ state: 'published', offers: [], next: '' }))
+    send('advisories:updated')
+
+    expect(await screen.findByText('Published')).toBeInTheDocument()
+    expect(platform.refreshAdvisory).toHaveBeenCalledTimes(asked)
+    expect(platform.readAdvisoryAgain).not.toHaveBeenCalled()
   })
 
   it('offers no clone of another fork', async () => {

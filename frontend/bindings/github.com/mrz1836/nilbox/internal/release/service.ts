@@ -64,6 +64,17 @@ export function OfferAfterMerge(owner: string, name: string, base: string): $Can
 }
 
 /**
+ * OfferFor answers whether the app can release fullName, "owner/name", for what waits on a
+ * release of it, as a security advisory whose fix merged does: magex is usable, and a clone in
+ * the repository locations has the repository as its GitHub origin. Its Branch is "", the
+ * default branch, where the sheet starts. It takes no account of the setting, which is a
+ * merge's toast's alone, and asks GitHub nothing, as OfferAfterMerge.
+ */
+export function OfferFor(fullName: string): $CancellablePromise<$models.AfterMerge> {
+    return $Call.ByID(3066327892, fullName);
+}
+
+/**
  * OpenTerminal opens the runs terminal in the clone of repoText, the one
  * the page shows at dir (with ~ for home), for a check's Open in terminal: the user
  * commits, pushes, or deletes a tag there. The app runs nothing in it
