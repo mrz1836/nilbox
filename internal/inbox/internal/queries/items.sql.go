@@ -775,6 +775,63 @@ func (q *Queries) ListClosingIssues(ctx context.Context, arg ListClosingIssuesPa
 	return items, nil
 }
 
+const listForkPulls = `-- name: ListForkPulls :many
+SELECT i.id, i.account_id, i.number, i.state, i.closed_at, i.item_updated_at, r.owner AS repo_owner, r.name AS repo_name
+FROM items i
+JOIN repos r ON r.id = i.repo_id
+WHERE i.kind = 'pr' AND r.name LIKE ?1
+ORDER BY r.owner, r.name, i.number DESC
+`
+
+type ListForkPullsRow struct {
+	ID            int64
+	AccountID     int64
+	Number        int64
+	State         string
+	ClosedAt      *time.Time
+	ItemUpdatedAt time.Time
+	RepoOwner     string
+	RepoName      string
+}
+
+// ListForkPulls returns the stored pull requests of every account in the repositories whose
+// name is LIKE fork_pattern, listed or not, each with its account, its repository, and the
+// state the last read that carries one said, with when it closed, NULL when no read said, and
+// when it last moved: those on the private forks of security advisories, whose cards outlast the merge until the advisory is finished. LIKE
+// is loose, so the caller holds each repository to a fork's exact name. The newest of a
+// repository comes first.
+func (q *Queries) ListForkPulls(ctx context.Context, forkPattern string) ([]ListForkPullsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listForkPulls, forkPattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListForkPullsRow{}
+	for rows.Next() {
+		var i ListForkPullsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Number,
+			&i.State,
+			&i.ClosedAt,
+			&i.ItemUpdatedAt,
+			&i.RepoOwner,
+			&i.RepoName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItems = `-- name: ListItems :many
 SELECT
     i.id, i.kind, i.number, i.title, i.url, r.owner AS repo_owner, r.name AS repo_name,

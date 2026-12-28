@@ -296,7 +296,8 @@ func inboxPulls(snap inbox.Snapshot) []secalerts.InboxPull {
 
 	for _, list := range snap.Lists() {
 		for _, it := range list.Items {
-			if it.Kind != item.KindPR || seen[it.ID] {
+			// One left in the list for its advisory is over: it fixes no alert any more.
+			if it.Kind != item.KindPR || it.Finish != nil || seen[it.ID] {
 				continue
 			}
 

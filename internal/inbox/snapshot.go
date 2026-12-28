@@ -110,6 +110,12 @@ type Item struct {
 	Advisory     string `json:"advisory"`
 	AdvisoryRepo string `json:"advisoryRepo"`
 
+	// Finish is what is left of the security advisory a merged pull request on its private
+	// fork fixed, which keeps the item in Yours until the advisory is published or closed (see
+	// finishing.go); nil for every other item. Its pull request is over: the card says what is
+	// left, and only that.
+	Finish *Finish `json:"finish"`
+
 	// UpdatedAt is the item's last activity on GitHub, as RFC 3339.
 	UpdatedAt string `json:"updatedAt"`
 
@@ -641,6 +647,8 @@ func (s *Service) buildSnapshot(ctx context.Context) (Snapshot, settingsKey, int
 		return Snapshot{}, settingsKey{}, 0, err
 	}
 
+	rows = s.withFinishing(ctx, accountID, rows)
+
 	err = attachBranchPulls(ctx, s.q, accountID, rows)
 	if err != nil {
 		return Snapshot{}, settingsKey{}, 0, err
@@ -696,15 +704,18 @@ func accountFromPrefs(prefs map[string]string) Account {
 // the user's card rules. The lists partition the rows:
 // one that asks for the user's review, or was pushed to since the user requested changes,
 // is in ReviewRequested, whatever else it is, and one
-// the user opened or is assigned is otherwise in Yours, so no item is in both. Each list
+// the user opened or is assigned is otherwise in Yours, so no item is in both. What is left
+// of a security advisory whose fix merged is in Yours too (see finishing.go). Each list
 // then holds the items pinned themselves first, as rows has them, then those pinned with
 // their repository or org, then the rest, each in rows' order.
 func (s *Snapshot) addItems(rows []itemRow, scope fileScope, viewer string, rules reporules.Rules, cards cardRules) {
 	for _, r := range rows {
 		item := r.item(scope, viewer, cards)
-		item.RepoRule, _ = rules.For(repo.Name{Owner: r.RepoOwner, Repo: r.RepoName})
+		item.RepoRule, _ = rules.For(r.ruledRepo())
 
 		switch {
+		case r.Finishing != nil:
+			s.Yours.Items = append(s.Yours.Items, item)
 		case r.ReasonReviewRequested || r.ReasonPushed:
 			s.ReviewRequested.Items = append(s.ReviewRequested.Items, item)
 		case r.ReasonAuthored || r.ReasonAssigned:
@@ -870,6 +881,10 @@ type itemRow struct {
 	ReviewUsers []string
 	ReviewTeams []string
 
+	// Finishing is what is left of the security advisory the row's merged pull request fixed,
+	// nil for a row in the lists for a reason of its own (see finishing.go).
+	Finishing *Finishing
+
 	// Stored is the item's last file check, or nil when there is none.
 	Stored *sensitive.Result
 
@@ -996,6 +1011,7 @@ func (r *itemRow) item(scope fileScope, viewer string, cards cardRules) Item {
 		Repo:              name.String(),
 		Advisory:          ghsa,
 		AdvisoryRepo:      advisoryRepo,
+		Finish:            r.finish(),
 		Author:            r.AuthorLogin,
 		UpdatedAt:         clock.Format(r.ItemUpdatedAt),
 		Unread:            r.unread(),

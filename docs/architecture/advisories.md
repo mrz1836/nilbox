@@ -56,11 +56,21 @@ GitHub anything, then decides again on a fresh read pinned to the text the user 
 `TestOnlyTheAdvisoriesPublishAnAdvisory` keeps the client's `PublishAdvisory` to that one caller, so no
 routine, menu, or bulk action reaches it.
 
-**What is left after the merge.** A merged pull request leaves the inbox while its advisory still needs a
-release, its versions, and publishing. `RecordMerged`, fed by the inbox's outcomes through core's
-`advisoryOutcomes`, keeps when, as does a read that finds none of the fork's pull requests open and one
-merged; `Unfinished` lists those not published, closed, or withdrawn. It is a function, not a method, so
-the window can't call it. `event.AdvisoriesUpdated` tells the window the list changed.
+**What is left after the merge.** A fix that merged is public while its advisory still needs a release, its
+versions, and publishing. `RecordMerged`, fed by the inbox's outcomes through core's `advisoryCards`, keeps
+when, as does a read that finds none of the fork's pull requests open and one merged. `Finishing` says what is
+left of one, with no request, for the card the inbox keeps in Yours ([the inbox](inbox/finishing.md)),
+and `UnfinishedForks` names them all, whose items the inbox's prune keeps. Both are functions, not methods, so
+the window can't call them. `event.AdvisoriesUpdated` says the step one waits on changed: core tells the inbox
+first (`advisoriesOnInbox`), and an open panel reads what was kept again.
+
+**The follower.** `Follower`, a deferred desktop worker (`Core.AdvisoryFollower`), keeps the cards true with
+no timer of its own. It looks at the advisories whose cards wait on the user (none snoozed, dismissed, or
+muted) as the inbox refreshes, at most every four minutes, and as a release is made, at most every thirty
+seconds: one conditional GET of each advisory, free while it hasn't changed, and one GraphQL point while a
+release is what it waits on (`fetchStep`). A pull request that merged, or that a whole refresh found in no list
+with no sign of why, as GitHub's search drops a merged one before any read says so, has its advisory read whole
+at once (`Look`). While no card waits, GitHub is asked nothing.
 
 **What cleans up after it.** `StandingOf`, a function too, says where a fork's advisory stands and the heads
 of its pull requests that merged, for [`internal/forkclones`](forkclones.md), which removes the fork's clone
@@ -68,11 +78,12 @@ once the advisory is over. The panel then offers it, while the user has one.
 
 **The window.** `components/advisory/AdvisoryPanel` shows one, over `lib/useAdvisory` (`Open`, then
 `Refresh`, and `ReadAgain` on the user's click and as the window regains focus after its page was opened).
-The review sheet puts it at the top of its right column on a private fork's pull request, and
-`AdvisoryStrip`, above the inbox, lists `Unfinished` and opens the panel in `AdvisoryDialog`. The versions
+The review sheet puts it at the top of its right column on a private fork's pull request, and the card of
+one left to finish opens it in `AdvisoryDialog`, which outlasts the card once the advisory is published. While
+the fix waits on a release, it offers the app's own (`release.Service.OfferFor`). The versions
 are edited in `VersionsForm`, and `PublishDialog` shows all that becomes public, whatever Confirm before
-posting says, and holds its button for the tick. The strip
-loads on its own, so neither it nor the panel is in the first paint.
+posting says, holds its button for the tick, and stays, saying it is publishing, until GitHub answers. The
+dialog loads on its own, so neither it nor the panel is in the first paint.
 
 `advisory_views` (`0135_advisory_views.sql`) keeps one row per fork, lower-cased. Rows unused for 90 days go
 with the next save, but never one still unfinished.

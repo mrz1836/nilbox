@@ -216,6 +216,19 @@ WHERE i.account_id = ?
   AND (i.reason_review_requested = 1 OR i.reason_authored = 1 OR i.reason_assigned = 1 OR i.reason_pushed = 1)
 ORDER BY ls.pinned_at IS NULL, ls.pinned_at DESC, i.item_updated_at DESC, i.id DESC;
 
+-- name: ListForkPulls :many
+-- ListForkPulls returns the stored pull requests of every account in the repositories whose
+-- name is LIKE fork_pattern, listed or not, each with its account, its repository, and the
+-- state the last read that carries one said, with when it closed, NULL when no read said, and
+-- when it last moved: those on the private forks of security advisories, whose cards outlast the merge until the advisory is finished. LIKE
+-- is loose, so the caller holds each repository to a fork's exact name. The newest of a
+-- repository comes first.
+SELECT i.id, i.account_id, i.number, i.state, i.closed_at, i.item_updated_at, r.owner AS repo_owner, r.name AS repo_name
+FROM items i
+JOIN repos r ON r.id = i.repo_id
+WHERE i.kind = 'pr' AND r.name LIKE sqlc.arg(fork_pattern)
+ORDER BY r.owner, r.name, i.number DESC;
+
 -- name: GetCheckItem :one
 -- GetCheckItem returns what checking the files of the item with id needs: the item, its
 -- repository, its head commit when a refresh has read its details, and its last file

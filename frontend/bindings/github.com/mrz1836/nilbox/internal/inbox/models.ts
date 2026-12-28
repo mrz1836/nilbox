@@ -242,6 +242,41 @@ export interface Details {
 }
 
 /**
+ * Finish is what is left of the security advisory a merged pull request fixed.
+ */
+export interface Finish {
+    /**
+     * Step is what it waits on, and Says that in words, as in "Release the fix".
+     */
+    "step": FinishStep;
+    "says": string;
+
+    /**
+     * MergedAt is when the fix merged, as RFC 3339.
+     */
+    "mergedAt": string;
+}
+
+/**
+ * FinishStep is what a security advisory whose fix merged waits on.
+ */
+export type FinishStep = "accept" | "release" | "versions" | "publish";
+
+/**
+ * The values of FinishStep, by the names of their Go constants.
+ */
+export const FinishStep = {
+    /**
+     * The steps left after the merge, in order. FinishAccept is a report whose fix merged before
+     * anyone accepted it.
+     */
+    FinishAccept: "accept",
+    FinishRelease: "release",
+    FinishVersions: "versions",
+    FinishPublish: "publish",
+} as const;
+
+/**
  * IssueField is an issue's value in one of its organization's issue fields.
  */
 export interface IssueField {
@@ -334,6 +369,14 @@ export interface Item {
      */
     "advisory": string;
     "advisoryRepo": string;
+
+    /**
+     * Finish is what is left of the security advisory a merged pull request on its private
+     * fork fixed, which keeps the item in Yours until the advisory is published or closed (see
+     * finishing.go); nil for every other item. Its pull request is over: the card says what is
+     * left, and only that.
+     */
+    "finish": Finish | null;
 
     /**
      * UpdatedAt is the item's last activity on GitHub, as RFC 3339.

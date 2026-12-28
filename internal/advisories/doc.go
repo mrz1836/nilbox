@@ -15,7 +15,9 @@
 // shown. The fork's name says which advisory it is, and the advisory naming the fork confirms
 // it: until it does, the panel only links to GitHub.
 //
-// A fix that merged leaves the inbox while its advisory still needs a release, its versions,
-// and publishing, so the package remembers it (RecordMerged, Unfinished). It reads GitHub only when
-// the user looks or acts, never on a timer. It owns advisory_views.
+// A fix that merged is public while its advisory still needs a release, its versions, and
+// publishing, so the package remembers it (RecordMerged) and says what is left (Finishing),
+// which the inbox keeps a card for. It reads GitHub when the user looks or acts, and, only
+// while such a card waits on them, as the inbox refreshes and releases are made (Follower):
+// never on a timer. It owns advisory_views.
 package advisories

@@ -11,14 +11,15 @@ import type { InboxItem, ItemDetails, Worktree } from '../platform'
 import { deferred } from '../test/async'
 import { renderAt } from '../test/clock'
 import {
-  agentSession,
   agents,
+  agentSession,
   autopilotMatch,
   details,
   fileCheck,
   issueInfo,
   item,
   itemResolution,
+  leftToFinish,
   profile,
   project,
   prompts,
@@ -1829,5 +1830,87 @@ describe('WorktreeTag', () => {
       }),
     ).toBe('worktree · in use')
     expect(tag({})).toBe('worktree')
+  })
+})
+
+describe('ItemRow, for a security advisory left to finish', () => {
+  // track is the card's three steps, each by its state.
+  function track(row: HTMLElement): (string | null)[] {
+    return [...row.querySelectorAll('[data-step]')].map(
+      (step) => `${step.getAttribute('data-step') ?? ''} ${step.getAttribute('data-state') ?? ''}`,
+    )
+  }
+
+  it('says what is left, of the public repository, and nothing of the pull request that merged', () => {
+    const row = mountCard(
+      leftToFinish('versions', { details: details({ checks: { ...details().checks, failed: 2, state: 'FAILURE' } }) }),
+    )
+
+    expect(row).toHaveAttribute('data-rule', 'finish')
+    expect(row.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
+    expect(row).toHaveTextContent('Set the versions')
+    expect(row).toHaveTextContent('Set the versions · fix is public')
+    expect(within(row).getByRole('img', { name: 'Merged pull request' })).toBeInTheDocument()
+    expect(row).toHaveTextContent('acme-org/example-repo GHSA-2c3f-4g5h-6j7m · octo-other')
+    expect(row).not.toHaveTextContent('#1')
+    expect(row).toHaveTextContent('Private advisory')
+    expect(row, 'it merged: who wrote it warns of nothing now').not.toHaveTextContent('Outside contributor')
+    expect(row).not.toHaveTextContent('checks')
+    expect(track(row)).toEqual(['release ok', 'versions now', 'publish waiting'])
+    expect(row).toHaveTextContent(
+      'The advisory: Its fix is released. Its versions aren’t set yet. It isn’t published yet.',
+    )
+  })
+
+  it('has one button, Finish, which opens it, and no agent’s', async () => {
+    const onOpen = vi.fn()
+    const card = leftToFinish('publish')
+    const row = mountCard(card, { onOpen })
+
+    expect(within(row).queryByRole('button', { name: /Claude/ })).not.toBeInTheDocument()
+    await userEvent.click(within(row).getByRole('button', { name: 'Finish' }))
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(card, 'inbox')
+    expect(within(row).getByRole('button', { name: 'Bound the read' })).toHaveAttribute(
+      'title',
+      'Bound the read\nFinish its advisory here; ⌘-click opens GitHub',
+    )
+  })
+
+  it('waits on the report first when nobody accepted it, and says what is left in its details', async () => {
+    const row = mountCard(leftToFinish('accept'))
+
+    expect(track(row)).toEqual(['release waiting', 'versions waiting', 'publish waiting'])
+    await userEvent.click(toggles(row).chevron)
+
+    const left = within(row).getByRole('region', { name: 'What is left' })
+    expect(left).toHaveTextContent('Accept the report')
+    expect(left).toHaveTextContent('3h ago · public since, with nobody told to update yet')
+    expect(left).toHaveTextContent('GHSA-2c3f-4g5h-6j7m in acme-org/example-repo')
+    expect(within(row).queryByRole('region', { name: 'Where it stands' })).not.toBeInTheDocument()
+    expect(within(row).queryByRole('region', { name: 'The change' })).not.toBeInTheDocument()
+  })
+
+  it('is one line in the compact density, with the same words', () => {
+    renderAt(
+      <CardPrefsContext value={{ ...defaultCardPrefs, density: 'compact' }}>
+        <ul>
+          <ItemRow item={leftToFinish('release')} launch={launch} />
+        </ul>
+      </CardPrefsContext>,
+    )
+
+    const row = screen.getByRole('listitem')
+    expect(row).toHaveTextContent('acme-org/example-repo')
+    expect(row).not.toHaveTextContent('#1')
+    expect(row).toHaveTextContent('Release the fix')
+    expect(track(row)).toEqual(['release now', 'versions waiting', 'publish waiting'])
+    expect(within(row).getByRole('button', { name: 'Finish' })).toBeInTheDocument()
+    expect(row.querySelector('[data-risk]')).toBeEmptyDOMElement()
+  })
+
+  it('says when it is back from a snooze', () => {
+    const row = mountCard(leftToFinish('release', { snoozedUntil: '2026-06-15T11:00:00Z' }))
+
+    expect(row).toHaveTextContent('Release the fix · back from snooze')
   })
 })

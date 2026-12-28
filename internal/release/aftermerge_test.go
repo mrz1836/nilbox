@@ -229,6 +229,32 @@ func TestOfferAfterMerge(t *testing.T) {
 	}
 }
 
+func TestOfferFor(t *testing.T) {
+	t.Parallel()
+
+	m := newMergeRig(t)
+	m.setting.on = false
+
+	got, err := m.service().OfferFor(t.Context(), "acme-org/sdk")
+	require.NoError(t, err)
+	assert.Equal(t, AfterMerge{Offer: true, Repo: "acme-org/sdk", Dir: "~/projects/sdk"}, got,
+		"on its default branch, whatever a merge's toast offers")
+	assert.Zero(t, m.github.calls())
+
+	got, err = m.service().OfferFor(t.Context(), "acme-org/elsewhere")
+	require.NoError(t, err)
+	assert.Equal(t, AfterMerge{}, got, "no clone of it")
+
+	_, err = m.service().OfferFor(t.Context(), "sdk")
+	require.ErrorIs(t, err, ErrInvalidRequest)
+
+	m.tool.Off = true
+
+	got, err = m.service().OfferFor(t.Context(), "acme-org/sdk")
+	require.NoError(t, err)
+	assert.Equal(t, AfterMerge{}, got, "magex off")
+}
+
 func TestOfferAfterMergeReadsTheReleasePagesListFirst(t *testing.T) {
 	t.Parallel()
 

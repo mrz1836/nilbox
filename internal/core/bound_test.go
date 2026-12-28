@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/mrz1836/nilbox/internal/advisories"
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/autopilot"
@@ -849,17 +848,6 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		},
 		"advisories.Service.Open": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Advisories.Open(ctx, boundFork)
-		},
-		"advisories.Service.Unfinished": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
-			fork, err := repo.Parse(boundFork)
-			require.NoError(t, err)
-
-			advisories.RecordMerged(ctx, c.Advisories, map[repo.Name]time.Time{fork: time.Now()})
-
-			got, err := c.Advisories.Unfinished(ctx)
-			require.NotEmpty(t, got)
-
-			return got, err
 		},
 		"forkclones.Service.Found": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.ForkClones.Found(ctx)

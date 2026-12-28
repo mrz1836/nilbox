@@ -1,3 +1,4 @@
+import { cardRepo } from '../lib/finish'
 import { useState } from 'react'
 
 import { ruleFor } from '../lib/repoRules'
@@ -69,16 +70,16 @@ export function openOnGitHub(item: InboxItem, triage: TriageActions | undefined)
 // as the settings say, else the repository, when the settings haven't caught up with the
 // inbox yet.
 export function mutedTarget(item: InboxItem, rules: RepoRules): string {
-  const applied = ruleFor(rules, item.repo)
+  const applied = ruleFor(rules, cardRepo(item))
 
-  return applied.rule === 'muted' ? applied.target : item.repo
+  return applied.rule === 'muted' ? applied.target : cardRepo(item)
 }
 
 // pinnedTarget is the target whose rule pins an item, as mutedTarget finds a mute's.
 export function pinnedTarget(item: InboxItem, rules: RepoRules): string {
-  const applied = ruleFor(rules, item.repo)
+  const applied = ruleFor(rules, cardRepo(item))
 
-  return applied.rule === 'pinned' ? applied.target : item.repo
+  return applied.rule === 'pinned' ? applied.target : cardRepo(item)
 }
 
 export interface TriageControlsProps {

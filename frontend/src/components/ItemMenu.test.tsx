@@ -8,7 +8,7 @@ import type { TriageTab } from '../lib/triage'
 import type { AutopilotRoutine, InboxItem, RepoRules } from '../platform'
 import { deferred } from '../test/async'
 import { renderAt } from '../test/clock'
-import { autopilotMatch, details, explanation, item, routine, routineSpec } from '../test/fixtures'
+import { autopilotMatch, details, explanation, item, leftToFinish, routine, routineSpec } from '../test/fixtures'
 import { platform } from '../test/platform'
 import { editActionsOf, triageActionsOf } from '../test/query'
 import { AutopilotMenuContext, useRoutineMenu } from './autopilot/RoutineMenu'
@@ -877,3 +877,30 @@ function MakeRoutines({
     </AutopilotMenuContext>
   )
 }
+
+describe('ItemMenu, for a security advisory left to finish', () => {
+  it('offers the advisory and the inbox’s own actions, and no edit of the merged pull request', async () => {
+    const it = leftToFinish('release', { assigned: true })
+    const { triage, edits } = renderRow(it)
+    const menu = await openMenu()
+
+    expect(menu.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual([
+      'Open on GitHub',
+      'Copy link',
+      'Inbox actions',
+    ])
+
+    const actions = await openSubmenu('Inbox actions')
+    expect(actions.getByRole('menuitem', { name: 'Snooze' })).toBeInTheDocument()
+    expect(actions.getByRole('menuitem', { name: 'Dismiss' })).toBeInTheDocument()
+    expect(actions.getByRole('menuitem', { name: 'Refresh from GitHub' })).toBeInTheDocument()
+
+    const repository = await openSubmenu('Pin or mute repository')
+    await userEvent.click(repository.getByRole('menuitem', { name: 'Mute acme-org/example-repo' }))
+    expect(triage.onRepoRule, 'the public repository, not the private fork').toHaveBeenCalledExactlyOnceWith(
+      'acme-org/example-repo',
+      'muted',
+    )
+    expect(edits.onUnassign).not.toHaveBeenCalled()
+  })
+})

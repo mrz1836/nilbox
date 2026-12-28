@@ -3,7 +3,7 @@ import { use } from 'react'
 import { cardPictureKey, CardPicturesContext } from '../../lib/pictures'
 import type { InboxItem } from '../../platform'
 import { Picture } from '../Avatar'
-import { BotIcon, IssueIcon, PullRequestIcon } from '../icons'
+import { BotIcon, IssueIcon, MergeIcon, PullRequestIcon } from '../icons'
 
 // faces are the backings an author's initials can sit on, each from the theme's tokens,
 // spelled out in full so Tailwind finds them. A login always picks the same one.
@@ -37,18 +37,26 @@ export function initialsOf(login: string): string {
   return initials.toUpperCase()
 }
 
-// kindOf names what kind of item a card is, and the color its mark takes: green while
-// open, muted for a draft.
-function kindOf(item: InboxItem): { isPR: boolean; label: string; color: string } {
-  const isPR = item.kind === 'pr'
-  const label = isPR ? (item.isDraft ? 'Draft pull request' : 'Pull request') : 'Issue'
+// kindOf names what kind of item a card is, its mark, and the color that takes: green while
+// open, muted for a draft, and the info tone for a pull request that merged, whose security
+// advisory is left to finish.
+function kindOf(item: InboxItem): { label: string; color: string; Mark: typeof PullRequestIcon } {
+  if (item.kind !== 'pr') {
+    return { label: 'Issue', color: 'text-success', Mark: IssueIcon }
+  }
 
-  return { isPR, label, color: isPR && item.isDraft ? 'text-muted' : 'text-success' }
+  if (item.finish !== null) {
+    return { label: 'Merged pull request', color: 'text-info', Mark: MergeIcon }
+  }
+
+  return item.isDraft
+    ? { label: 'Draft pull request', color: 'text-muted', Mark: PullRequestIcon }
+    : { label: 'Pull request', color: 'text-success', Mark: PullRequestIcon }
 }
 
 // KindBadge tells a pull request from an issue at the avatar's corner.
 function KindBadge({ item }: { item: InboxItem }) {
-  const { isPR, label, color } = kindOf(item)
+  const { label, color, Mark } = kindOf(item)
 
   return (
     <span
@@ -57,7 +65,7 @@ function KindBadge({ item }: { item: InboxItem }) {
       title={label}
       className={`absolute -right-1 -bottom-1 z-10 grid size-4 place-items-center rounded-full bg-surface ${color}`}
     >
-      {isPR ? <PullRequestIcon className="size-3" /> : <IssueIcon className="size-3" />}
+      <Mark className="size-3" />
     </span>
   )
 }
@@ -65,11 +73,11 @@ function KindBadge({ item }: { item: InboxItem }) {
 // KindMark tells a pull request from an issue in a compact card's own column, where it
 // stands in for the avatar: the same mark and words as the avatar's badge.
 export function KindMark({ item }: { item: InboxItem }) {
-  const { isPR, label, color } = kindOf(item)
+  const { label, color, Mark } = kindOf(item)
 
   return (
     <span role="img" aria-label={label} title={label} className={`relative z-10 grid place-items-center ${color}`}>
-      {isPR ? <PullRequestIcon className="size-3.5" /> : <IssueIcon className="size-3.5" />}
+      <Mark className="size-3.5" />
     </span>
   )
 }

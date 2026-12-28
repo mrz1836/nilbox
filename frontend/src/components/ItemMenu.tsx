@@ -1,6 +1,7 @@
 import { use } from 'react'
 
 import { CardPrefsContext } from '../lib/cardPrefs'
+import { cardRepo } from '../lib/finish'
 import { joinList } from '../lib/format'
 import { nudgeable } from '../lib/nudge'
 import { orgOf, ownRule } from '../lib/repoRules'
@@ -206,7 +207,7 @@ function inboxActions(
   const repository: MenuItem = {
     label: 'Pin or mute repository',
     icon: <MuteIcon className={iconClass} />,
-    items: () => repoRuleItems(item.repo, triage),
+    items: () => repoRuleItems(cardRepo(item), triage),
   }
 
   if (tab === 'muted') {
@@ -402,15 +403,19 @@ export function ItemMenu({ item, tab, triage, edits, work, start }: ItemMenuProp
   const autopilot = use(AutopilotMenuContext)
   const { unread: unreadDots } = use(CardPrefsContext)
   const onOpen = edits.onOpen
+  // over is a merged pull request whose security advisory is left to finish: its menu is the
+  // inbox's own actions, and the advisory's.
+  const over = item.finish !== null
   const review: MenuItem[] =
     onOpen === undefined
       ? []
       : [
           {
-            label: item.kind === 'pr' ? 'Review…' : 'View issue…',
+            label: over ? 'Finish the advisory…' : item.kind === 'pr' ? 'Review…' : 'View issue…',
             icon: <EyeIcon className={iconClass} />,
-            title:
-              item.kind === 'pr'
+            title: over
+              ? 'See what is left before it is published, and do it here'
+              : item.kind === 'pr'
                 ? 'See its changes and approve, comment, or merge it here'
                 : 'Read its conversation, and comment on it or close it here',
             onSelect: () => {
@@ -441,7 +446,7 @@ export function ItemMenu({ item, tab, triage, edits, work, start }: ItemMenuProp
       divided: true,
       items: () => inboxActions(item, tab, triage, work, start, unreadDots),
     },
-    ...(autopilot === null
+    ...(autopilot === null || over
       ? []
       : [
           {
@@ -451,7 +456,7 @@ export function ItemMenu({ item, tab, triage, edits, work, start }: ItemMenuProp
             items: () => autopilotItems(item, autopilot),
           },
         ]),
-    ...githubEdits(item, edits, work, start),
+    ...(over ? [] : githubEdits(item, edits, work, start)),
   ]
   const editing = leaving(work)
 

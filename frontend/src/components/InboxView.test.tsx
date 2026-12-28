@@ -54,6 +54,9 @@ import {
   reviewTimeline,
   settings,
   snapshot,
+  advisory,
+  forkClone,
+  leftToFinish,
 } from '../test/fixtures'
 import { emit, listening, platform, send } from '../test/platform'
 import { InboxView, type Reveal } from './InboxView'
@@ -4160,5 +4163,132 @@ describe('InboxView’s Pinned group', () => {
       const next = await screen.findByRole('dialog', { name: 'Crash on start' })
       expect(within(next).getByText('1 of 1 in Pinned'), 'the next pinned card, not the list’s').toBeInTheDocument()
     })
+  })
+})
+
+describe('InboxView, with a security advisory left to finish', () => {
+  const card = leftToFinish('publish')
+  const name = 'GHSA-2c3f-4g5h-6j7m in acme-org/example-repo'
+
+  // showing answers every read of the advisory with it as overrides leave it.
+  function showing(overrides: Parameters<typeof advisory>[0]) {
+    const read = advisory({ state: 'draft', ...overrides })
+
+    platform.openAdvisory.mockResolvedValue(read)
+    platform.refreshAdvisory.mockResolvedValue(read)
+    platform.readAdvisoryAgain.mockResolvedValue(read)
+  }
+
+  it('counts its card in Yours, and holds off the party at nil', async () => {
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([card]) }))
+    render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
+
+    const yours = await section('Yours')
+    expect(yours.getByRole('tab', { name: /^Yours/ })).toHaveTextContent('1')
+    expect(yours.getByRole('listitem')).toHaveTextContent('Publish the advisory')
+    expect(platform.refreshAdvisory, 'the card alone asks GitHub nothing').not.toHaveBeenCalled()
+    expect(screen.queryByText(/inbox nil/i)).not.toBeInTheDocument()
+  })
+
+  it('opens its panel from the card, and keeps it as publishing takes the card away', async () => {
+    showing({
+      next: 'publish',
+      offers: [{ action: 'publish', label: 'Publish', enabled: true, reason: '' }],
+    })
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([card, item({ id: 2, title: 'Second' })]) }))
+    platform.foundForkClones.mockResolvedValue([forkClone()])
+    platform.actOnAdvisory.mockResolvedValue({
+      message: 'Published it',
+      advisory: advisory({ state: 'published', offers: [], next: '' }),
+    })
+    render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
+
+    await userEvent.click((await section('Yours')).getByRole('button', { name: 'Finish' }))
+
+    const dialog = within(await screen.findByRole('dialog', { name }))
+    await waitFor(() => {
+      expect(platform.markItemsSeen, 'opening it reads it').toHaveBeenCalledWith([90])
+    })
+    await userEvent.click(await dialog.findByRole('button', { name: 'Publish…' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /can’t be undone/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([item({ id: 2, title: 'Second' })]) }))
+    send('inbox:updated')
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole('dialog', { name })).toHaveTextContent('Published it')
+    expect(await dialog.findByRole('button', { name: 'Remove its clone…' })).toBeInTheDocument()
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('takes the review sheet’s place once the fix it shows merges', async () => {
+    const asked = item({
+      id: 90,
+      number: 1,
+      title: 'Bound the read',
+      repo: card.repo,
+      advisory: card.advisory,
+      advisoryRepo: card.advisoryRepo,
+    })
+    showing({ next: 'release', offers: [] })
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ reviewRequested: list([asked]) }))
+    render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
+
+    await userEvent.click((await section('Review requested')).getByRole('button', { name: 'Bound the read' }))
+    expect(await screen.findByText('1 of 1 in Review requested')).toBeInTheDocument()
+
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([leftToFinish('release')]) }))
+    send('inbox:updated')
+
+    expect(await screen.findByRole('dialog', { name })).toBeInTheDocument()
+    expect(screen.queryByText('1 of 1 in Review requested')).not.toBeInTheDocument()
+  })
+
+  it('is stepped past by a review sheet, which can’t show it', async () => {
+    const pulls = [item({ id: 1, authored: true }), card, item({ id: 3, number: 9, title: 'Third', authored: true })]
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list(pulls) }))
+    platform.openReview.mockImplementation((id) => Promise.resolve(review({ id, title: id === 3 ? 'Third' : 'First' })))
+    platform.refreshReview.mockImplementation((id) =>
+      Promise.resolve(review({ id, title: id === 3 ? 'Third' : 'First' })),
+    )
+    render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
+
+    await userEvent.click((await section('Yours')).getByRole('button', { name: 'Add the widget cache' }))
+    expect(await screen.findByText('1 of 2 in Yours')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByRole('heading', { name: 'Third' })).toBeInTheDocument()
+  })
+
+  it('opens the app’s own release sheet for the fix, while it waits on a release', async () => {
+    const offer = afterMerge({ offer: true, repo: 'acme-org/example-repo', dir: '~/projects/example-repo', branch: '' })
+    showing({ next: 'release', offers: [] })
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([leftToFinish('release')]) }))
+    platform.offerReleaseOf.mockResolvedValue(offer)
+    render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
+
+    await userEvent.click((await section('Yours')).getByRole('button', { name: 'Finish' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Release example-repo…' }))
+
+    expect(platform.offerReleaseOf).toHaveBeenCalledExactlyOnceWith('acme-org/example-repo')
+    expect(release).toHaveBeenCalledExactlyOnceWith(offer)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('reads the advisory again from the card’s menu, not the pull request that merged', async () => {
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([card]) }))
+    platform.readAdvisoryAgain.mockRejectedValue(new Error('GitHub can’t be reached.'))
+    render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
+
+    await userEvent.click((await section('Yours')).getByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Inbox actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Refresh from GitHub' }))
+
+    expect(platform.readAdvisoryAgain).toHaveBeenCalledExactlyOnceWith(card.repo)
+    expect(platform.refreshItem).not.toHaveBeenCalled()
+    expect(await screen.findByText(/GitHub can’t be reached/)).toBeInTheDocument()
   })
 })

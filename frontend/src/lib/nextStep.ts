@@ -33,6 +33,7 @@ export type Verb =
   | 'restore'
   | 'unmute'
   | 'nudge'
+  | 'finish'
 
 // StoryIcon is the mark before the story's words.
 export type StoryIcon = 'dot' | 'ping' | 'clock' | 'bolt' | 'archive'
@@ -46,6 +47,7 @@ export type Rule =
   | 'autopilot_needs_you'
   | 'session_failed'
   | 'agent_working'
+  | 'finish'
   | 'loading'
   | 'runs_held'
   | 'awaiting_author'
@@ -182,6 +184,20 @@ function itemStep({ item, backFromSnooze, nudge = noNudge }: StepInput): Step {
     quiet,
     situation,
   })
+
+  // Ahead of 5. The pull request merged, and the security advisory it fixed isn't published
+  // yet: what is left of it is the user's, whatever the pull request's details said last. The
+  // story says why it presses: anyone can read the fix, and nobody is told to update.
+  if (item.finish !== null) {
+    const left = 'fix is public'
+
+    return step(
+      'finish',
+      'yours',
+      story(item.finish.says, backFromSnooze ? wakeText(item) : left, backFromSnooze ? 'clock' : 'dot'),
+      'finish',
+    )
+  }
 
   // 5. The details haven't been read yet.
   if (d === null) {

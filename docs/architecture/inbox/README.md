@@ -5,11 +5,12 @@
 **In this folder:**
 
 - [The checks: held, approved, and replaced runs, and check names](checks.md)
+- [An advisory left to finish](finishing.md)
 
 These notes cover what the inbox does for Autopilot: the routines' searches, which each
-refresh reads after the inbox's own four searches, and the reads Autopilot makes through it.
-The inbox's own refresh, triage, edits, and the review sheet's Actor are described in the
-package's doc comments.
+refresh reads after the inbox's own four, and the reads Autopilot makes through it.
+Its refresh, triage, edits, and the review sheet's Actor are in the package's doc
+comments.
 
 ## Two lists from four searches
 

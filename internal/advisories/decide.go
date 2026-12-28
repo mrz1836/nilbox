@@ -1,10 +1,6 @@
 package advisories
 
-import (
-	"strings"
-
-	"github.com/mrz1836/nilbox/internal/textutil"
-)
+import "github.com/mrz1836/nilbox/internal/textutil"
 
 // Facts are what Decide knows of an advisory.
 type Facts struct {
@@ -247,21 +243,4 @@ func publishBlock(f Facts) string {
 	default:
 		return ""
 	}
-}
-
-// says is the step an unfinished advisory waits on, in a few words.
-func says(next StepID) string {
-	switch next {
-	case StepAccept:
-		return "needs accepting"
-	case StepRelease:
-		return "needs a release"
-	case StepVersions:
-		return "needs its versions"
-	case StepPublish:
-		return "ready to publish"
-	case StepReview, StepMerge, StepNone:
-	}
-
-	return strings.ToLower(label(StepPublish))
 }

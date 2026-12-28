@@ -86,6 +86,7 @@ const labels: Readonly<Record<Verb, string>> = {
   restore: 'Restore',
   unmute: 'Unmute',
   nudge: 'Nudge',
+  finish: 'Finish',
 }
 
 export interface PrimaryVerbProps {

@@ -182,20 +182,6 @@ type Advisory struct {
 	Stale bool `json:"stale"`
 }
 
-// Unfinished is an advisory whose fix merged and that isn't published yet.
-type Unfinished struct {
-	Fork string `json:"fork"`
-	Repo string `json:"repo"`
-	GHSA string `json:"ghsa"`
-
-	// Next is the step to do now, and Says it in a few words, as in "needs a release".
-	Next StepID `json:"next"`
-	Says string `json:"says"`
-
-	// MergedAt is when the fix merged, as RFC 3339.
-	MergedAt string `json:"mergedAt"`
-}
-
 // ActRequest asks for one action on the advisory of the private fork Fork.
 type ActRequest struct {
 	Fork   string `json:"fork"`

@@ -69,6 +69,7 @@ export function ReviewHeader({
             item={{
               advisory: review?.advisory?.ghsa ?? item?.advisory ?? '',
               advisoryRepo: review?.advisory?.repo ?? item?.advisoryRepo ?? '',
+              finish: null,
             }}
           />
           {item !== undefined && <TrustTag item={item} />}

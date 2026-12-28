@@ -229,6 +229,10 @@ type Config struct {
 	// inbox's own.
 	Keep ItemKeeper
 
+	// Finishing says what is left of the security advisories whose fixes merged, whose cards
+	// stay in Yours until they are finished (see finishing.go). Nil lists none.
+	Finishing FinishSource
+
 	// Marks names the items whose routine's Restore mark is still read, which the prune of
 	// old marks keeps (see pruneRestoreMarks). Nil keeps none.
 	Marks MarkKeeper
@@ -267,6 +271,7 @@ type Service struct {
 	seenSink    func()
 	keep        ItemKeeper
 	marks       MarkKeeper
+	finishing   FinishSource
 
 	// passes holds the watch pass worker's state (see watches.go).
 	passes watchPasses
@@ -330,7 +335,7 @@ func NewService(cfg Config) *Service {
 		db: cfg.Pool, q: queries.New(cfg.Pool), prefs: prefs.New(cfg.Pool, c), tokens: cfg.Tokens,
 		client: cfg.Client, clock: c, events: event.Or(cfg.Events), arrivals: cfg.Arrivals, outcomes: cfg.Outcomes,
 		usage: cfg.Usage, logger: logging.Or(cfg.Logger), watchSource: cfg.Watches, changedSink: cfg.Changed,
-		seenSink: cfg.Seen, keep: cfg.Keep, marks: cfg.Marks, passes: watchPasses{jobs: make(chan *watchJob, 1), ended: make(chan struct{})},
+		seenSink: cfg.Seen, keep: cfg.Keep, marks: cfg.Marks, finishing: cfg.Finishing, passes: watchPasses{jobs: make(chan *watchJob, 1), ended: make(chan struct{})},
 		merges: merges, closes: newCloseQueue(merges.wake),
 		order: orderOf(cfg.Store), progressEvery: progress.Every,
 	}

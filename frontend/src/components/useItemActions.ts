@@ -10,6 +10,7 @@ import { useClock } from '../lib/useNow'
 import {
   copyText,
   openExternal,
+  readAdvisoryAgain,
   setRepoRule,
   type InboxItem,
   type RepoRule,
@@ -386,6 +387,17 @@ export function useItemActions({
     // A refreshed item that is still open updates in place; one that is not leaves the
     // inbox, which the toast explains.
     onRefresh: async (item) => {
+      // What is left of a security advisory is the advisory's to say: its pull request merged.
+      if (item.finish !== null) {
+        const read = await attempt(readAdvisoryAgain(item.repo))
+
+        if (!read.ok) {
+          failed('refresh', item, read.error)
+        }
+
+        return
+      }
+
       const result = await refreshItem(item.id)
 
       if (!result.ok) {

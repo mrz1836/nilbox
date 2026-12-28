@@ -190,7 +190,10 @@ describe('CardActions', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Watch' }))
 
-    expect(within(screen.getByRole('dialog', { name: 'Agent sessions' })).getAllByRole('listitem')).toHaveLength(1)
+    // The panel's code loads as it opens.
+    expect(await within(screen.getByRole('dialog', { name: 'Agent sessions' })).findAllByRole('listitem')).toHaveLength(
+      1,
+    )
   })
 
   it.each(['terminal', 'watch'] as const)('has no %s without a session', (verb) => {
@@ -208,7 +211,10 @@ describe('CardActions', () => {
 
     await userEvent.click(what)
 
-    expect(within(screen.getByRole('dialog', { name: 'Agent sessions' })).getAllByRole('listitem')).toHaveLength(2)
+    // The panel's code loads as it opens.
+    expect(await within(screen.getByRole('dialog', { name: 'Agent sessions' })).findAllByRole('listitem')).toHaveLength(
+      2,
+    )
   })
 
   it.each([

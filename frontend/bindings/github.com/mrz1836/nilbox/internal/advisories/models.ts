@@ -286,23 +286,3 @@ export const StepState = {
     StepNow: "now",
     StepTodo: "todo",
 } as const;
-
-/**
- * Unfinished is an advisory whose fix merged and that isn't published yet.
- */
-export interface Unfinished {
-    "fork": string;
-    "repo": string;
-    "ghsa": string;
-
-    /**
-     * Next is the step to do now, and Says it in a few words, as in "needs a release".
-     */
-    "next": StepID;
-    "says": string;
-
-    /**
-     * MergedAt is when the fix merged, as RFC 3339.
-     */
-    "mergedAt": string;
-}

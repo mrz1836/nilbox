@@ -257,6 +257,18 @@ func entry(it inbox.Item) Entry {
 	number := "#" + strconv.Itoa(it.Number)
 	title := strings.Join(strings.Fields(it.Title), " ")
 
+	// What is left of an advisory is the public repository's, and the step says more than
+	// the number of a pull request that merged.
+	if it.Finish != nil {
+		public := it.AdvisoryRepo[strings.LastIndexByte(it.AdvisoryRepo, '/')+1:]
+
+		return Entry{
+			ItemID:  it.ID,
+			Label:   public + " · " + it.Finish.Says + ": " + textutil.Truncate(title, maxTitleRunes),
+			Tooltip: it.AdvisoryRepo + " " + it.Advisory + ": " + title,
+		}
+	}
+
 	return Entry{
 		ItemID:  it.ID,
 		Label:   name + " " + number + " · " + textutil.Truncate(title, maxTitleRunes),

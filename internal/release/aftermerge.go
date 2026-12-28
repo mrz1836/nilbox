@@ -79,6 +79,29 @@ func (s *Service) OfferAfterMerge(ctx context.Context, owner, name, base string)
 	return AfterMerge{Offer: true, Repo: full.String(), Dir: paths.Tilde(dir, s.home), Branch: base}, nil
 }
 
+// OfferFor answers whether the app can release fullName, "owner/name", for what waits on a
+// release of it, as a security advisory whose fix merged does: magex is usable, and a clone in
+// the repository locations has the repository as its GitHub origin. Its Branch is "", the
+// default branch, where the sheet starts. It takes no account of the setting, which is a
+// merge's toast's alone, and asks GitHub nothing, as OfferAfterMerge.
+func (s *Service) OfferFor(ctx context.Context, fullName string) (AfterMerge, error) {
+	name, err := repo.Parse(strings.TrimSpace(fullName))
+	if err != nil {
+		return AfterMerge{}, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+	}
+
+	if s.tools == nil || !s.tools.ReleaseTool(ctx).Usable() {
+		return AfterMerge{}, nil
+	}
+
+	dir, err := s.mergeClone(ctx, name)
+	if err != nil || dir == "" {
+		return AfterMerge{}, err
+	}
+
+	return AfterMerge{Offer: true, Repo: name.String(), Dir: paths.Tilde(dir, s.home)}, nil
+}
+
 // mergeClone finds the clone of name for a merge's offer, or "" when it finds none,
 // reading as little as it can, since a merge asks on every merge: the Release page's
 // clones, when it listed the repository locations as set now, and else only the folders

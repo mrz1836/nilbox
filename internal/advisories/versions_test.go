@@ -115,7 +115,7 @@ func TestWithVersionsKeepsAllElseOfAPackage(t *testing.T) {
 		{Ecosystem: "go", Name: "example.com/b", Range: "< 2.0.0", Patched: "2.0.0"},
 	}
 	want := []Package{
-		{Ecosystem: "go", Name: "example.com/a", Range: " < 1.2.1 ", Patched: "v1.2.1"},
+		{Ecosystem: "go", Name: "example.com/a", Range: " < 1.2.1 ", Patched: fixTag},
 		{Ecosystem: "go", Name: "example.com/b", Range: "< 2.0.0", Patched: "2.0.0"},
 	}
 

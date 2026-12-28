@@ -15,7 +15,7 @@ func TestTheVersionsAreSuggestedThenSetWhole(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.ready("v1.2.1", "")
+	h.ready(fixTag, "")
 
 	a := h.read(t)
 	assert.Equal(t, StepVersions, a.Next)
@@ -37,7 +37,7 @@ func TestVersionsAreSetOnlyOnTheAdvisoryTheUserSaw(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.ready("v1.2.1", "")
+	h.ready(fixTag, "")
 	a := h.read(t)
 	req := ActRequest{Fork: testFork, Action: ActionVersions, Packages: a.Suggested, UpdatedAt: a.UpdatedAt}
 
@@ -59,7 +59,7 @@ func TestPublishNeedsTheTickAndSendsOnce(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.ready("v1.2.1", "1.2.1")
+	h.ready(fixTag, "1.2.1")
 	a := h.read(t)
 	require.Equal(t, StepPublish, a.Next)
 
@@ -80,9 +80,7 @@ func TestPublishNeedsTheTickAndSendsOnce(t *testing.T) {
 	assert.Equal(t, StepNone, res.Advisory.Next)
 	assert.Equal(t, "Published GHSA-2c3f-4g5h-6j7m of acme-org/example-repo", res.Message)
 
-	list, err := h.svc.Unfinished(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, list)
+	h.nothingLeft(t)
 
 	req.UpdatedAt = res.Advisory.UpdatedAt
 
@@ -151,7 +149,7 @@ func TestPublishDecidesOnWhatGitHubSaysNow(t *testing.T) {
 			}
 
 			h := newHarness(t)
-			h.ready("v1.2.1", patched)
+			h.ready(fixTag, patched)
 			a := h.read(t)
 
 			tt.change(h.github)

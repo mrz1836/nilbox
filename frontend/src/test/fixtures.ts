@@ -45,6 +45,7 @@ import type {
   AgentSession,
   FixItem,
   FixPass,
+  FinishStep,
   FixVerdict,
   ForkClone,
   AgentInfo,
@@ -337,6 +338,7 @@ export function item(overrides: Partial<InboxItem> = {}): InboxItem {
     repo: 'acme-org/example-repo',
     advisory: '',
     advisoryRepo: '',
+    finish: null,
     author: 'octo-user',
     updatedAt: '2026-06-15T09:00:00Z',
     unread: false,
@@ -5022,6 +5024,32 @@ export function advisory(overrides: Partial<Advisory> = {}): Advisory {
     stale: false,
     ...overrides,
   }
+}
+
+// leftToFinish is the card of a pull request on that advisory's private fork, #1, which merged
+// while the advisory still waits on step.
+export function leftToFinish(step: FinishStep = 'release', overrides: Partial<InboxItem> = {}): InboxItem {
+  const says: Readonly<Record<FinishStep, string>> = {
+    accept: 'Accept the report',
+    release: 'Release the fix',
+    versions: 'Set the versions',
+    publish: 'Publish the advisory',
+  }
+
+  return item({
+    id: 90,
+    number: 1,
+    title: 'Bound the read',
+    repo: 'acme-org/example-repo-ghsa-2c3f-4g5h-6j7m',
+    url: 'https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m',
+    advisory: 'GHSA-2c3f-4g5h-6j7m',
+    advisoryRepo: 'acme-org/example-repo',
+    finish: { step, says: says[step], mergedAt: '2026-06-15T09:00:00Z' },
+    author: 'octo-other',
+    trust: 'outside',
+    trusted: false,
+    ...overrides,
+  })
 }
 
 // forkClone is a clone of that advisory's private fork, which has done its job.

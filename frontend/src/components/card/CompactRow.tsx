@@ -1,5 +1,6 @@
 import { use, type ReactNode } from 'react'
 
+import { cardRepo, opensWords } from '../../lib/finish'
 import { HiddenLabelsContext } from '../../lib/labels'
 import type { Step } from '../../lib/nextStep'
 import { leavingWords, type RowWork, type StartWork } from '../../lib/rowWork'
@@ -71,13 +72,14 @@ function Repo({
   item: InboxItem
   onFilterBy: ((key: string, value: string) => void) | undefined
 }) {
-  const slash = item.repo.indexOf('/')
+  const repo = cardRepo(item)
+  const slash = repo.indexOf('/')
 
   return (
     <span data-repo className="relative z-10 min-w-0 truncate text-xs text-muted @max-4xl:hidden">
-      <FilterText filterKey="repo" value={item.repo} name="repository" onFilterBy={onFilterBy}>
-        <span className="opacity-60">{item.repo.slice(0, slash + 1)}</span>
-        {item.repo.slice(slash + 1)}
+      <FilterText filterKey="repo" value={repo} name="repository" onFilterBy={onFilterBy}>
+        <span className="opacity-60">{repo.slice(0, slash + 1)}</span>
+        {repo.slice(slash + 1)}
       </FilterText>
     </span>
   )
@@ -154,6 +156,8 @@ export function CompactRow({
   const opens = onOpen !== undefined
   const going = leavingWords(work, item)
   const isPR = item.kind === 'pr'
+  // over is a merged pull request whose security advisory is left to finish: only that shows.
+  const over = item.finish !== null
 
   // hoverRow is the card's hover row, holding the agent's slot when there is one.
   const hoverRow = (agent?: ReactNode) => (
@@ -221,7 +225,7 @@ export function CompactRow({
         <button
           type="button"
           data-card-title
-          title={opens ? `${item.title}\n${isPR ? 'Review' : 'Read'} it here; ⌘-click opens GitHub` : item.title}
+          title={opens ? `${item.title}\n${opensWords(item)} here; ⌘-click opens GitHub` : item.title}
           onClick={(e) => {
             if (opens && !e.metaKey) {
               onOpen(item, tab)
@@ -244,11 +248,11 @@ export function CompactRow({
           onClick={onTogglePeek}
           className="absolute inset-0 z-0"
         />
-        <span className="shrink-0 text-xs text-muted tabular-nums">#{item.number}</span>
-        <LinkChip item={item} compact />
+        {over || <span className="shrink-0 text-xs text-muted tabular-nums">#{item.number}</span>}
+        {over || <LinkChip item={item} compact />}
         <AdvisoryIcon item={item} />
-        <MergeBotIcon item={item} />
-        {item.kind === 'pr' && <FixMark repo={item.repo} number={item.number} />}
+        {over || <MergeBotIcon item={item} />}
+        {isPR && !over && <FixMark repo={item.repo} number={item.number} />}
         {item.details !== null && <LabelDots labels={item.details.labels} />}
         {isPinned(item) && <PinGlyph item={item} rules={triage?.repoRules} />}
         {unread && <UnreadDot />}
@@ -260,14 +264,16 @@ export function CompactRow({
       </div>
       <div className="grid grid-cols-2 place-items-center">
         <span data-risk className="grid place-items-center">
-          <RiskIcon item={item} />
+          {over || <RiskIcon item={item} />}
         </span>
         <span data-security className="grid place-items-center">
-          <SecurityChip itemId={item.id} look="icon" />
+          {over || <SecurityChip itemId={item.id} look="icon" />}
         </span>
       </div>
       <div className="flex justify-end">{isPR ? <MiniTrack item={item} /> : <IssueTrack item={item} />}</div>
-      <div className="min-w-0 @max-4xl:hidden">{isPR ? <SizeGrade item={item} /> : <IssueGrade item={item} />}</div>
+      <div className="min-w-0 @max-4xl:hidden">
+        {over || (isPR ? <SizeGrade item={item} /> : <IssueGrade item={item} />)}
+      </div>
       <span className="text-right text-xs text-muted tabular-nums @max-3xl:hidden">
         <RelativeTime iso={item.updatedAt} show={formatAge} />
       </span>
