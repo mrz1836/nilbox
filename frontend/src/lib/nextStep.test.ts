@@ -860,6 +860,11 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
     { rule: 'ready', edge: 'ready', text: 'Approved · ready to merge', primary: 'merge' },
   ],
   [
+    '15 approved on a security advisory’s private fork, which GitHub merges from the advisory',
+    input({ item: mine({ advisory: 'GHSA-2c3f-4g5h-6j7m', advisoryRepo: 'acme-org/example-repo' }) }),
+    { rule: 'ready', edge: 'ready', text: 'Approved', detail: 'merges from its security advisory', primary: 'open' },
+  ],
+  [
     '15 ready to merge, back early',
     input({ item: mine({ wokeBy: woke }), backFromSnooze: true }),
     {

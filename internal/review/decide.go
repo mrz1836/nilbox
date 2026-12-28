@@ -27,6 +27,8 @@ import (
 //     the button of the user's own draft, and a pull request that isn't one offers to be
 //     turned back into a draft, never the button; each only to its author or a user with
 //     write access, as GitHub lets no one else.
+//   - Nothing merges a pull request on a security advisory's private fork, nor updates its
+//     branch: GitHub merges every open one there at once, from the advisory's page.
 //   - Nobody approves or requests changes on their own pull request.
 //   - A pending review on GitHub blocks every review.
 //   - Nothing closes a pull request but the user's confirmed choice: a close is never the
@@ -40,6 +42,10 @@ type Facts struct {
 	Mine bool
 
 	Draft bool
+
+	// Advisory reports a pull request on a security advisory's temporary private fork,
+	// which GitHub merges only from the advisory's page.
+	Advisory bool
 
 	// PendingReview reports a review of the user's started on GitHub and not submitted.
 	PendingReview bool
@@ -421,14 +427,16 @@ func reviewLabel(action Action) string {
 	return "Approve"
 }
 
-// mergeBlock is why nothing can merge the pull request at all, or "": a draft, a merge
-// queue, or no write access.
+// mergeBlock is why nothing can merge the pull request at all, or "": a draft, a security
+// advisory's private fork, a merge queue, or no write access.
 func (d decider) mergeBlock() string {
 	f := d.f
 
 	switch {
 	case f.Draft:
 		return "It's a draft."
+	case f.Advisory:
+		return github.AdvisoryForkMerge
 	case f.MergeQueue:
 		return fmt.Sprintf("%s merges through its merge queue; add it to the queue on GitHub.", base(f))
 	case !f.CanWrite:
@@ -687,8 +695,12 @@ const dependabotUpdateWarning = "Dependabot stops rebasing a pull request once s
 // rules hold it back for it or the compare counted commits it lacks, is offered anyway,
 // with why the user can't, unless it is Dependabot's, which the rebase keeps up to date. On
 // Dependabot's pull request it warns first, so it asks first: Dependabot stops rebasing a
-// branch someone else changed.
+// branch someone else changed. On a security advisory's private fork it is never offered.
 func (d decider) updateBranch() Offer {
+	if d.f.Advisory {
+		return Offer{}
+	}
+
 	behind := d.f.MergeState == github.MergeStateBehind || d.f.BehindBy > 0
 	if !d.f.CanUpdateBranch && (!behind || d.f.Dependabot) {
 		return Offer{}
@@ -845,33 +857,63 @@ func chooseMethod(allowed []MergeMethod, pref MethodPref, auto, viewer MergeMeth
 
 // readiness says how close the pull request is to merging.
 func readiness(f Facts) Readiness {
-	needs := needsOf(f)
-	r := Readiness{Needs: needs}
+	r := Readiness{Needs: needsOf(f)}
 
 	switch {
 	case f.Closed:
 		r.State, r.Sentence = ReadyClosed, "No longer open"
 	case f.Draft:
 		r.State, r.Sentence = ReadyDraft, "Draft"
-	case f.MergeQueue:
-		r.State, r.Sentence = ReadyQueue, "Merges through the merge queue"
-	case f.MergeState == github.MergeStateDirty:
-		r.State, r.Sentence = ReadyConflicts, "Conflicts with "+base(f)
-	case f.MergeState == github.MergeStateBehind:
-		r.State, r.Sentence = ReadyBehind, "Behind "+base(f)
-	case f.AutoMerge != "":
-		r.State, r.Sentence = ReadyAutoMerge, "Auto-merge is on"+waitingOn(needs)
-	case mergesClean(f):
-		r.State, r.Sentence = ReadyMerge, "Ready to merge"
-	case f.MergeState == github.MergeStateUnstable:
-		r.State, r.Sentence = ReadyUnstable, "Ready to merge · "+unstableNote(f)
-	case f.MergeState == github.MergeStateBlocked:
-		r.State, r.Sentence = ReadyBlocked, blockedSentence(f, needs)
+	case f.Advisory:
+		r.State, r.Sentence = advisoryReadiness(f, r.Needs)
 	default:
-		r.State, r.Sentence = ReadyUnknown, "Checking whether it can merge"
+		r.State, r.Sentence = mergeReadiness(f, r.Needs)
 	}
 
 	return r
+}
+
+// checkingMerge is the readiness of a pull request GitHub hasn't said the merge state of.
+const checkingMerge = "Checking whether it can merge"
+
+// mergeReadiness says where an open pull request that isn't a draft stands, by its merge
+// state and what it still needs.
+func mergeReadiness(f Facts, needs []string) (ReadyState, string) {
+	switch {
+	case f.MergeQueue:
+		return ReadyQueue, "Merges through the merge queue"
+	case f.MergeState == github.MergeStateDirty:
+		return ReadyConflicts, "Conflicts with " + base(f)
+	case f.MergeState == github.MergeStateBehind:
+		return ReadyBehind, "Behind " + base(f)
+	case f.AutoMerge != "":
+		return ReadyAutoMerge, "Auto-merge is on" + waitingOn(needs)
+	case mergesClean(f):
+		return ReadyMerge, "Ready to merge"
+	case f.MergeState == github.MergeStateUnstable:
+		return ReadyUnstable, "Ready to merge · " + unstableNote(f)
+	case f.MergeState == github.MergeStateBlocked:
+		return ReadyBlocked, blockedSentence(f, needs)
+	default:
+		return ReadyUnknown, checkingMerge
+	}
+}
+
+// advisoryReadiness says where a pull request on a security advisory's private fork stands,
+// by what it still needs. The branch rules GitHub counts in its merge state are the public
+// repository's, which the advisory's own merge doesn't wait on, and no required check of
+// theirs ever runs on the fork: only its conflicts and its reviews say whether it is ready.
+func advisoryReadiness(f Facts, needs []string) (ReadyState, string) {
+	switch {
+	case f.MergeState == "" || f.MergeState == github.MergeStateUnknown:
+		return ReadyUnknown, checkingMerge
+	case f.MergeState == github.MergeStateDirty:
+		return ReadyConflicts, "Conflicts with " + base(f)
+	case len(needs) == 0:
+		return ReadyMerge, "Ready to merge from its security advisory"
+	default:
+		return ReadyBlocked, upperFirst(strings.Join(needs, " · ")) + " · then it merges from its security advisory"
+	}
 }
 
 // optionalFailing counts the failing checks that aren't required, and optionalPending

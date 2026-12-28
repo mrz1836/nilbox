@@ -328,6 +328,14 @@ export interface Item {
     "author": string;
 
     /**
+     * Advisory is the GHSA ID of the security advisory whose temporary private fork Repo
+     * is, and AdvisoryRepo the public repository that advisory is for, "owner/name"; "" for
+     * an item of any other repository (see repo.Name.Advisory).
+     */
+    "advisory": string;
+    "advisoryRepo": string;
+
+    /**
      * UpdatedAt is the item's last activity on GitHub, as RFC 3339.
      */
     "updatedAt": string;

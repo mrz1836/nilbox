@@ -628,6 +628,26 @@ describe('ItemRow chips', () => {
     expect(shown(worktree({ agent: 'codex', lastLaunchedAt: '2026-06-15T09:00:00Z' }))).toBeNull()
   })
 
+  it('marks a pull request on a security advisory’s private fork, ahead of its risk', () => {
+    const advisory = { advisory: 'GHSA-2c3f-4g5h-6j7m', advisoryRepo: 'acme-org/example-repo' }
+    mountCard(asked({ ...advisory, trust: 'outside', trusted: false }))
+
+    const chip = screen.getByTitle(/^Fixes GHSA-2c3f-4g5h-6j7m, a security advisory of acme-org\/example-repo/)
+    expect(chip).toHaveTextContent('Private advisory')
+    expect(chip).toHaveClass('text-info')
+    expect(screen.getByText('Private advisory')).toHaveClass('@max-3xl:sr-only')
+    expect(
+      chip.compareDocumentPosition(screen.getByText('Outside contributor')) & Node.DOCUMENT_POSITION_FOLLOWING,
+      'before the risk chip',
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('marks no other pull request as a private advisory', () => {
+    mountCard(asked())
+
+    expect(screen.queryByText('Private advisory')).not.toBeInTheDocument()
+  })
+
   it('marks a pull request a listed auto-merge bot approved, first among the chips, naming the bot', () => {
     const rows: AutopilotRows = { names: new Map(), chips: new Map([[1, autopilotMatch()]]) }
     const { unmount } = renderAt(

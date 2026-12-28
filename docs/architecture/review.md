@@ -32,6 +32,17 @@ cache keeps it (`pullContext.BehindBy`, 0 in an older build's), and `Review.Behi
 only while the readiness is `behind`. Update branch merges the base in (REST `PUT
 .../update-branch`, pinned with `expected_head_sha`); it never rebases.
 
+**A security advisory's private fork merges from its advisory alone.** `Review.Advisory` (`AdvisoryFork`:
+the GHSA ID, the public repository, and the advisory's page) is set by the repository's name
+(`repo.Name.Advisory`), and `Facts.Advisory` with it. There `mergeBlock`, which all six merge offers go
+through, answers `github.AdvisoryForkMerge`, so none is ever enabled, for the window and Autopilot alike;
+`updateBranch` isn't offered; and `advisoryReadiness` goes by the reviews alone, since the merge state
+counts the public repository's branch rules, which the advisory's merge doesn't wait on. Beneath it, the
+client refuses all three itself ([internal/github](budget-and-github/README.md#a-security-advisorys-temporary-private-fork)).
+`compareHeadOf` compares nothing: GitHub answers the pull request's base as the public repository's
+branch, and resolves `refs/pull/<n>/head` there, to an unrelated pull request of the same number, whose
+count reads as hundreds of commits behind. `fill` drops such a count from an older build's cache.
+
 Once the author pushed since the user requested changes (`Facts.ChangesRequestedSince`: `YourReview`
 is CHANGES_REQUESTED with a `Since`), `rerequest_review` ("Re-request my review") is offered on
 someone else's pull request, disabled while the card's `review_users` name the user already

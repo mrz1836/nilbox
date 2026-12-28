@@ -66,6 +66,7 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [Reviewing a pull request](guide/reviewing-a-pull-request.md) | The review sheet: what it shows, its one button, its notices, merges, held runs, assignees, line comments |
 | [Fixing a pull request](guide/fixing-a-pull-request.md) | Review & fix: the agent fixes what it finds, the Fix tab, the review it recommends, and telling the author |
+| [Security advisory pull requests](guide/security-advisories.md) | A pull request on an advisory's private fork: why nothing merges it here, the clone it needs, and what its agent is told |
 | [Reading an issue](guide/reading-an-issue.md)        | The issue sheet: what it shows, commenting and closing, labels and assignees                  |
 
 ### Coding agents

@@ -565,6 +565,14 @@ describe('CompactRow', () => {
     expect(shownDots[1]).toHaveStyle({ backgroundColor: '#a2eeef' })
   })
 
+  it('marks a pull request on a security advisory’s private fork with its lock alone', () => {
+    mountCompact(asked({ advisory: 'GHSA-2c3f-4g5h-6j7m', advisoryRepo: 'acme-org/example-repo' }))
+
+    const icon = screen.getByRole('img', { name: 'Private advisory' })
+    expect(icon).toHaveAttribute('title', expect.stringContaining('Fixes GHSA-2c3f-4g5h-6j7m') as string)
+    expect(icon).toHaveTextContent('')
+  })
+
   it('marks a pull request a listed auto-merge bot approved with its icon alone, naming the bot', () => {
     mountCompact(asked({ details: details({ mergeBot: 'acme-org-automerge' }) }))
 

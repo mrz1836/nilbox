@@ -140,6 +140,14 @@ function noCloneOf(target: CloneTarget): string {
   return `No local clone of ${target.repo}${looked}`
 }
 
+// privateForkWords says why a security advisory's private fork takes a clone of its own, after
+// noCloneOf's sentence, or '' for any other item's repository.
+function privateForkWords(item: InboxItem): string {
+  return item.advisory === ''
+    ? ''
+    : ` It’s the private fork for ${item.advisory}, so it needs a clone of its own, where a push stays private instead of going to the public ${item.advisoryRepo}.`
+}
+
 // Saved is the last save of a launch's choices as defaults, which Undo takes back: the
 // defaults it saved over (owner and name; name is '' for the owner's), what was stored
 // there before, or undefined for nothing, and the choices it saved, which Undo brings back.
@@ -684,6 +692,7 @@ export function LaunchControls({
             {state.target.taken
               ? `${noCloneOf(state.target)}, and ${state.target.dir} already exists, so it can’t be cloned there.`
               : `${noCloneOf(state.target)}.`}
+            {privateForkWords(item)}
           </p>
           {!state.target.taken && (
             <button

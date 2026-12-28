@@ -35,7 +35,8 @@ Cards** can make every card one line instead (**Compact cards**, below).
   its story would begin in its list (**Back tomorrow, 6:45 PM · Waiting on the author**).
   Then the byline: the repository and number, the author (**you** for your own; hover it for your login, and it still
   filters by the login), why it is yours (**via @team** for a review asked of a team,
-  **assigned** when it is assigned to you, in either list), and how long ago it last changed. Then, only when there is something to say, one
+  **assigned** when it is assigned to you, in either list), and how long ago it last changed. Then, only when there is something to say, a blue
+  🔒 **Private advisory** chip on a [security advisory's private fork](security-advisories.md), one
   risk chip for who opened it and the [sensitive files](sensitive-files.md) it changes (such as
   **Outside · Workflows**, or **Untrusted bot · Not all files checked**; click it for the
   files), the 🛡 chip of a pull request that relates to a security alert, while the

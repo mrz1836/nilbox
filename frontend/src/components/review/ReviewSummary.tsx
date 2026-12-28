@@ -443,7 +443,11 @@ function Checks({ review, mark, ignored, onIgnore }: IgnoreProps & { review: Rev
   if (checks.length === 0 && summary.total === 0) {
     return (
       <>
-        <p className="text-xs text-muted">No checks on this commit.</p>
+        <p className="text-xs text-muted">
+          {review.advisory === null
+            ? 'No checks on this commit.'
+            : 'GitHub runs no checks on a security advisory’s private fork, so nothing has tested this commit. Run the repository’s own checks before you approve it.'}
+        </p>
         {age}
         <Unrun unrun={unrun} />
         <Ignored review={review} ignored={ignored} onIgnore={onIgnore} />
@@ -830,11 +834,32 @@ function Closes({ review }: { review: Review }) {
 }
 
 // Readiness says how close the pull request is to merging, in one line, as in "An approval
-// · auto-merge available". The sheet keeps it in view above the summary, which scrolls.
+// · auto-merge available". The sheet keeps it in view above the summary, which scrolls. On a
+// security advisory's private fork it links to the advisory's page, the one place GitHub
+// merges it.
 export function Readiness({ review }: { review: Review }) {
-  const { readiness } = review
+  const { advisory, readiness } = review
 
-  return <p className={`text-sm font-medium ${toneText[readyTone[readiness.state]]}`}>{readiness.sentence}</p>
+  return (
+    <>
+      <p className={`text-sm font-medium ${toneText[readyTone[readiness.state]]}`}>{readiness.sentence}</p>
+      {advisory !== null && (
+        <p className="text-xs">
+          <button
+            type="button"
+            title={advisory.url}
+            onClick={() => {
+              openExternal(advisory.url)
+            }}
+            className={quietButtonClass}
+          >
+            <ExternalIcon className="size-3" />
+            Open {advisory.ghsa} on GitHub
+          </button>
+        </p>
+      )}
+    </>
+  )
 }
 
 // ReviewSummary sums up a pull request in a few lines: what kind of change it is and where,

@@ -104,6 +104,12 @@ type Item struct {
 	Repo   string `json:"repo"`
 	Author string `json:"author"`
 
+	// Advisory is the GHSA ID of the security advisory whose temporary private fork Repo
+	// is, and AdvisoryRepo the public repository that advisory is for, "owner/name"; "" for
+	// an item of any other repository (see repo.Name.Advisory).
+	Advisory     string `json:"advisory"`
+	AdvisoryRepo string `json:"advisoryRepo"`
+
 	// UpdatedAt is the item's last activity on GitHub, as RFC 3339.
 	UpdatedAt string `json:"updatedAt"`
 
@@ -973,6 +979,13 @@ func (r *itemRow) item(scope fileScope, viewer string, cards cardRules) Item {
 	isPR := r.Kind == item.KindPR
 	author := trust.Author{Login: r.AuthorLogin, Type: r.AuthorType, Association: r.AuthorAssociation}
 	class := scope.policy.Classify(author, isPR, r.IsCrossRepository)
+	name := repo.Name{Owner: r.RepoOwner, Repo: r.RepoName}
+	advisoryRepo := ""
+
+	parent, ghsa, advisory := name.Advisory()
+	if advisory {
+		advisoryRepo = parent.String()
+	}
 
 	return Item{
 		ID:                r.ID,
@@ -980,7 +993,9 @@ func (r *itemRow) item(scope fileScope, viewer string, cards cardRules) Item {
 		Number:            r.Number,
 		Title:             r.Title,
 		URL:               r.URL,
-		Repo:              repo.Name{Owner: r.RepoOwner, Repo: r.RepoName}.String(),
+		Repo:              name.String(),
+		Advisory:          ghsa,
+		AdvisoryRepo:      advisoryRepo,
 		Author:            r.AuthorLogin,
 		UpdatedAt:         clock.Format(r.ItemUpdatedAt),
 		Unread:            r.unread(),

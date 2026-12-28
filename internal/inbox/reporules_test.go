@@ -74,6 +74,24 @@ func TestSnapshotMarksEachItemsRepoRuleAndPinsItsRepositorysItems(t *testing.T) 
 	assert.Equal(t, []string{"#2 ", "#5 ", "#4 ", "#3 ", "#1 "}, rulesOf(snap.Yours), "taking the rules off")
 }
 
+func TestSnapshotNamesTheAdvisoryAForksItemIsFor(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	snap := h.seed(t, nil, nil, []github.Item{
+		inRepo(acmeOrg, "example-repo", 1, true),
+		inRepo(acmeOrg, "example-repo-ghsa-2c3f-4g5h-6j7m", 2, true),
+	})
+
+	fork := itemByNumber(t, snap.Yours, 2)
+	assert.Equal(t, "GHSA-2c3f-4g5h-6j7m", fork.Advisory)
+	assert.Equal(t, "acme-org/example-repo", fork.AdvisoryRepo)
+
+	other := itemByNumber(t, snap.Yours, 1)
+	assert.Empty(t, other.Advisory)
+	assert.Empty(t, other.AdvisoryRepo)
+}
+
 func TestAMutedItemNeedsNoOne(t *testing.T) {
 	t.Parallel()
 

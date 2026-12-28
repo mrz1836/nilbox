@@ -364,7 +364,11 @@ function itemStep({ item, backFromSnooze, nudge = noNudge }: StepInput): Step {
 
   // 15 to 19. Not the user's move, or one ready to make.
   if (mine && ready) {
-    return step('ready', 'ready', woken('Approved · ready to merge', '', 'dot'), 'merge')
+    // GitHub merges a security advisory's private fork only from the advisory's page, which
+    // the sheet links to (Readiness).
+    return item.advisory === ''
+      ? step('ready', 'ready', woken('Approved · ready to merge', '', 'dot'), 'merge')
+      : step('ready', 'ready', woken('Approved', 'merges from its security advisory', 'dot'), 'open')
   }
 
   if (d.autoMerge !== '') {
