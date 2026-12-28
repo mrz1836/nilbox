@@ -265,41 +265,35 @@ func TestUnlabelingOnAnAdvisoryForkALabelTheRepositoryLacksLeavesItAsItIs(t *tes
 	assert.Len(t, rec.all(), 1)
 }
 
-func TestCommentingOnAnAdvisoryForkGoesThroughGraphQL(t *testing.T) {
+func TestCommentingOnAnAdvisoryForkGoesOnItsAdvisory(t *testing.T) {
 	t.Parallel()
 
-	client, rec := forkServer(t, forkAnswers{
-		forkIDsAnswer(forkPull(`[]`, `[]`), "", ""),
-		`{"data":{"addComment":{"commentEdge":{"node":{"fullDatabaseId":"4123456789012","url":` +
-			`"https://github.com/acme-org/` + forkRepo + `/pull/1#issuecomment-4123456789012","createdAt":"2026-12-21T23:55:00Z"}}}}}`,
-	})
+	const url = "https://github.com/acme-org/example-repo/security/advisories/GHSA-2c3f-4g5h-6j7m#advisory-comment-9"
+
+	client, rec := writeServer(t, ResourceCore, http.StatusCreated,
+		`{"id":9,"html_url":"`+url+`","body":"I'm reviewing this","created_at":"2026-12-28T19:11:05Z"}`, nil)
 	gate := &fakeGate{}
 	client.Writes = gate
 
-	comment, err := client.AddComment(t.Context(), NewToken(fakeToken), forkRef(), "Thanks for the fix!")
+	comment, err := client.AddComment(t.Context(), NewToken(fakeToken), forkRef(), "I'm reviewing this")
 	require.NoError(t, err)
-	assert.Equal(t, &Comment{
-		ID:        4123456789012,
-		URL:       "https://github.com/acme-org/" + forkRepo + "/pull/1#issuecomment-4123456789012",
-		CreatedAt: time.Date(2026, 12, 21, 23, 55, 0, 0, time.UTC),
-	}, comment)
+	assert.Equal(t, &Comment{ID: 9, URL: url, CreatedAt: time.Date(2026, 12, 28, 19, 11, 5, 0, time.UTC)}, comment)
 
 	sent := rec.all()
-	require.Len(t, sent, 2)
-	assert.Contains(t, sent[1].body["query"], "addComment")
-	assert.Equal(t, map[string]any{"id": forkPullID, "body": "Thanks for the fix!"}, sent[1].body["variables"])
-	assert.Equal(t, []string{ResourceGraphQL}, gate.allowed)
+	require.Len(t, sent, 1, "GitHub takes no comment on the fork, so it isn't asked")
+	assert.Equal(t, http.MethodPost, sent[0].method)
+	assert.Equal(t, advisoryPath+"/comments", sent[0].path)
+	assert.Equal(t, map[string]any{"body": "I'm reviewing this"}, sent[0].body)
+	assert.Equal(t, []string{ResourceCore}, gate.allowed)
 }
 
-func TestBigIntReadsAStringOrANumber(t *testing.T) {
+func TestACommentAnAdvisoryRefusesIsARefusal(t *testing.T) {
 	t.Parallel()
 
-	for raw, want := range map[string]int64{`"4123456789012"`: 4123456789012, `17`: 17} {
-		got, err := bigInt(json.RawMessage(raw))
-		require.NoError(t, err, raw)
-		assert.Equal(t, want, got, raw)
-	}
+	client, _ := writeServer(t, ResourceCore, http.StatusForbidden, `{"message":"Forbidden"}`, nil)
 
-	_, err := bigInt(json.RawMessage(`null`))
-	require.Error(t, err)
+	_, err := client.AddComment(t.Context(), NewToken(fakeToken), forkRef(), "I'm reviewing this")
+	require.ErrorIs(t, err, ErrAdvisoryHidden)
+	assert.True(t, IsRefused(err), "trying again on its own won't change it")
+	assert.Contains(t, uierr.Message(err), "GHSA-2c3f-4g5h-6j7m")
 }

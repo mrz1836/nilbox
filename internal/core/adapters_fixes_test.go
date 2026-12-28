@@ -109,12 +109,19 @@ type fixRig struct {
 func newFixRig(t *testing.T, body string) *fixRig {
 	t.Helper()
 
+	return newFixRigOn(t, ghRepo, body)
+}
+
+// newFixRigOn is newFixRig with the pull request in the repository named name.
+func newFixRigOn(t *testing.T, name, body string) *fixRig {
+	t.Helper()
+
 	ctx := t.Context()
 	db := testutil.DB(t)
 	clk := testutil.NewClock(ghNow())
 
 	ids, err := inbox.StoreFixture(ctx, db, inbox.Fixture{Viewer: ghViewer, At: ghNow(), Items: []inbox.FixtureItem{{
-		Item:            ghItem(ghPullNumber, ghRepo, ghAuthor, "User", github.Repository{ViewerPermission: "WRITE"}),
+		Item:            ghItem(ghPullNumber, name, ghAuthor, "User", github.Repository{ViewerPermission: "WRITE"}),
 		ReviewRequested: true, Details: &github.ItemDetails{HeadOID: ghHeadA},
 	}}})
 	require.NoError(t, err)
@@ -178,6 +185,26 @@ func TestAFixPassTellsTheAuthorWithACommentThenTheSection(t *testing.T) {
 	_, err = r.gh.Tell(t.Context(), r.pull, fixes.Telling{Section: fixSection(true)})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"read " + ghNode(ghPullNumber)}, r.hub.asked()[asked:])
+}
+
+func TestAFixPassOnAnAdvisorysForkCountsNoCommentOnThePullRequest(t *testing.T) {
+	t.Parallel()
+
+	comments := func(r *fixRig) (n int) {
+		require.NoError(t, r.db.QueryRowContext(t.Context(), "SELECT comments FROM item_details WHERE item_id = ?", r.pull).Scan(&n))
+
+		return n
+	}
+
+	for name, counted := range map[string]int{ghRepo: 1, ghRepo + "-ghsa-2c3f-4g5h-6j7m": 0} {
+		r := newFixRigOn(t, name, "Bounds the read.")
+		before := comments(r)
+
+		told, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true})
+		require.NoError(t, err)
+		assert.Equal(t, int64(9), told.CommentID, "the author was told either way")
+		assert.Equal(t, counted, comments(r)-before, name)
+	}
 }
 
 func TestAFixPassSaysItsReviewIsUnderWayWithoutTouchingTheDescription(t *testing.T) {

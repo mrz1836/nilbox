@@ -175,7 +175,7 @@ func Notice(data Data) string {
 // advisoryNotice is the line for a security advisory's temporary private fork
 // (repo.Name.Advisory), a launch for the repository itself included, or "": what the fork
 // holds isn't public yet, so nothing about it goes to the public repository, and GitHub
-// runs no checks there.
+// runs no checks there and takes no conversation comment, only reviews.
 func advisoryNotice(data Data) string {
 	fork, err := repo.Parse(data.Repo)
 	if err != nil {
@@ -190,7 +190,9 @@ func advisoryNotice(data Data) string {
 	return fmt.Sprintf("%[1]s is the private fork where %[2]s, a security advisory for %[3]s, is fixed before "+
 		"anyone outside knows of it. Keep it private: if you push, push only to %[1]s, and never push to %[3]s, "+
 		"open a pull request or an issue there, or mention the vulnerability there or anywhere else public. "+
-		"GitHub runs no checks on %[1]s, so wait for none: run the repository's own checks here.", fork, ghsa, parent)
+		"GitHub runs no checks on %[1]s, so wait for none: run the repository's own checks here. It also refuses "+
+		"a comment on a pull request there (gh pr comment fails), but takes a review: if you're asked to say "+
+		"something on one, submit a review.", fork, ghsa, parent)
 }
 
 // trustNotice is the line for an item whose text came from outside the project, or "".

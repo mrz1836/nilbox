@@ -20,6 +20,9 @@ alone) and its review sheet a **private advisory** tag; hover either for which a
 - **No checks run.** GitHub Actions and other integrations don't run on the fork, so nothing has
   tested the commit you review. The sheet says so where the checks would be: run the repository's
   own before you approve.
+- **Nobody can comment on the pull request through GitHub's API.** So when Nilbox
+  [tells the author](fixing-a-pull-request.md#telling-the-author) that you're reviewing, it posts that on the
+  advisory, where everyone working on the fix reads it. Your review itself goes on the pull request as usual.
 - **How far behind it is isn't shown.** The pull request merges into the public repository, whose
   newer commits the fork doesn't have.
 

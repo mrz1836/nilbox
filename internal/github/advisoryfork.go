@@ -19,10 +19,15 @@ import (
 // (repo.Name.Advisory), even to an admin: GET .../issues/{number}, every edit under it, and
 // GET .../assignees all answer 404, while .../pulls answers, and so does GraphQL, which says
 // the pull request can be updated and who can be assigned to it. So on such a fork, a pull
-// request's assignees, labels, and conversation comments, which the REST API keeps at the
-// issues endpoint, change through GraphQL mutations instead: one query of one point for the
-// node IDs a mutation takes (fetchForkIDs), then the mutation, through mutate and the write
-// gate as any other. Every other repository keeps its one REST request.
+// request's assignees and labels, which the REST API keeps at the issues endpoint, change
+// through GraphQL mutations instead: one query of one point for the node IDs a mutation takes
+// (fetchForkIDs), then the mutation, through mutate and the write gate as any other. Every
+// other repository keeps its one REST request.
+//
+// GitHub refuses a conversation comment there both ways: GraphQL's addComment answers "This
+// action is forbidden on workspace repositories". So a comment goes on the advisory instead
+// (forkComment), which everyone working on the fix reads. Reviews, and the rest of .../pulls,
+// answer as anywhere else.
 
 // advisoryFork reports a repository that is a security advisory's temporary private fork, by
 // its name.
@@ -78,7 +83,7 @@ const forkItemFields = `id updatedAt assignees(first: 10) { nodes { login } } la
 const forkItemSelection = `{ ... on Issue { ` + forkItemFields + ` } ... on PullRequest { ` + forkItemFields + ` } }`
 
 // The mutations an advisory fork's edits send, each answering with the item as it stands
-// after it (forkItemSelection), and the comment's mutation with the comment.
+// after it (forkItemSelection).
 const (
 	forkAssignMutation = `mutation ForkAssign($id: ID!, $ids: [ID!]!) {
   addAssigneesToAssignable(input: {assignableId: $id, assigneeIds: $ids}) { assignable ` + forkItemSelection + ` }
@@ -94,10 +99,6 @@ const (
 
 	forkUnlabelMutation = `mutation ForkUnlabel($id: ID!, $ids: [ID!]!) {
   removeLabelsFromLabelable(input: {labelableId: $id, labelIds: $ids}) { labelable ` + forkItemSelection + ` }
-}`
-
-	forkCommentMutation = `mutation ForkComment($id: ID!, $body: String!) {
-  addComment(input: {subjectId: $id, body: $body}) { commentEdge { node { fullDatabaseId url createdAt } } }
 }`
 )
 
@@ -386,60 +387,19 @@ func (c *Client) forkLabelsEdit(ctx context.Context, tok Token, ref item.Ref, ad
 	return after.labels(), nil
 }
 
-// forkCommentData is the data of the comment's mutation.
-type forkCommentData struct {
-	AddComment *struct {
-		CommentEdge *struct {
-			Node *struct {
-				FullDatabaseID json.RawMessage `json:"fullDatabaseId"`
-				URL            string          `json:"url"`
-				CreatedAt      time.Time       `json:"createdAt"`
-			} `json:"node"`
-		} `json:"commentEdge"`
-	} `json:"addComment"`
-}
-
-// forkComment posts body as a comment on the item ref's conversation on an advisory fork, as
-// addComment does through REST elsewhere, and returns the comment GitHub made.
+// forkComment posts body for the people working on ref, a pull request on an advisory fork:
+// on the advisory it fixes, with one REST request, since GitHub takes no conversation comment
+// on the fork. A review would be taken there, but submitting one answers the review the user
+// was asked for, which a word to the author doesn't.
 func (c *Client) forkComment(ctx context.Context, tok Token, ref item.Ref, body string) (*Comment, error) {
-	change := "take your comment on " + ref.String()
+	parent, ghsa, _ := ref.Repo.Advisory()
 
-	found, err := c.fetchForkIDs(ctx, tok, ref, nil, nil)
+	posted, err := c.addAdvisoryComment(ctx, tok, AdvisoryRef{Repo: parent, GHSA: ghsa}, body)
 	if err != nil {
-		return nil, forkRefusal(ref, change, err)
+		return nil, err
 	}
 
-	req := graphQLRequest{Query: forkCommentMutation, Variables: map[string]any{"id": found.item.ID, "body": body}}
-
-	data, err := mutate[forkCommentData](ctx, c, tok, "comment", req)
-	if err != nil {
-		return nil, forkRefusal(ref, change, err)
-	}
-
-	if data.AddComment == nil || data.AddComment.CommentEdge == nil || data.AddComment.CommentEdge.Node == nil {
-		return nil, fmt.Errorf("%w: the answer to the comment on %s has no comment", ErrMalformedResponse, ref)
-	}
-
-	node := data.AddComment.CommentEdge.Node
-
-	id, err := bigInt(node.FullDatabaseID)
-	if err != nil {
-		return nil, fmt.Errorf("%w: decode the comment on %s: %w", ErrMalformedResponse, ref, err)
-	}
-
-	return &Comment{ID: id, URL: node.URL, CreatedAt: node.CreatedAt.UTC()}, nil
-}
-
-// bigInt reads a GraphQL BigInt, which GitHub writes as a string of digits, or as a number.
-func bigInt(raw json.RawMessage) (int64, error) {
-	text := strings.Trim(string(bytes.TrimSpace(raw)), `"`)
-
-	n, err := strconv.ParseInt(text, 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("the ID %q is not a whole number: %w", text, err)
-	}
-
-	return n, nil
+	return &Comment{ID: posted.ID, URL: posted.URL, CreatedAt: posted.CreatedAt}, nil
 }
 
 // forkRefusal words a refused change of the item ref on an advisory fork, keeping err's

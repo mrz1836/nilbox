@@ -175,7 +175,10 @@ func (t *fixTelling) run(ctx context.Context, tok github.Token, pr inbox.PullTar
 			return did, err
 		}
 
-		did.Commented, did.CommentedAt = true, posted.CreatedAt
+		// One on an advisory's private fork went on the advisory (github.Client.AddComment), so
+		// the pull request has no comment of the user's for the inbox to count.
+		_, _, onAdvisory := pr.Ref.Repo.Advisory()
+		did.Commented, did.CommentedAt = !onAdvisory, posted.CreatedAt
 	}
 
 	if t.telling.Section == "" || t.told.Section != fixes.SectionNone {

@@ -605,7 +605,8 @@ func TestNoticeForAnAdvisorysPrivateFork(t *testing.T) {
 		"if you push, push only to acme-org/example-repo-ghsa-2c3f-4g5h-6j7m, and never push to acme-org/example-repo, " +
 		"open a pull request or an issue there, or mention the vulnerability there or anywhere else public. GitHub " +
 		"runs no checks on acme-org/example-repo-ghsa-2c3f-4g5h-6j7m, so wait for none: run the repository's own " +
-		"checks here."
+		"checks here. It also refuses a comment on a pull request there (gh pr comment fails), but takes a review: " +
+		"if you're asked to say something on one, submit a review."
 
 	fork := sampleRepoName + "-ghsa-2c3f-4g5h-6j7m"
 	tmpl := mustParse(t, "Review {{.URL}}", AppliesToAny)

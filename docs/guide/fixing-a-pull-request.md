@@ -93,7 +93,8 @@ nothing. A bot's pull request, and your own, are never told.
 
 As the review starts, before anything is found, Nilbox posts one comment, your **Fix started**
 reply, which says you're reviewing the pull request and asks the author to hold off on pushing
-meanwhile, worded to hold whatever the review ends in (none, if you chose no default for it). Once
+meanwhile, worded to hold whatever the review ends in (none, if you chose no default for it). On a
+[security advisory's private fork](security-advisories.md), it goes on the advisory. Once
 the agent shows a list with something to fix and starts fixing, or once its fixes are pushed,
 Nilbox adds a section at the end of the description, under a divider, between hidden markers:
 **Fixes from review**, a task list GitHub counts ("0 of 3 tasks" in its lists). A list the agent
