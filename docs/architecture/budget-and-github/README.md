@@ -437,10 +437,10 @@ an admin: `GET .../issues/{number}`, every edit under it, and `GET .../assignees
 while `.../pulls` answers, and so does GraphQL, which says the pull request can be updated
 (`viewerCanUpdate`) and who can be assigned to it. So on such a fork (`advisoryFork`, by the
 name alone, `repo.Name.Advisory`: a `-ghsa-` and three groups of four of the alphabet GitHub writes a
-GHSA ID in, at the name's end, since GitHub answers `isFork: false` and no parent for it), the three edits the REST API keeps at the issues endpoint go through GraphQL instead
+GHSA ID in, at the name's end, since GitHub answers `isFork: false` and no parent for it), the edits the REST API keeps at the issues endpoint go through GraphQL instead
 (`advisoryfork.go`): the assignees (`assigneesEdit`: `addAssigneesToAssignable`,
-`removeAssigneesFromAssignable`), the labels (`AddLabels`, `RemoveLabel`: `addLabelsToLabelable`,
-`removeLabelsFromLabelable`), and a conversation comment (`AddComment`: `addComment`). Each reads
+`removeAssigneesFromAssignable`) and the labels (`AddLabels`, `RemoveLabel`: `addLabelsToLabelable`,
+`removeLabelsFromLabelable`). Each reads
 the node IDs its mutation takes first, with one query of one point (`fetchForkIDs`: the item by its
 number, as it stands, and each login (`user(login:)`) and label (`label(name:)`) under an alias of
 its own), then sends the mutation through `mutate` and the write gate, so two requests rather than
@@ -450,6 +450,13 @@ it names what didn't change, as GitHub's REST answer would. A refusal says GitHu
 (`forkRefusal`), and an item GitHub can't find is `ErrPullGone` or `ErrIssueGone`. The pickers
 read through GraphQL already (`FetchAssignable`, `FetchRepoLabels`), so they need nothing of their
 own. Every other repository keeps its one REST request.
+
+A conversation comment GitHub refuses there both ways (REST answers 404, and `addComment` "This action is
+forbidden on workspace repositories"), so `AddComment` posts it on the advisory instead (`forkComment`: one
+REST `POST /repos/{owner}/{repo}/security-advisories/{ghsa}/comments` to the public repository), which
+everyone working on the fix reads. A review is taken on the fork, but submitting one answers the review the
+user was asked for and takes the pull request out of Review requested, which telling its author that a review
+has started must not do. A fix pass's comment there isn't counted among the pull request's.
 
 Three writes GitHub never makes there are refused before anything is sent, whoever asks:
 `MergePull` and `EnableAutoMerge` (`refuseAdvisoryMerge`: `ErrAdvisoryFork` and `ErrNotMergeable`, so a

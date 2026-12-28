@@ -37,6 +37,9 @@ export interface FixBannerProps {
   // confirm is Settings → Reviewing's Confirm before posting to GitHub: telling the author
   // asks first, showing the comment it posts and what it adds to the description.
   confirm?: boolean
+  // advisory is the GHSA ID of the security advisory the pull request fixes in its private
+  // fork, whose author is told on the advisory; '' for any other.
+  advisory?: string
 }
 
 // sectionWhat names what the app's section of the description holds once a click writes
@@ -97,18 +100,22 @@ async function fixStartedText(itemId: number): Promise<string> {
 
 // tellDoes says what telling the author does on GitHub now, as the pass says a click does
 // (FixPass.click): the comment it posts, text, or none when the user chose no Fix started
-// reply, and what it does to the section, added under the author's own text or updated.
-function tellDoes(pass: FixPass, text: string): string {
+// reply, and what it does to the section, added under the author's own text or updated. The
+// comment goes on advisory, the security advisory the pull request fixes in its private fork,
+// where GitHub takes none on the pull request itself; '' for any other.
+function tellDoes(pass: FixPass, text: string, advisory: string): string {
   const where = `${pass.repo}#${String(pass.number)}`
   const noReply = pass.click.comment && text.trim() === ''
   const under = pass.click.section === 'add' ? ', under the author’s own text' : ''
 
   if (pass.click.comment && !noReply) {
-    const section = sectionDoes(pass, 'its description')
+    const section = sectionDoes(pass, advisory === '' ? 'its description' : 'the pull request’s description')
+    const says =
+      advisory === ''
+        ? `This posts the comment below on ${where}, saying you’re reviewing it`
+        : `This posts the comment below on the security advisory ${advisory}, where everyone working on the fix reads it, since GitHub takes none on its private fork`
 
-    return section === ''
-      ? `This posts the comment below on ${where}, saying you’re reviewing it.`
-      : `This posts the comment below on ${where}, saying you’re reviewing it, and ${section}${under}.`
+    return section === '' ? `${says}.` : `${says}, and ${section}${under}.`
   }
 
   const section = sectionDoes(pass, `the description of ${where}`)
@@ -142,6 +149,7 @@ export function FixBanner({
   onShow,
   showing,
   confirm = false,
+  advisory = '',
 }: FixBannerProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -219,7 +227,7 @@ export function FixBanner({
               : `${actionLabels[next.action]} on #${String(pass.number)}?`
           }
           confirmLabel={actionLabels[next.action]}
-          does={tellDoes(pass, asking)}
+          does={tellDoes(pass, asking, advisory)}
           text={asking}
           onCancel={() => {
             setAsking(null)

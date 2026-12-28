@@ -66,12 +66,13 @@ interface BannerOptions {
   reviewed?: YourReview['state']
   prepared?: boolean
   confirm?: boolean
+  advisory?: string
 }
 
 // banner renders the banner over pass, from another tab, and returns it.
 function banner(
   pass: FixPass,
-  { working = false, reviewed = '', prepared = false, confirm = false }: BannerOptions = {},
+  { working = false, reviewed = '', prepared = false, confirm = false, advisory = '' }: BannerOptions = {},
 ) {
   const onShow = vi.fn()
 
@@ -85,6 +86,7 @@ function banner(
       onShow={onShow}
       showing={false}
       confirm={confirm}
+      advisory={advisory}
     />,
   )
 
@@ -158,6 +160,18 @@ describe('FixBanner', () => {
     expect(button).toHaveAttribute('title', 'Comments that you’re reviewing')
     await userEvent.click(button)
     expect(platform.tellFixAuthor).toHaveBeenCalledExactlyOnceWith(fixPass().sessionId)
+  })
+
+  it('says the comment goes on the advisory for a private fork, which takes none', async () => {
+    platform.reviewReplies.mockResolvedValue(replyList({ fixStarted: 41 }))
+    platform.fillReply.mockResolvedValue('Hi @octo-other, I’m reviewing this now.')
+    const { region } = banner(reviewing(), { working: true, confirm: true, advisory: 'GHSA-2c3f-4g5h-6j7m' })
+
+    await userEvent.click(region.getByRole('button', { name: 'Tell the author' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Tell the author on #7?' })).toHaveTextContent(
+      'This posts the comment below on the security advisory GHSA-2c3f-4g5h-6j7m, where everyone working on the fix reads it, since GitHub takes none on its private fork.',
+    )
   })
 
   it('asks before telling the author, showing the comment it posts, while asking is on', async () => {

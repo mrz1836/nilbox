@@ -725,6 +725,7 @@ export function ReviewSheet({
           reviewed={fixReviewed}
           prepared={fixAction !== '' && selected === fixAction}
           confirm={confirmPosts}
+          advisory={review?.advisory?.ghsa ?? ''}
           onShow={() => {
             chooseTab('fix')
           }}

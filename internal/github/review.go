@@ -192,6 +192,7 @@ func (c *Client) ApproveWorkflowRun(ctx context.Context, tok Token, name repo.Na
 // uses it only to ask Dependabot to rebase, the issue sheet for the user's comment, the
 // inbox for a nudge of a pull request's author, and a fix pass to tell the author the user
 // is fixing their pull request, whose refusals are worded as a comment's (commentError).
+// One for a security advisory's private fork goes on the advisory instead (forkComment).
 func (c *Client) AddComment(ctx context.Context, tok Token, ref item.Ref, body string) (*Comment, error) {
 	comment, err := c.addComment(ctx, tok, ref, body)
 
