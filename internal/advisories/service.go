@@ -154,36 +154,6 @@ func (s *Service) ReadAgain(ctx context.Context, fork string) (Advisory, error) 
 	return s.refresh(ctx, fork, true)
 }
 
-// Unfinished lists the advisories whose fix merged and that aren't published or closed yet,
-// the latest merge first, as they were last read, with no request.
-func (s *Service) Unfinished(ctx context.Context) ([]Unfinished, error) {
-	rows, err := s.store.unfinished(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]Unfinished, 0, len(rows))
-
-	for _, k := range rows {
-		t, err := targetOf(k.fork.String())
-		if err != nil {
-			return nil, err
-		}
-
-		next := Decide(factsOf(t, k, true)).Next
-		if next == StepNone {
-			next = StepRelease // merged, and not read since: a release comes next
-		}
-
-		out = append(out, Unfinished{
-			Fork: t.fork.String(), Repo: t.ref.Repo.String(), GHSA: t.ref.GHSA, Next: next, Says: says(next),
-			MergedAt: stamp(k.mergedAt),
-		})
-	}
-
-	return out, nil
-}
-
 // RecordMerged records in s the pull requests seen merged that were on an advisory's private
 // fork, by repository, each with when, so their advisories are finished from here once they
 // left the inbox. Any other repository's is left alone. It asks GitHub nothing. It is no
@@ -238,8 +208,15 @@ func (s *Service) refresh(ctx context.Context, fork string, force bool) (Advisor
 	})
 }
 
-// read reads the advisory t from GitHub and keeps what it found.
+// read reads the whole advisory t from GitHub and keeps what it found.
 func (s *Service) read(ctx context.Context, t target) (Advisory, error) {
+	return s.readWith(ctx, t, s.fetch)
+}
+
+// readWith reads the advisory t from GitHub with fetch and keeps what it found.
+func (s *Service) readWith(
+	ctx context.Context, t target, fetch func(context.Context, github.Token, target, *kept) error,
+) (Advisory, error) {
 	s.changing.Lock()
 	defer s.changing.Unlock()
 
@@ -248,10 +225,10 @@ func (s *Service) read(ctx context.Context, t target) (Advisory, error) {
 		return Advisory{}, err
 	}
 
-	before := says(Decide(factsOf(t, k, true)).Next)
+	merged, before := !k.mergedAt.IsZero(), nextOf(t, k)
 
 	err = s.account.As(ctx, func(ctx context.Context, tok github.Token) error {
-		return s.fetch(ctx, tok, t, &k)
+		return fetch(ctx, tok, t, &k)
 	})
 	if err != nil {
 		return Advisory{}, err
@@ -261,8 +238,8 @@ func (s *Service) read(ctx context.Context, t target) (Advisory, error) {
 		return Advisory{}, err
 	}
 
-	// The strip above the inbox lists it by what it waits on, so it hears only that.
-	if !k.mergedAt.IsZero() && says(Decide(factsOf(t, k, true)).Next) != before {
+	// Its card in the inbox says what it waits on once its fix merged, so it hears only that.
+	if !k.mergedAt.IsZero() && (!merged || nextOf(t, k) != before) {
 		s.events.Emit(event.AdvisoriesUpdated{})
 	}
 
@@ -281,29 +258,48 @@ func (s *Service) keep(ctx context.Context, k *kept) error {
 // merged, the repository's newest release. One GitHub doesn't show, or that names another
 // fork, is a problem k says, no error.
 func (s *Service) fetch(ctx context.Context, tok github.Token, t target, k *kept) error {
+	if err := s.fetchAdvisory(ctx, tok, t, k); err != nil || !k.view.Known {
+		return err
+	}
+
+	if err := s.fetchComments(ctx, tok, t, k); err != nil {
+		return err
+	}
+
+	if err := s.fetchPulls(ctx, tok, t, k); err != nil {
+		return err
+	}
+
+	return s.fetchRelease(ctx, tok, t, k)
+}
+
+// fetchAdvisory reads the advisory t itself into k. One GitHub doesn't show, or that names
+// another fork, is a problem k says (view.Known), no error.
+func (s *Service) fetchAdvisory(ctx context.Context, tok github.Token, t target, k *kept) error {
 	got, err := s.github.FetchAdvisory(ctx, tok, t.ref, k.view.AdvisoryTag)
 
 	switch {
 	case errors.Is(err, github.ErrNotModified):
 	case errors.Is(err, github.ErrAdvisoryHidden):
 		k.view = view{Problem: hiddenWords(t, err)}
-
-		return nil
 	case err != nil:
 		return err
 	default:
 		k.view.take(t, got)
 	}
 
-	if !k.view.Known {
-		return nil
+	return nil
+}
+
+// fetchStep reads into k what can still change of the advisory t once its fix merged: the
+// advisory, and the release it waits on. Its comments and the fork's pull requests are left
+// as they were, for the panel to read. Before a read knew the fix merged, it reads the whole.
+func (s *Service) fetchStep(ctx context.Context, tok github.Token, t target, k *kept) error {
+	if k.mergedAt.IsZero() || k.fetchedAt.IsZero() || !k.view.Known {
+		return s.fetch(ctx, tok, t, k)
 	}
 
-	if err = s.fetchComments(ctx, tok, t, k); err != nil {
-		return err
-	}
-
-	if err = s.fetchPulls(ctx, tok, t, k); err != nil {
+	if err := s.fetchAdvisory(ctx, tok, t, k); err != nil || !k.view.Known {
 		return err
 	}
 

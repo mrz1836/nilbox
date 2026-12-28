@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/github"
@@ -23,6 +24,9 @@ const (
 	testRepo = "acme-org/example-repo"
 	testGHSA = "GHSA-2c3f-4g5h-6j7m"
 )
+
+// fixTag is the release with the tests' fix.
+const fixTag = "v1.2.1"
 
 // The fake's names for GitHub's requests.
 const (
@@ -281,6 +285,36 @@ func (h *harness) read(t *testing.T) Advisory {
 	require.NoError(t, err)
 
 	return a
+}
+
+// fork is the tests' private fork.
+func (h *harness) fork(t *testing.T) repo.Name {
+	t.Helper()
+
+	fork, err := repo.Parse(testFork)
+	require.NoError(t, err)
+
+	return fork
+}
+
+// left is what is left of the advisory, which has something.
+func (h *harness) left(t *testing.T) Unfinished {
+	t.Helper()
+
+	got, ok, err := Finishing(t.Context(), h.svc, h.fork(t), time.Time{})
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	return got
+}
+
+// nothingLeft checks that nothing is left of the advisory, even for who saw its fix merge.
+func (h *harness) nothingLeft(t *testing.T) {
+	t.Helper()
+
+	_, ok, err := Finishing(t.Context(), h.svc, h.fork(t), testNow)
+	require.NoError(t, err)
+	assert.False(t, ok)
 }
 
 // merge has GitHub say the fix merged an hour ago.

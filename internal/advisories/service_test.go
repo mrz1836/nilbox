@@ -229,24 +229,22 @@ func TestAMergedFixWaitsForItsRelease(t *testing.T) {
 	assert.Equal(t, StepRelease, a.Next)
 	assert.Empty(t, a.Release.Tag, "a release from before the merge doesn't have the fix")
 
-	list, err := h.svc.Unfinished(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, []Unfinished{{
-		Fork: testFork, Repo: testRepo, GHSA: testGHSA, Next: StepRelease, Says: "needs a release",
-		MergedAt: "2026-12-28T08:00:00Z",
-	}}, list)
+	assert.Equal(t, Unfinished{Fork: h.fork(t), Next: StepRelease, MergedAt: testNow.Add(-time.Hour)}, h.left(t))
 
-	h.github.release = &github.LatestRelease{Tag: "v1.2.1", URL: "r1", PublishedAt: testNow}
+	h.github.release = &github.LatestRelease{Tag: fixTag, URL: "r1", PublishedAt: testNow}
 
 	a = h.read(t)
-	assert.Equal(t, Release{Tag: "v1.2.1", URL: "r1", At: "2026-12-28T09:00:00Z"}, a.Release)
+	assert.Equal(t, Release{Tag: fixTag, URL: "r1", At: "2026-12-28T09:00:00Z"}, a.Release)
 	assert.Equal(t, StepVersions, a.Next)
+	assert.Equal(t, Unfinished{
+		Fork: h.fork(t), Next: StepVersions, MergedAt: testNow.Add(-time.Hour), ReleasedAt: testNow,
+	}, h.left(t))
 
 	asked := h.github.calls.Count(callReleases)
 	h.read(t)
 	assert.Equal(t, asked, h.github.calls.Count(callReleases), "a release once known isn't asked for again")
 
-	// Published, its fork deleted: it is over, and leaves the list.
+	// Published, its fork deleted: it is over, and nothing is left.
 	h.github.advisory.State, h.github.advisory.Fork, h.github.advisory.ETag = github.AdvisoryPublished, repo.Name{}, `"a5"`
 	h.github.pullsErr = github.ErrAdvisoryHidden
 
@@ -254,10 +252,7 @@ func TestAMergedFixWaitsForItsRelease(t *testing.T) {
 	assert.True(t, a.Known)
 	assert.Equal(t, StepNone, a.Next)
 	assert.Len(t, a.Pulls, 1, "what the deleted fork held stays")
-
-	list, err = h.svc.Unfinished(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, list)
+	h.nothingLeft(t)
 }
 
 func TestAFixIsNotMergedWhileAnotherPullRequestIsOpen(t *testing.T) {
@@ -284,16 +279,10 @@ func TestRecordMergedKeepsOnlyAdvisoryForks(t *testing.T) {
 	assert.Equal(t, []event.Event{event.AdvisoriesUpdated{}}, h.events.All())
 	assert.Zero(t, h.github.calls.Len(), "GitHub is asked nothing")
 
-	list, err := h.svc.Unfinished(t.Context())
-	require.NoError(t, err)
-	require.Len(t, list, 1, "listed though it was never read")
-	assert.Equal(t, "needs a release", list[0].Says)
+	assert.Equal(t, StepRelease, h.left(t).Next, "left to finish though it was never read")
 
 	RecordMerged(t.Context(), h.svc, map[repo.Name]time.Time{fork: {}})
-
-	list, err = h.svc.Unfinished(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, "2026-12-28T08:00:00Z", list[0].MergedAt, "the first time stands")
+	assert.Equal(t, testNow.Add(-time.Hour), h.left(t).MergedAt, "the first time stands")
 }
 
 func TestKeptAdvisoriesArePruned(t *testing.T) {
@@ -313,9 +302,9 @@ func TestKeptAdvisoriesArePruned(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, k.fetchedAt, "one nobody looked at goes")
 
-	list, err := h.svc.Unfinished(t.Context())
+	list, err := UnfinishedForks(t.Context(), h.svc)
 	require.NoError(t, err)
-	assert.Len(t, list, 1, "one that still needs finishing stays")
+	assert.Equal(t, []repo.Name{unfinished}, list, "one that still needs finishing stays")
 }
 
 func TestStandingOfSaysWhatIsLeftOfThePrivateFork(t *testing.T) {

@@ -49,24 +49,24 @@ func TestDecideFollowsAnAdvisoryToPublished(t *testing.T) {
 			done: []StepID{StepAccept, StepReview, StepMerge}, next: StepRelease,
 		},
 		{
-			name: "released", edit: func(f *Facts) { f.State, f.Merged, f.Release = StateDraft, true, "v1.2.1" },
+			name: "released", edit: func(f *Facts) { f.State, f.Merged, f.Release = StateDraft, true, fixTag },
 			done: []StepID{StepAccept, StepReview, StepMerge, StepRelease}, next: StepVersions,
 		},
 		{
 			name: "its versions set", edit: func(f *Facts) {
-				f.State, f.Merged, f.Release, f.Unpatched = StateDraft, true, "v1.2.1", 0
+				f.State, f.Merged, f.Release, f.Unpatched = StateDraft, true, fixTag, 0
 			},
 			done: []StepID{StepAccept, StepReview, StepMerge, StepRelease, StepVersions}, next: StepPublish,
 		},
 		{
 			name: "no package named", edit: func(f *Facts) {
-				f.State, f.Merged, f.Release, f.Packages, f.Unpatched = StateDraft, true, "v1.2.1", 0, 0
+				f.State, f.Merged, f.Release, f.Packages, f.Unpatched = StateDraft, true, fixTag, 0, 0
 			},
 			done: []StepID{StepAccept, StepReview, StepMerge, StepRelease}, next: StepVersions,
 		},
 		{
 			name: "published", edit: func(f *Facts) {
-				f.State, f.Merged, f.Release, f.Unpatched = StatePublished, true, "v1.2.1", 0
+				f.State, f.Merged, f.Release, f.Unpatched = StatePublished, true, fixTag, 0
 			},
 			done: []StepID{StepAccept, StepReview, StepMerge, StepRelease, StepVersions, StepPublish}, next: StepNone,
 		},
@@ -116,7 +116,7 @@ func TestPublishIsOfferedOnlyOnceEveryoneHasAVersionToMoveTo(t *testing.T) {
 	t.Parallel()
 
 	ready := func() Facts {
-		return Facts{Known: true, State: StateDraft, Merged: true, Release: "v1.2.1", Packages: 1, Repo: testRepo}
+		return Facts{Known: true, State: StateDraft, Merged: true, Release: fixTag, Packages: 1, Repo: testRepo}
 	}
 
 	tests := []struct {
@@ -249,7 +249,7 @@ func TestTheMergeAndTheReleaseSayWhatGitHubsPageDoesNot(t *testing.T) {
 	assert.Equal(t, StepRelease, release.ID)
 	assert.Contains(t, release.Detail, "Don't publish yet, even if GitHub's page says you're ready")
 
-	f.Release = "v1.2.1"
+	f.Release = fixTag
 	assert.NotContains(t, now(f).Detail, "Don't publish yet", "once it is out, the versions are next")
 }
 
