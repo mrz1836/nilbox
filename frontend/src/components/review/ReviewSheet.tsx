@@ -169,10 +169,12 @@ interface Notice {
   message: string
 }
 
-// KeptUp is what the sheet says of a pull request whose branch it set about bringing up to
-// date, as "Updating the branch of acme-org/api#212": while its head is still head, the one
-// the sheet acted on, so the notice clears itself once a read finds the push.
-interface KeptUp extends Notice {
+// HeadNotice is what the sheet says of a pull request after an action, while its head is
+// still head, the one the sheet acted on, so the notice clears itself once a read finds a
+// push: that it set about bringing the branch up to date, as "Updating the branch of
+// acme-org/api#212", or what an action that fell short came to, as "Approved, but GitHub
+// won't merge yet: It has conflicts".
+interface HeadNotice extends Notice {
   head: string
 }
 
@@ -216,7 +218,8 @@ function ConversationSkeleton() {
 // merge, close, or change of the draft didn't happen, and the sheet catches up: it reads the
 // pull request again after a change of the draft or an action that fell short, follows a
 // branch update until its push lands (BehindBase says so meanwhile), and builds itself again
-// from the card after a re-request or Dependabot asked to rebase, asking GitHub nothing. The
+// from the card after a re-request or Dependabot asked to rebase, asking GitHub nothing. What
+// an action that fell short came to, and why, stays in the notices after its toast goes. The
 // draft keeps what wasn't posted (keptDraft). When the pull request was pushed to since, it
 // stays open, with the draft, to reload; after it approved the workflow runs GitHub held, it
 // stays open, with the draft, and reads again until their checks start (HeldRuns says so),
@@ -305,7 +308,10 @@ export function ReviewSheet({
   const [approved, setApproved] = useState<Notice | null>(null)
   const [unrequestFailed, setUnrequestFailed] = useState<Notice | null>(null)
   const [unassignFailed, setUnassignFailed] = useState<Notice | null>(null)
-  const [keptUp, setKeptUp] = useState<KeptUp | null>(null)
+  const [keptUp, setKeptUp] = useState<HeadNotice | null>(null)
+  // fellShort is what the last action came to when its merge, close, or change of the draft
+  // didn't happen, and why, which outlasts its toast: until the next action, or a push.
+  const [fellShort, setFellShort] = useState<HeadNotice | null>(null)
   // actedOn is the pull request the last action ran on, and the action, whose error the
   // composer shows, or, for an approval of held runs, their bar.
   const [actedOn, setActedOn] = useState<{ id: number; action: ReviewAction }>({ id: 0, action: '' })
@@ -314,7 +320,10 @@ export function ReviewSheet({
   const approvedHere = approved?.id === id ? approved.message : ''
   const unrequestFailedHere = unrequestFailed?.id === id ? unrequestFailed.message : ''
   const unassignFailedHere = unassignFailed?.id === id ? unassignFailed.message : ''
-  const keptUpHere = keptUp?.id === id && review !== null && !headMoved(review, keptUp.head) ? keptUp.message : ''
+  const atHead = (notice: HeadNotice | null) =>
+    notice?.id === id && review !== null && !headMoved(review, notice.head) ? notice.message : ''
+  const keptUpHere = atHead(keptUp)
+  const fellShortHere = atHead(fellShort)
   // holding reports the sheet busy with an action, or following the branch update it started,
   // so nothing offers to update the branch again while GitHub merges.
   const holding = act.pending || loaded.updating
@@ -349,6 +358,7 @@ export function ReviewSheet({
       staysOpen: action === 'approve_runs',
     })
     setActedOn({ id, action })
+    setFellShort(null)
 
     const result = await act.run({
       itemId: id,
@@ -438,7 +448,12 @@ export function ReviewSheet({
         loaded.rebuild()
         break
       default:
-        // A change of the draft, or a merge, a close, or a change that didn't happen.
+        // A change of the draft, or a merge, a close, or a change that didn't happen, which
+        // the sheet goes on saying once the toast goes.
+        if (resultTone(done) === 'warning') {
+          setFellShort({ id, head: r.head, message: done.message })
+        }
+
         loaded.reload()
     }
   }
@@ -680,13 +695,28 @@ export function ReviewSheet({
   }
 
   // notices are the sheet's notice strips that show, folded into one line (NoticeFold): an
-  // outcome of the user's own action first (held runs approved, a branch update started),
-  // then the fix pass, held runs, a branch behind its base, and what came since the user's
-  // review. Each says, in one line, what closing them remembers (noticesKey), so they stay
-  // closed for the pull request until any says something else.
+  // outcome of the user's own action first (a merge that didn't happen, held runs approved, a
+  // branch update started), then the fix pass, held runs, a branch behind its base, and what
+  // came since the user's review. Each says, in one line, what closing them remembers
+  // (noticesKey), so they stay closed for the pull request until any says something else.
   const heldError = approving ? actError : ''
-  const fixNow = fixPass === undefined ? undefined : fixNext(fixPass, fixWorking, fixAgent, fixReviewed)
+  const canMerge = review?.offers.some((o) => o.action === 'merge_now' && o.enabled) === true
+  const fixNow =
+    fixPass === undefined ? undefined : fixNext(fixPass, fixWorking, fixAgent, fixReviewed, false, canMerge)
   const notices: FoldedNotice[] = [
+    {
+      id: 'short',
+      rank: 0,
+      says: fellShortHere,
+      node: (
+        <section
+          aria-label="What didn’t happen"
+          className="rounded-md border border-warning/60 px-3 py-1.5 text-sm text-warning"
+        >
+          {fellShortHere}
+        </section>
+      ),
+    },
     {
       id: 'held',
       rank: approvedHere !== '' || heldError !== '' ? 0 : 3,
@@ -724,6 +754,7 @@ export function ReviewSheet({
           agent={fixAgent}
           reviewed={fixReviewed}
           prepared={fixAction !== '' && selected === fixAction}
+          canMerge={canMerge}
           confirm={confirmPosts}
           advisory={review?.advisory?.ghsa ?? ''}
           onShow={() => {

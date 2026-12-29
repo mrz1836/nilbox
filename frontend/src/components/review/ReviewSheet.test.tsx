@@ -814,6 +814,40 @@ describe('ReviewSheet', () => {
     })
   })
 
+  it('goes on saying why GitHub didn’t merge it once the toast goes, until the next action', async () => {
+    const result = reviewResult({
+      outcome: 'approved_not_merged',
+      message: 'Approved, but GitHub won’t merge yet: Not every check or workflow run is passing',
+      reason: 'Not every check or workflow run is passing',
+    })
+    platform.actOnReview.mockResolvedValueOnce(result)
+    platform.readReviewAgain.mockResolvedValue(review({ offers: [mergeOffer()], primary: 'merge_now' }))
+    renderAt(<Harness />)
+
+    await userEvent.click(await actionButton('Approve & squash-merge'))
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Approve and merge #7 into main?' })).getByRole('button', {
+        name: 'Approve & squash-merge',
+      }),
+    )
+
+    // The harness shows no toast, so what says it is the sheet's own notice.
+    expect(await screen.findByRole('region', { name: 'What didn’t happen' })).toHaveTextContent(result.message)
+
+    // It stays through the read after it, whose button is the merge that is left, until that
+    // runs.
+    await userEvent.click(await actionButton('Squash-merge'))
+    expect(screen.getByRole('region', { name: 'What didn’t happen' })).toBeInTheDocument()
+
+    platform.actOnReview.mockReturnValueOnce(new Promise(() => undefined))
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Merge #7 into main?' })).getByRole('button', { name: 'Squash-merge' }),
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'What didn’t happen' })).not.toBeInTheDocument()
+    })
+  })
+
   it('closes once it merged, for the inbox’s toast to say so, reading nothing more', async () => {
     const merged = reviewResult({
       outcome: 'merged',
@@ -2811,9 +2845,16 @@ describe('ReviewSheet with a fix pass', () => {
     })
   })
 
-  it('says the user is done once they reviewed after the fix', async () => {
+  it('says the user is done once they approved after the fix, with no merge for them to make', async () => {
     platform.refreshReview.mockResolvedValue(
-      review({ yourReview: yourReview({ state: 'APPROVED', at: '2026-06-15T10:00:00Z', since: '', count: 0 }) }),
+      review({
+        yourReview: yourReview({ state: 'APPROVED', at: '2026-06-15T10:00:00Z', since: '', count: 0 }),
+        offers: [
+          mergeOffer({ enabled: false, reason: 'Your account can’t merge in this repository.' }),
+          offer({ action: 'comment', label: 'Comment' }),
+        ],
+        primary: 'comment',
+      }),
     )
 
     renderAt(
@@ -2826,6 +2867,27 @@ describe('ReviewSheet with a fix pass', () => {
 
     expect(await banner.findByText('You approved it after the fix: nothing more to do here.')).toBeInTheDocument()
     expect(banner.queryByRole('button', { name: 'Approve…' })).not.toBeInTheDocument()
+  })
+
+  it('says it isn’t merged yet while the user approved it and can merge it', async () => {
+    platform.refreshReview.mockResolvedValue(
+      review({
+        yourReview: yourReview({ state: 'APPROVED', at: '2026-06-15T10:00:00Z', since: '', count: 0 }),
+        offers: [mergeOffer()],
+        primary: 'merge_now',
+      }),
+    )
+
+    renderAt(
+      <FixesContext value={itemFixes([ratedFixPass('approve', { notice: told, canTell: false })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    const banner = within(await screen.findByRole('region', { name: 'Fix' }))
+
+    expect(await banner.findByText('You approved it after the fix, but it isn’t merged yet.')).toBeInTheDocument()
+    expect(banner.queryByText(/nothing more to do here/)).not.toBeInTheDocument()
   })
 
   it('shows no Fix tab for a pull request with no pass', async () => {

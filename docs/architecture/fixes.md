@@ -217,7 +217,8 @@ Try again; what holds a finished pass up, fixes not on GitHub or issues still to
 author or Add the checklist there; then the review its `Verdict` recommends, said first, an
 approval with notes first for a list left unrated, and what Your review sends for it while Your
 review starts on it (`prepared`); and, once the user's standing review (`review.YourReview`) came
-after the pass started (`reviewedSince`), that they're done. While Confirm before posting to
+after the pass started (`reviewedSince`), that they're done, or, once they approved it while the
+sheet offers `merge_now` enabled (`canMerge`), that it isn't merged yet. While Confirm before posting to
 GitHub is on (the banner's `confirm`), telling the author asks first (`PostConfirmDialog`), with
 the Fix started comment it posts filled in as the app fills it to post it (the comment replies'
 `review.ReplyList.FixStarted`, `fillReply`), or none, and whether it adds the checklist. The

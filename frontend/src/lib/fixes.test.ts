@@ -372,6 +372,10 @@ describe('fixNext', () => {
       action: '',
       reviews: [],
     })
+    expect(fixNext(ratedFixPass('approve'), false, 'Claude', 'APPROVED', false, true)).toMatchObject({
+      words: 'You approved it after the fix, but it isn’t merged yet.',
+      tone: 'success',
+    })
     expect(fixNext(ratedFixPass('request_changes'), false, 'Claude', 'CHANGES_REQUESTED')).toMatchObject({
       words: 'You asked for changes after the fix: it’s with the author now.',
       tone: 'muted',

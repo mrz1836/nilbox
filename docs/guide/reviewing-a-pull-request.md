@@ -205,7 +205,10 @@ most 4 times.
 
 Merge, Merge when ready (auto-merge), Approve & merge, and Approve & auto-merge open a confirmation
 with the merge methods the repository allows, the commit it merges, and any warnings to accept
-first: optional checks failing, or sensitive files of the danger level. **Cancel** is where the
+first: optional checks failing, or sensitive files of the danger level. On a pull request that waits
+only on your approval, Approve & merge and Approve & auto-merge already name what GitHub will count
+as not passing once you approve, such as an optional check failing or a held workflow run, an
+ignored one included, so the merge goes ahead after the approval. **Cancel** is where the
 focus starts. Approve, Comment, and Request changes ask too while **Settings → Reviewing → Posting
 → Confirm before posting to GitHub** is on, as it is to start with: the question names the review
 (**Approve with notes on #7?**), says it goes to the pull request on GitHub at the commit you see,
@@ -424,9 +427,9 @@ request](fixing-a-pull-request.md).
 
 ## Notices
 
-The strips under the header (a fix pass, held workflow runs, a branch behind its base, and what came
-since your review) fold into one line: the one that matters most, an outcome of your own action
-first, with **2 more** for the rest. **×** hides them for the pull request until one says something
+The strips under the header (a merge or a close that didn't happen, a fix pass, held workflow runs, a
+branch behind its base, and what came since your review) fold into one line: the one that matters
+most, an outcome of your own action first, with **2 more** for the rest. **×** hides them for the pull request until one says something
 else, and **Show 3 notices**, at the end of the row of tabs, brings them back. Errors, and a push
 since you opened it, always show.
 
@@ -483,7 +486,8 @@ never lost.
 **After acting** the sheet closes once you're done (merged, closed, auto-merge on, or your review
 sent), and the inbox's toast says so, as in **Merged acme-org/api#212 (squash)** or
 **Approved acme-org/api#212 · auto-merge is on**. A step along the way, or an action that fell
-short (**Approved, but GitHub won't merge yet: …**), leaves it open, the toast in it, and catches up:
+short (**Approved, but GitHub won't merge yet: …**), leaves it open, the toast in it, and catches up
+(what fell short, and why, also stays under the header until your next action or a push):
 it reads again once (the button moves on, to the merge after **Ready for review**), follows
 **Update branch**, or rebuilds from the card after **Re-request my review** or **Ask Dependabot to
 rebase**. A review takes the

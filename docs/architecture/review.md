@@ -95,6 +95,14 @@ null, fail closed. GitHub still working it out (UNKNOWN, a rollup pending, expec
 `ErrPastRulesNotYet`; anything else `ErrPastRulesRefused`, which wraps `ErrNotOffered`. A state
 GitHub would merge anyway merges as any other.
 
+**An approval that merges warns of what BLOCKED hides.** While a pull request waits only on the
+approval (`waitsOnReview`), GitHub calls it BLOCKED, whatever else isn't passing, and UNSTABLE once
+approved; `guardedMerge` then merges only what the user accepted, and GitHub turns on no auto-merge
+for one it could merge now (`ErrMergeableNow`, which merges instead). So `approve_merge` and
+`approve_auto_merge` carry the UNSTABLE warning beforehand (`approvalWarnings`), from what the sheet
+read: an optional check failing or running, or a run held or never started, ignored ones included.
+Without it, the approval went and its merge was always refused.
+
 An UNSTABLE pull request's readiness line and merge warning say what GitHub counts as not passing:
 optional checks failing or running, and the head commit's workflow runs that ended without a check
 (`Unrun`, read in the review query from the head commit's own check suites, `headSuites:
@@ -192,8 +200,9 @@ Confirm before posting to GitHub is on, the window asks first, saying what the c
 
 The window closes the sheet only once the user is done with the pull request (`closesSheet` in
 `frontend/src/lib/reviewResult.ts`): `merged`, `closed`, `auto_merge`, and `reviewed`. Every other
-outcome leaves it open, with the toast shown in the sheet (`onToast`), the draft keeping what wasn't
-posted (`keptDraft`: only the viewed files once `Commented` says the text went, or after
+outcome leaves it open, with the toast shown in the sheet (`onToast`), one that fell short
+(`resultTone`'s warnings) also said in the sheet's notices until the next action or a push
+(`fellShort`), since a toast times out, the draft keeping what wasn't posted (`keptDraft`: only the viewed files once `Commented` says the text went, or after
 `approved_not_merged`, whose approval carried it), and the sheet catching up at the least cost: a
 change of the draft and an action that fell short (`approved_not_merged`, `commented_not_merged`,
 `commented_not_closed`, `commented_not_changed`) read again once (`ReadAgain`, one point); a

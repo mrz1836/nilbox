@@ -228,3 +228,48 @@ func TestARebuildOfAPullRequestTheInboxRecordedEndedEndsTheSheet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, github.StateOpen, r.State, "one the inbox knows open stays so")
 }
+
+// ignoredRunHarness is a harness whose pull request waits only on the user's approval, which
+// GitHub calls BLOCKED, with one workflow run held on GitHub that the user ignores: once
+// approved, GitHub calls it UNSTABLE for that run.
+func ignoredRunHarness(t *testing.T) (*harness, Review) {
+	t.Helper()
+
+	h := newHarness(t)
+	h.ignored.set("Auto-merge Trigger")
+	h.github.review = pullReview(headA, github.MergeStateBlocked)
+	h.github.review.Unrun = []github.UnrunSuite{triggerSuite()}
+	h.github.states = []*github.MergeState{open(github.MergeStateUnstable, headA)}
+
+	return h, h.refreshed(t)
+}
+
+func TestAnApprovalThatMergesSaysWhatItsMergeMeets(t *testing.T) {
+	t.Parallel()
+
+	for _, action := range []Action{ActionApproveMerge, ActionApproveAutoMerge} {
+		t.Run(string(action), func(t *testing.T) {
+			t.Parallel()
+
+			h, r := ignoredRunHarness(t)
+
+			// GitHub turns on no auto-merge for a pull request it could merge now.
+			h.github.autoErr = github.ErrMergeableNow
+
+			i := slices.IndexFunc(r.Offers, func(o Offer) bool { return o.Action == action })
+			require.GreaterOrEqual(t, i, 0)
+			require.True(t, r.Offers[i].Enabled)
+			assert.Contains(t, r.Offers[i].Warnings[0], "1 workflow run is waiting for approval on GitHub.",
+				"said before the approval, not found out after it")
+
+			_, err := h.svc.Act(t.Context(), ActRequest{ItemID: pullID, Action: action, Head: headA})
+			require.ErrorIs(t, err, ErrWarningsNotAccepted)
+			assert.Empty(t, h.github.sent, "nothing is approved until the warning is accepted")
+
+			res := h.act(t, ActRequest{Action: action, Accept: true})
+			assert.Equal(t, OutcomeMerged, res.Outcome, "accepted, the approval's merge goes ahead")
+			assert.Equal(t, []github.MergeInput{{SHA: headA, Method: "SQUASH"}}, h.github.merges)
+			assert.Equal(t, 1, h.github.called(callSubmit), "approved once")
+		})
+	}
+}

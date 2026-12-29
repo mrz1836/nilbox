@@ -24,11 +24,11 @@ export interface NoticeFoldProps {
   onClose: (key: string) => void
 }
 
-// NoticeFold holds the review sheet's notice strips (the fix pass, held workflow runs, a
-// branch behind its base, and what came since the user's review) in one line: the one that
-// matters most, with the rest behind a toggle, so the sheet's body keeps its room. Closing
-// it hides them all for the pull request until they say something else; the sheet offers
-// them again from the row of its tabs.
+// NoticeFold holds the review sheet's notice strips (an action that fell short, the fix pass,
+// held workflow runs, a branch behind its base, and what came since the user's review) in one
+// line: the one that matters most, with the rest behind a toggle, so the sheet's body keeps
+// its room. Closing it hides them all for the pull request until they say something else; the
+// sheet offers them again from the row of its tabs.
 export function NoticeFold({ notices, onClose }: NoticeFoldProps) {
   const [unfolded, setUnfolded] = useState(false)
   const [first] = notices
