@@ -29,7 +29,9 @@ names the version.
 - **Search** filters every group, opening each while it searches. **Read GitHub again** reads the
   whole list again now. Nothing else does on a timer: the list stays as it was read, however
   old (the header says *Read 3h ago*), and after a release, or a merge in the review sheet, only
-  that repository's row is read again. When GitHub can't be reached, the last list stays, marked
+  that repository's row is read again. Opening a repository's sheet, or **Check again** on it,
+  brings its row up to date too: commit the files its *2 uncommitted* counts, open its sheet, and
+  the note is gone from the list. When GitHub can't be reached, the last list stays, marked
   *Couldn't reach GitHub · 14m old*, until you read it again. Clones without a GitHub origin are
   counted at the foot.
 - **While it reads,** the page says how far it has got: *Finding your clones…*, *Asking GitHub:

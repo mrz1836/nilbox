@@ -72,6 +72,11 @@ type Facts struct {
 	Repo   RepoFacts
 	Clone  CloneFacts
 	Choice Choice
+
+	// status is GitHub's status of the repository as it answered, which Repo is worked out
+	// from, or nil when GitHub wasn't asked or couldn't be read. Decide never reads it: the
+	// repository's rows on the Release page are worked out from it (queueSheet).
+	status *RepoStatus
 }
 
 // branch is the branch the release tags: the one chosen, or the default on GitHub.
@@ -337,7 +342,7 @@ func (g *Gatherer) Gather(ctx context.Context, req GatherRequest) (Facts, error)
 			return
 		}
 
-		f.Repo = g.repo(ctx, req.Repo)
+		f.Repo, f.status = g.repo(ctx, req.Repo)
 	})
 	wg.Go(func() { r.remote, r.remoteErr = g.git.RemoteRefs(ctx, req.Dir) })
 	wg.Go(func() { r.branch, r.branchErr = g.git.CurrentBranch(ctx, req.Dir) })
@@ -395,15 +400,16 @@ func (g *Gatherer) tool(ctx context.Context) ToolFacts {
 }
 
 // repo asks GitHub about the repository: its status, round one, with the newest commit's
-// failed checks and those that never started.
-func (g *Gatherer) repo(ctx context.Context, name repo.Name) RepoFacts {
+// failed checks and those that never started. It returns the facts, and the status they
+// were worked out from, nil when GitHub couldn't be read.
+func (g *Gatherer) repo(ctx context.Context, name repo.Name) (RepoFacts, *RepoStatus) {
 	out := RepoFacts{Name: name, Branches: []string{}}
 
 	status, found, err := g.github.RepoStatus(ctx, name)
 	if err != nil {
 		out.Error = repoError(name, err)
 
-		return out
+		return out, nil
 	}
 
 	out.Found, out.Archived, out.Permission = found, status.Archived, status.Permission
@@ -414,7 +420,7 @@ func (g *Gatherer) repo(ctx context.Context, name repo.Name) RepoFacts {
 		out.Stuck = status.Queued
 	}
 
-	return out
+	return out, &status
 }
 
 // branchReads reads what the clone has of the release's branch: the chosen one, or,

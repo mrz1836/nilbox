@@ -35,7 +35,9 @@ import * as $models from "./models.js";
  * and patches its rows into the list, which stays as current as it was (queuePatch,
  * queueMerged). Meanwhile the list is served as it was, marked Refreshing. The rows whose
  * newest commit's checks run are read again quietly, as often as the settings say, by the
- * ChecksFollower (followChecks), which never marks the list Refreshing.
+ * ChecksFollower (followChecks), which never marks the list Refreshing, and what a
+ * release's sheet reads of its repository lands in that repository's rows as quietly
+ * (queueSheet).
  *
  * Every list is served under the pinned and muted repositories as they are now, read on
  * each call: a muted repository is listed in GroupMuted, and GitHub is never asked about
@@ -92,7 +94,8 @@ export function OpenTerminal(repoText: string, dir: string): $CancellablePromise
  * query), origin's (one ls-remote), and the clone's (read-only git); a later Prepare for
  * the same clone and branch within FactsFor decides again on them, with the new choice,
  * unless req.Refresh is set. What can't be read is a check the offer shows, so it fails
- * only for a request it can't serve.
+ * only for a request it can't serve. Facts read afresh are handed to the Refresher too, so
+ * the repository's rows on the Release page say what the sheet does (queueSheet).
  */
 export function Prepare(req: $models.PrepareRequest): $CancellablePromise<$models.Offer> {
     return $Call.ByID(3713160304, req);

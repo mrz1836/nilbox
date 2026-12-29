@@ -195,13 +195,15 @@ type Service struct {
 	// ruleSource reads the pinned and muted repositories (readRules).
 	ruleSource RuleSource
 
-	// wake asks the Refresher to read the list again behind the page, and wakePatch asks it
-	// to read again the repositories released since (queuePatch).
+	// wake asks the Refresher to read the list again behind the page, wakePatch asks it to
+	// read again the repositories released since (queuePatch), and wakeSheet asks it to land
+	// what the sheets read since (queueSheet).
 	wake      chan struct{}
 	wakePatch chan struct{}
+	wakeSheet chan struct{}
 
-	// reading lets one read of the list run at a time, a refresh or a patch, so neither
-	// lands over the other with older answers (startReading).
+	// reading lets one read of the list run at a time, a refresh, a patch, or a sheet's, so
+	// none lands over another with older answers (startReading).
 	reading chan struct{}
 
 	// factsMu guards facts: the facts each clone's sheet was last shown, by its folder,
@@ -224,7 +226,9 @@ type Service struct {
 	// (outOfDate). rules are the pinned and muted repositories as last read, which the list is
 	// served under (arranged). readAt holds when each repository's rows, by its key, were
 	// last read from GitHub in this run, by a refresh, a patch, or the checks follower
-	// (followChecks); a list kept from a past start holds none.
+	// (followChecks), or a release's sheet (landSheets); a list kept from a past start holds
+	// none. sheetReads holds what the sheets read of their repositories, by key, that the
+	// Refresher hasn't landed yet.
 	mu         sync.Mutex
 	last       Candidates
 	root       string
@@ -240,6 +244,7 @@ type Service struct {
 	outdated   int
 	rules      reporules.Rules
 	readAt     map[string]time.Time
+	sheetReads map[string]*sheetRead
 }
 
 // NewService returns a Service over cfg.
@@ -254,7 +259,8 @@ func NewService(cfg Config) *Service {
 		keeper:   cfg.Keeper, progressEvery: progressEvery, ruleSource: cfg.Rules,
 		workflows: cfg.Workflows, records: cfg.Records, toFollow: map[int64]followed{},
 		wakeFollow: make(chan struct{}, 1),
-		wake:       make(chan struct{}, 1), wakePatch: make(chan struct{}, 1), reading: make(chan struct{}, 1),
+		wake:       make(chan struct{}, 1), wakePatch: make(chan struct{}, 1), wakeSheet: make(chan struct{}, 1),
+		reading: make(chan struct{}, 1), sheetReads: map[string]*sheetRead{},
 		facts: map[string]keptFacts{}, unpatched: map[string]bool{}, readAt: map[string]time.Time{},
 	}
 
@@ -291,7 +297,9 @@ func NewService(cfg Config) *Service {
 // and patches its rows into the list, which stays as current as it was (queuePatch,
 // queueMerged). Meanwhile the list is served as it was, marked Refreshing. The rows whose
 // newest commit's checks run are read again quietly, as often as the settings say, by the
-// ChecksFollower (followChecks), which never marks the list Refreshing.
+// ChecksFollower (followChecks), which never marks the list Refreshing, and what a
+// release's sheet reads of its repository lands in that repository's rows as quietly
+// (queueSheet).
 //
 // Every list is served under the pinned and muted repositories as they are now, read on
 // each call: a muted repository is listed in GroupMuted, and GitHub is never asked about
@@ -358,7 +366,8 @@ func (s *Service) served() Candidates {
 // It waits for a patch under way to land first (startReading). A list that went out of
 // date while it ran, as when a release ended without the Refresher, lands out of date too:
 // GitHub may have answered before the release reached it. A repository released before it
-// began, whose patch is still queued, is read here, so the patch leaves it out.
+// began, whose patch is still queued, is read here, so the patch leaves it out, and so is
+// one whose sheet read it before it began.
 func (s *Service) refresh(ctx context.Context, roots localrepos.Roots) (Candidates, error) {
 	root := roots.Key()
 
@@ -369,7 +378,7 @@ func (s *Service) refresh(ctx context.Context, roots localrepos.Roots) (Candidat
 	defer s.doneReading()
 
 	s.mu.Lock()
-	outdated, covered := s.outdated, maps.Clone(s.unpatched)
+	outdated, covered, sheets := s.outdated, maps.Clone(s.unpatched), maps.Clone(s.sheetReads)
 	s.mu.Unlock()
 
 	progress := newListProgress(s.events, s.progressEvery)
@@ -411,6 +420,8 @@ func (s *Service) refresh(ctx context.Context, roots localrepos.Roots) (Candidat
 		delete(s.unpatched, key)
 	}
 
+	s.dropSheets(sheets)
+
 	// A repository unmuted while it ran was left unread: it is read alone now.
 	s.liftMuted()
 
@@ -451,7 +462,7 @@ func (s *Service) readRules(ctx context.Context) {
 	s.liftMuted()
 }
 
-// startReading waits for the read of the list under way, a refresh or a patch, to land,
+// startReading waits for the read of the list under way, of all of it or some rows, to land,
 // and then lets this one run, until doneReading. One at a time, a refresh that asked
 // GitHub before a release ended lands before the release's patch reads its repository, so
 // the patch lands over it, never under it. It fails only when ctx ends first.
