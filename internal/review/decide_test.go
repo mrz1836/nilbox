@@ -400,6 +400,66 @@ func TestDecideWarnsBeforeARiskyMerge(t *testing.T) {
 	assert.Empty(t, approve.Warnings)
 }
 
+func TestDecideAnApprovalThatMergesWarnsOfWhatBlockedHides(t *testing.T) {
+	t.Parallel()
+
+	// waiting is a pull request held back only for an approval, changed by change.
+	waiting := func(change func(f *Facts)) Facts {
+		f := facts(github.MergeStateBlocked)
+		f.ReviewRequired = true
+		change(&f)
+
+		return f
+	}
+
+	const (
+		held    = "1 workflow run is waiting for approval on GitHub. No check shows them, and every check that ran passed: GitHub merges it as it is."
+		failing = "1 optional check is failing."
+	)
+
+	for _, c := range []struct {
+		name        string
+		facts       Facts
+		merge, auto []string
+	}{
+		{"everything passing", waiting(func(*Facts) {}), []string{}, []string{}},
+		{"an optional check failing", waiting(func(f *Facts) { f.Failing = 1 }), []string{failing}, []string{failing}},
+		{
+			"an optional check running", waiting(func(f *Facts) { f.Pending = 1 }),
+			[]string{"1 optional check is still running."},
+			[]string{"1 optional check is still running."},
+		},
+		{
+			"an ignored held run", waiting(func(f *Facts) { f.AwaitingApproval, f.OnGitHub, f.Ignored = 1, 1, 1 }),
+			[]string{held},
+			[]string{held},
+		},
+		{
+			// Auto-merge really waits here, and GitHub merges past an optional check on its own.
+			"a required check running too", waiting(func(f *Facts) { f.Failing, f.RequiredPending, f.Pending = 1, 1, 1 }),
+			[]string{},
+			[]string{},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := Decide(c.facts, Prefs{Method: PrefRepo})
+
+			merge, ok := p.offer(ActionApproveMerge)
+			require.True(t, ok)
+			assert.Equal(t, c.merge, merge.Warnings)
+
+			auto, ok := p.offer(ActionApproveAutoMerge)
+			require.True(t, ok)
+			assert.Equal(t, c.auto, auto.Warnings)
+
+			approve, _ := p.offer(ActionApprove)
+			assert.Empty(t, approve.Warnings, "an approval alone merges nothing")
+		})
+	}
+}
+
 func TestDecideLabelsSayWhatHappens(t *testing.T) {
 	t.Parallel()
 

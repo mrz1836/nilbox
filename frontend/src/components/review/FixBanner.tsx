@@ -30,6 +30,9 @@ export interface FixBannerProps {
   // prepared reports that Your review starts on the review the pass recommends, its notes
   // in its text, so the banner says what it sends.
   prepared: boolean
+  // canMerge reports that the sheet offers the user a merge now, which is what is left once
+  // they approved.
+  canMerge?: boolean
   // onShow opens the Fix tab, and showing reports that it is open, so the banner offers it
   // only from another tab.
   onShow: () => void
@@ -146,6 +149,7 @@ export function FixBanner({
   agent,
   reviewed,
   prepared,
+  canMerge = false,
   onShow,
   showing,
   confirm = false,
@@ -156,7 +160,7 @@ export function FixBanner({
   // asking is the comment telling the author posts while the user is asked, '' for none,
   // and null while no one is asked.
   const [asking, setAsking] = useState<string | null>(null)
-  const next = fixNext(pass, working, agent, reviewed, prepared)
+  const next = fixNext(pass, working, agent, reviewed, prepared, canMerge)
   const failed = error !== ''
 
   const tell = () => {

@@ -34,7 +34,8 @@ commits since the user's review marked with the shared `Divider` the conversatio
 `review/SinceYourReview` above the tabs, `lib/commits.ts`), each kept mounted in an `Activity` while
 another shows. Above the tabs, the review sheet's notice strips (`FixBanner`, `HeldRuns`,
 `BehindBase`, `SinceYourReview`) fold into one line (`review/NoticeFold`): the one that matters most,
-an outcome of the user's own action first, with the rest behind a toggle. Each says, in one line,
+an outcome of the user's own action first (what an action that fell short came to, `fellShort`, among
+them), with the rest behind a toggle. Each says, in one line,
 what it shows (`heldSays`, `behindSays`, `sinceSays`, and the pass's `fixNext`), which decides
 whether it shows and what closing them remembers (`noticesKey`, in the draft's `closedNotices`), so
 they stay closed for the pull request for the session until any says something else, and the row of

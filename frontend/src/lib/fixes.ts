@@ -308,16 +308,18 @@ function step(next: Pick<FixNext, 'words' | 'tone'> & Partial<FixNext>): FixNext
 // fixNext works out the next step on a pass's pull request, its agent working or not, and
 // the review the user left since the pass started (reviewedSince), if any: trying a failed
 // write again; while the agent works, telling the author when the app may and hasn't; once
-// the user reviewed, nothing; else the review the agent's ratings recommend, once its fixes
-// are on GitHub, an approval with notes first when what it left is unrated, the user's call,
-// saying what Your review sends once it starts on it (prepared). agent names the agent, as
-// in "Claude".
+// the user reviewed, nothing, but that it isn't merged yet when they approved it and the
+// sheet offers them the merge (canMerge); else the review the agent's ratings recommend, once its fixes are on
+// GitHub, an approval with notes first when what it left is unrated, the user's call, saying
+// what Your review sends once it starts on it (prepared). agent names the agent, as in
+// "Claude".
 export function fixNext(
   pass: FixPass,
   working: boolean,
   agent: string,
   reviewed: YourReview['state'] = '',
   prepared = false,
+  canMerge = false,
 ): FixNext {
   if (pass.notice.problem !== '') {
     return step({
@@ -340,7 +342,12 @@ export function fixNext(
   }
 
   if (reviewed === 'APPROVED') {
-    return step({ words: 'You approved it after the fix: nothing more to do here.', tone: 'success' })
+    return step({
+      words: canMerge
+        ? 'You approved it after the fix, but it isn’t merged yet.'
+        : 'You approved it after the fix: nothing more to do here.',
+      tone: 'success',
+    })
   }
 
   if (reviewed === 'CHANGES_REQUESTED') {

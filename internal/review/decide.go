@@ -469,6 +469,27 @@ func (d decider) warnings(now bool) []string {
 	return out
 }
 
+// approvalWarnings are the warnings of an approval that merges, or turns on auto-merge,
+// after it. While the rules hold a pull request back only for that approval
+// (waitsOnReview), GitHub calls it BLOCKED, which hides what else isn't passing: once
+// approved, it reads UNSTABLE, GitHub turns on no auto-merge for it, and a merge goes ahead
+// only if the user accepted that. So what the sheet read of it is said before the approval,
+// as it would be after.
+func (d decider) approvalWarnings(now bool) []string {
+	if waitsOnReview(d.f) && notPassing(d.f) {
+		d.f.MergeState, now = github.MergeStateUnstable, true
+	}
+
+	return d.warnings(now)
+}
+
+// notPassing reports that the sheet read something GitHub counts as not passing and no rule
+// requires: an optional check failing or running, or a workflow run that ended without a
+// check, held runs that don't count (Facts.Ignored) included, since GitHub counts them.
+func notPassing(f Facts) bool {
+	return optionalFailing(f)+optionalPending(f)+f.AwaitingApproval+f.NotStarted > 0
+}
+
 // merge offers a merge now.
 func (d decider) merge() Offer {
 	o := Offer{Action: ActionMerge, Label: mergeLabel(d.method), Confirm: true, Warnings: d.warnings(true)}
@@ -491,7 +512,7 @@ func (d decider) approveMerge() Offer {
 	f := d.f
 	o := Offer{
 		Action: ActionApproveMerge, Label: "Approve & " + strings.ToLower(mergeLabel(d.method)), Confirm: true,
-		Warnings: d.warnings(true),
+		Warnings: d.approvalWarnings(true),
 	}
 
 	switch reason := d.firstOf(d.reviewBlock(ActionApprove), d.mergeBlock()); {
@@ -537,7 +558,7 @@ func heldAfterApproval(f Facts) bool {
 // on requirements, such as required checks still running.
 func (d decider) approveAutoMerge() Offer {
 	f := d.f
-	o := Offer{Action: ActionApproveAutoMerge, Label: "Approve & auto-merge", Confirm: true, Warnings: d.warnings(false)}
+	o := Offer{Action: ActionApproveAutoMerge, Label: "Approve & auto-merge", Confirm: true, Warnings: d.approvalWarnings(false)}
 
 	switch reason := d.firstOf(d.reviewBlock(ActionApprove), d.mergeBlock(), d.autoMergeBlock()); {
 	case f.ApprovedAtHead:

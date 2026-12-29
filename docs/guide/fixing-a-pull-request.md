@@ -52,7 +52,8 @@ as in its own question. Or pick another action from the button's
 menu: the notes follow it, an approval's under any approval, what blocks the merge under
 **Request changes**, and none under a comment. A list the agent didn't rate, as one from before
 the ratings, starts on **Approve with notes**: choose **Request changes** if an issue blocks the
-merge. Once you've approved or asked for changes since the pass started, the banner says so. If the
+merge. Once you've approved or asked for changes since the pass started, the banner says so, and that
+it isn't merged yet while you approved it and can merge it. If the
 agent stopped with issues still to fix, or its fixes aren't on GitHub yet, the banner says that
 instead. Whether the fixes are pushed Nilbox works out from the worktree and the head its last read
 of the pull request found.
