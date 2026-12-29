@@ -188,11 +188,20 @@ type Candidate struct {
 	// dir is the clone's absolute folder, origin its repository, and headAt the newest
 	// commit's time, for sorting. workedAt is when the row was worked out from GitHub's
 	// answer (candidateFor), which the checks' follow asks of a row still running; zero for
-	// a row kept from a past start.
-	dir      string
-	origin   repo.Name
-	headAt   time.Time
-	workedAt time.Time
+	// a row kept from a past start. comparison is GitHub's comparison the row was worked out
+	// from, or nil when it had none, which a sheet's read uses again (landSheet).
+	dir        string
+	origin     repo.Name
+	headAt     time.Time
+	workedAt   time.Time
+	comparison *comparison
+}
+
+// comparison is GitHub's answer to how far the commit head is ahead of the version tag tag.
+type comparison struct {
+	tag   Tag
+	head  string
+	since Compare
 }
 
 // CloneState is what a clone's read-only checks found, for the Release page's row: the
@@ -259,6 +268,10 @@ func placeVersioned(out *Candidate, status RepoStatus, since Compare, compared b
 	}
 
 	out.Version = tag.Name
+
+	if compared && tag.Commit != status.HeadOID {
+		out.comparison = &comparison{tag: tag, head: status.HeadOID, since: since}
+	}
 
 	switch {
 	case tag.Commit == status.HeadOID:

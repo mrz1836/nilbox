@@ -230,8 +230,19 @@ func (s *Service) readAgain(ctx context.Context, listed []clone) ([]Candidate, b
 // with something to release, telling progress of each phase; a nil progress tells nothing,
 // so the window shows no read under way. It fails when GitHub can't be read, worded for the
 // page, or with ctx's error when ctx ends first, since a clone read as ctx ended is marked
-// unreadable.
+// unreadable. The rows it returns are newer than what a sheet read of their repositories
+// before it began, which is dropped (dropSheets).
 func (s *Service) readRows(ctx context.Context, listed []clone, progress *listProgress) ([]Candidate, error) {
+	s.mu.Lock()
+	sheets := make(map[string]*sheetRead, len(listed))
+
+	for _, c := range listed {
+		if read, ok := s.sheetReads[c.origin.Key()]; ok {
+			sheets[c.origin.Key()] = read
+		}
+	}
+	s.mu.Unlock()
+
 	statuses, compares, err := s.askGitHub(ctx, listed, progress)
 	if err != nil {
 		return nil, err
@@ -243,6 +254,11 @@ func (s *Service) readRows(ctx context.Context, listed []clone, progress *listPr
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.dropSheets(sheets)
 
 	return rows, nil
 }

@@ -129,7 +129,8 @@ type StartRequest struct {
 // query), origin's (one ls-remote), and the clone's (read-only git); a later Prepare for
 // the same clone and branch within FactsFor decides again on them, with the new choice,
 // unless req.Refresh is set. What can't be read is a check the offer shows, so it fails
-// only for a request it can't serve.
+// only for a request it can't serve. Facts read afresh are handed to the Refresher too, so
+// the repository's rows on the Release page say what the sheet does (queueSheet).
 func (s *Service) Prepare(ctx context.Context, req PrepareRequest) (Offer, error) {
 	if s.gatherer == nil {
 		return Offer{}, ErrNotSetUp
@@ -470,6 +471,8 @@ func (s *Service) factsFor(ctx context.Context, sh sheet, refresh bool) (Facts, 
 	if err != nil {
 		return Facts{}, err
 	}
+
+	s.queueSheet(sh.name, f)
 
 	s.factsMu.Lock()
 	defer s.factsMu.Unlock()

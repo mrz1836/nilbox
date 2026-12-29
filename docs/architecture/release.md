@@ -76,6 +76,18 @@ review service tells its `Merges` (core wires the `Refresher`'s `Merged`) the re
 request merged into, and the `Refresher` reads it again, but only while the list could be patched
 then, so a merge never puts the list out of date.
 
+What a sheet reads afresh lands in its repository's rows too (`sheetrow.go`), so a clone committed,
+pulled, or pushed since the list was read doesn't show right on the sheet and wrong on the page:
+`factsFor` hands GitHub's status, as the sheet's one query answered it (`Facts.status`), to the
+`Refresher` (`queueSheet`), which works the rows out from it (`landSheet`) with the clones' state read
+again by the `Checker`. It never holds the sheet up, and it asks GitHub nothing more unless the newest
+version or the newest commit moved since the rows were compared (`Candidate.comparison`), and then the
+one comparison. It lands as the checks' follow does (`landRows`: no progress, never `Refreshing`, and
+`event.ReleasesUpdated` only for a row that changed), only in a list a patch could patch, and never puts
+the list out of date. It waits for the read of the list under way, so it lands over one that began
+before the sheet read, while a refresh, a patch, or a round of the follow that began after it is the
+newer read, and drops it (`dropSheets`).
+
 The `ChecksFollower`, a desktop worker as often as Settings → Refreshing → **Release checks** says
 (`refresh.releaseChecks`, 45 seconds by default, 0 off, woken on `event.IntervalsChanged`), reads
 again the rows whose default branch's newest commit's checks run (`PENDING` or `EXPECTED`), of no

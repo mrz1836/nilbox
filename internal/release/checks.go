@@ -106,18 +106,19 @@ func (s *Service) followChecks(ctx context.Context) error {
 		return fmt.Errorf("follow the release checks: %w", err)
 	}
 
-	s.landFollowed(ctx, root, keys, rows)
+	s.landRows(ctx, root, keys, rows)
 
 	return nil
 }
 
-// landFollowed replaces the rows of the repositories keys, read again as rows, in the last
-// list, and stamps them read now. The rows land even when the page would show them as
-// they were, since the follow asks when each was worked out (followsChecks), but only when
-// a row the page shows changed does it keep the list for the next start and tell the
-// window. No refresh or patch ran since the rows were picked (startReading), so the list
-// is the one they were taken from.
-func (s *Service) landFollowed(ctx context.Context, root string, keys map[string]bool, rows []Candidate) {
+// landRows quietly replaces the rows of the repositories keys, read again as rows by the
+// follow or worked out from what a sheet read (landSheet), in the last list, and stamps
+// them read now. The rows land even when the page would show them as they were, since the
+// follow asks when each was worked out (followsChecks), but only when a row the page shows
+// changed does it keep the list for the next start and tell the window. No refresh or
+// patch ran since the rows were picked (startReading), so the list is the one they were
+// taken from.
+func (s *Service) landRows(ctx context.Context, root string, keys map[string]bool, rows []Candidate) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
