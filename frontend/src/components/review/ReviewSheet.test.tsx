@@ -3295,13 +3295,16 @@ describe('ReviewSheet commits', () => {
     platform.refreshReview.mockResolvedValue(withCommits())
     renderAt(<Harness onTab={onTab} />)
 
-    const tabs = await screen.findAllByRole('tab')
+    // The tabs draw before either read answers, so wait for their counts.
+    await screen.findByRole('tab', { name: 'Commits 3' })
+    const tabs = screen.getAllByRole('tab')
     expect(tabs.map((t) => t.textContent)).toEqual(['Files1', 'Comments0', 'Commits3'])
 
     await userEvent.click(screen.getByRole('tab', { name: 'Commits 3' }))
 
     expect(onTab).toHaveBeenLastCalledWith('commits')
-    const list = screen.getByRole('list', { name: 'Commits' })
+    // The cached copy counts the commits without listing them: only GitHub's answer does.
+    const list = await screen.findByRole('list', { name: 'Commits' })
     expect(list).toBeVisible()
     expect(within(list).getByRole('separator', { name: 'Since your review' })).toBeInTheDocument()
     expect(within(list).getByText('You requested changes')).toBeInTheDocument()
