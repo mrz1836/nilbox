@@ -328,7 +328,8 @@ type Starter struct {
 // the sheets', Autopilot's, the ones for repositories, then the ones for security alerts, one
 // alert's and a batch's, which Seed adds only while the Security tab is on.
 func Starters() []Starter {
-	return slices.Concat(builtStarters(), routineStarters(), repoStarters(), alertStarters(), batchStarters())
+	return slices.Concat(builtStarters(), routineStarters(), repoStarters(), alertStarters(), batchStarters(),
+		runStarters())
 }
 
 // builtStarters returns the starters the launcher and the sheets ship, before

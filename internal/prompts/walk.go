@@ -1,6 +1,7 @@
 package prompts
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -202,9 +203,10 @@ func (c *checker) checkField(at span, ident []string, dotIsData bool) {
 
 // emptyHere says why the variable name is empty wherever the prompt launches, or is "" when
 // it may be set: a pull-request-only variable in an issue-only prompt, an item-only one in a
-// prompt for repositories or for security alerts, a security alert's in any other prompt,
-// one alert's in a batch prompt (which uses .FixUnits), and, in a prompt for alerts, one that
-// a kind of alert it covers doesn't have.
+// prompt for repositories or for security alerts, a security alert's in any other prompt, a
+// failed run's in any prompt but one for repositories, one alert's in a batch prompt (which
+// uses .FixUnits), and, in a prompt for alerts, one that a kind of alert it covers doesn't
+// have.
 func (c *checker) emptyHere(name string) string {
 	v := c.known[name]
 
@@ -219,7 +221,7 @@ func (c *checker) emptyHere(name string) string {
 			name, appliesToOrAny(PurposeAgent, c.appliesTo).noun())
 	}
 
-	if why := c.batchEmpty(name, v); why != "" {
+	if why := cmp.Or(c.runEmpty(name, v), c.batchEmpty(name, v)); why != "" {
 		return why
 	}
 
@@ -229,6 +231,18 @@ func (c *checker) emptyHere(name string) string {
 	}
 
 	return ""
+}
+
+// runEmpty says why v, the variable name, is always empty in a prompt for anything but
+// repositories when it is a failed run's; "" for any other variable, and in one for
+// repositories, which it makes one for failed runs.
+func (c *checker) runEmpty(name string, v Variable) string {
+	if c.appliesTo == AppliesToRepo || !v.RunOnly {
+		return ""
+	}
+
+	return fmt.Sprintf(".%s is always empty here: it's only set for failed workflow runs, which a prompt for "+
+		"repositories fixes, and this prompt is for %s.", name, appliesToOrAny(PurposeAgent, c.appliesTo).noun())
 }
 
 // batchEmpty says why v, the variable name, is always empty in a batch prompt (one that uses

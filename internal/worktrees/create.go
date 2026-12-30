@@ -99,11 +99,12 @@ var (
 )
 
 // taskBase is what a task's base name looks like: deps-<YYYYMMDD>, the day it was asked
-// for, or a fix of a security alert's, sec-<slug>-<YYYYMMDD>, its slug hyphenated runs of
-// lower-case letters and digits, at most maxTaskBase long. Ensure names the task's worktree
+// for, or a fix of a security alert's, sec-<slug>-<YYYYMMDD>, or of a failed workflow run's,
+// run-<slug>-<YYYYMMDD>, its slug hyphenated runs of lower-case letters and digits, at most
+// maxTaskBase long. Ensure names the task's worktree
 // after it, or after the first free one of <base>-2, -3, and on (freeTaskName).
 // item.ParseWorktreeName reads none of these as an item's.
-var taskBase = regexp.MustCompile(`^(?:deps|sec-[a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]{8}$`)
+var taskBase = regexp.MustCompile(`^(?:deps|(?:sec|run)-[a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]{8}$`)
 
 // validTaskBase reports a task's base name a request may carry: one taskBase matches, no
 // longer than maxTaskBase.

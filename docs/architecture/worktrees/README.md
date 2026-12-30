@@ -198,11 +198,13 @@ merged pull request's head.
 
 A repository's launch asks for a worktree for a task on the repository itself rather than an item's
 (`EnsureRequest.Task`: its base name, `deps-<YYYYMMDD>`, or a fix of a security alert's
-`sec-<slug>-<YYYYMMDD>`, its slug lower-case runs of letters and digits joined by hyphens, at most
-`maxTaskBase` long, `item.MaxTaskBase`, the limit the launcher names a task within, with no
-kind, number, base, or head, `checkSubject`). It is made new every
-time, as an issue's is, from the branch the request names (`DefaultBranch`, the repository's base
-branch or else its default branch) as just fetched, through that branch's fetch and `git worktree add --no-track -b worktree-<name>`, so no new argv (`Ensured.Task` is the name taken, and `DefaultBranch` the branch
+`sec-<slug>-<YYYYMMDD>` or of a failed workflow run's `run-<slug>-<YYYYMMDD>`, its slug lower-case
+runs of letters and digits joined by hyphens, at most `maxTaskBase` long, `item.MaxTaskBase`, the
+limit the launcher names a task within, with no kind, number, base, or head, `checkSubject`). It is
+made new every time, as an issue's is, from the branch the request names (`DefaultBranch`, the
+repository's base branch or else its default branch) as just fetched, through that branch's fetch
+and `git worktree add --no-track -b worktree-<name>`, so no new argv (`Ensured.Task` is the name
+taken, and `DefaultBranch` the branch
 it starts from, or, for `Plan`, which asks no remote, the request's or the one the clone last
 learned from its remote's HEAD), and it is never resumed, adopted, attached, or recorded: one reused
 could build on commits a merged pull request already took, and a record names an item, so it would

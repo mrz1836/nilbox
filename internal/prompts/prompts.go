@@ -258,6 +258,11 @@ type Prompt struct {
 	// unless the user makes it one.
 	Batch bool `json:"batch"`
 
+	// FailedRun reports a prompt for repositories whose text uses a failed workflow run's
+	// variables (UsesRun), as the Fix failed run starter does: a launch with it fixes one
+	// failed run, so the dialog that fixes one offers it, and the Deps page doesn't.
+	FailedRun bool `json:"failedRun"`
+
 	// Modified reports whether a starter's text or settings were changed since it was
 	// added, so Reset would change it.
 	Modified bool `json:"modified"`

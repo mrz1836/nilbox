@@ -1311,6 +1311,8 @@ func unreachedBound() map[string]string {
 			"app in a stable place; its states are Plugins'",
 		"describeit.Service.RemovePlugin": "runs Claude Code's plugin commands, which the tests do not have; its " +
 			"states are Plugins'",
+		"failedruns.Service.Find": "asks GitHub for a workflow run, which the tests do not have; its lists start " +
+			"empty, as failedruns' own tests check",
 		"integrations.Service.CheckAgain":   "reads the user's login shell and GitHub; its result is built as List's",
 		"integrations.Service.Install":      "downloads from GitHub; its tools are built as List's",
 		"integrations.Service.Update":       "runs a tool's own updater or downloads from GitHub; its tools are built as List's",

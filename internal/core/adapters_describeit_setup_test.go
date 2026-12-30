@@ -201,6 +201,7 @@ func TestDescribeItsVocabularyIsTheBuildsOwn(t *testing.T) {
 
 	for i, pv := range itemVariables() {
 		assert.False(t, pv.AlertOnly, pv.Name)
+		assert.False(t, pv.RunOnly, pv.Name)
 		assert.Equal(t, kit.Variable{
 			Name: pv.Name, Group: pv.Group, Type: pv.Type, Description: pv.Description, PROnly: pv.PROnly,
 		}, v.Variables[i])

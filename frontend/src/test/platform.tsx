@@ -94,6 +94,7 @@ import {
   repoResolution,
   repoScripts,
   repoTarget,
+  workflowRun,
   resolution,
   securityRepoView,
   securityStatus,
@@ -426,6 +427,7 @@ function answers(
     resolveRepoLaunch: () => Promise.resolve(repoResolution()),
     resolveRepoLaunches: (req) => Promise.resolve(req.repos.map((repo) => repoTarget(repo))),
     previewRepoLaunch: () => Promise.resolve(repoLaunchPreview()),
+    findFailedRun: () => Promise.resolve(workflowRun()),
     launchRepo: () =>
       Promise.resolve(
         launchResult({

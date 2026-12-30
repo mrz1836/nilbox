@@ -55,8 +55,9 @@ sent again, the count, the unread count, and `Truncated`), and the newest `MaxNe
 still in the inbox, read or unread (`Newest`, for the toolbar button's panel, whose badge counts the
 inbox: Done, not a read, takes a thread out), none with a URL GitHub gave; with reading off, its
 lists are empty. The bound `List` reads every thread the mirror holds for that account, read and
-unread, each with its item's state as the last state check read it (`Thread.State`), for the
-Notifications page, with the same status: `snapshot` and `List` share one row walk (`listed`), so
+unread, each with its item's state as the last state check read it (`Thread.State`), and the workflow run it
+says failed (`Thread.FailedRun`, read from its title; see [internal/failedruns](failedruns.md)), for
+the Notifications page, with the same status: `snapshot` and `List` share one row walk (`listed`), so
 both count alike. The `Snapshot` also holds an unexported fingerprint of every listed thread (its
 id, unread, state, title, reason, and update time), which JSON and the bindings skip but `tell`'s
 comparison sees, so a pass that changes a thread past the newest 20 still tells the window.

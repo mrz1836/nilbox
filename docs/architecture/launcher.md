@@ -344,6 +344,19 @@ number, `ResumableSession.Repo`), which has no item to plan its resumption on. T
 runs only the clone's read-only remote lookup; the worktree maker fetches the default branch and
 makes the worktree.
 
+## A failed workflow run's fix
+
+A repository's launch with a prompt for failed runs (`Prompt.FailedRun`) names the run it fixes
+(`RepoLaunchRequest.Run`), which the launcher reads through its `RunReader` (`run.go`; core's
+`launchRuns`, over [internal/failedruns](failedruns.md)). It is planned as every repository's launch
+is, but its worktree starts from the run's own branch when the run says so (`FailedRun.From`, ahead of
+the repository's base branch in `startBranch`), its task is `run-<slug>-<YYYYMMDD>`
+(`prompts.RunTask`: `run-ci-main-20261230`), and its session is recorded with the run's page as its
+URL and what failed as its title (*CI failed on main*), by which the notification finds it. A host's
+pane is still named by the prompt, never by the workflow or the branch. `ResolveRepo`, `PreviewRepo`,
+and `LaunchRepo` each refuse, in words, such a prompt with no run, a run with any other prompt, a run
+no longer remembered, another repository's, and one on a fork's branch.
+
 ## A repository's base branch
 
 A repository whose own launch defaults set a base branch

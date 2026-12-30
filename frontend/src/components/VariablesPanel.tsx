@@ -24,8 +24,13 @@ export interface VariablesPanelProps {
 // alwaysEmpty reports a variable a prompt for appliesTo, covering kinds of alert when it is
 // one for alerts, never sees set: one only a pull request fills in, in a prompt for issues;
 // one only an item fills in, in a prompt for repositories or for alerts, whose launch has
-// no item; a security alert's, in any other prompt; and an alert's none of kinds has.
+// no item; a security alert's, in any other prompt; an alert's none of kinds has; and a failed
+// run's, in any prompt but one for repositories, which it makes one for failed runs.
 function alwaysEmpty(v: PromptVariable, appliesTo: PromptAppliesTo, kinds: readonly PromptAlertKind[]): boolean {
+  if (v.runOnly) {
+    return appliesTo !== 'repo'
+  }
+
   switch (appliesTo) {
     case 'alert':
       return variableHasNoValue(v, kinds)
@@ -53,10 +58,14 @@ function alertBadge(v: PromptVariable): string {
 // for repositories or for alerts, Item only for the rest of those only an item fills in,
 // which it shows only there, since an item's launch fills in every one; for a security
 // alert's, Alerts only outside a prompt for alerts, and in one the kinds of alert that have
-// it; '' for none.
+// it; for a failed run's, Failed runs; '' for none.
 function badgeOf(v: PromptVariable, appliesTo: PromptAppliesTo): string {
   if (v.prOnly) {
     return 'PR only'
+  }
+
+  if (v.runOnly) {
+    return 'Failed runs'
   }
 
   if (v.alertOnly) {
@@ -98,13 +107,15 @@ const syntax: readonly { code: string; insert: string; meaning: string }[] = [
   { code: '{{- .Title -}}', insert: '{{- .Title -}}', meaning: 'Trim the spaces around it.' },
 ]
 
-const groupOrder = ['Item', 'Repository', 'Pull request', 'Session', 'Autopilot', 'Security alert']
+const groupOrder = ['Item', 'Repository', 'Pull request', 'Session', 'Autopilot', 'Security alert', 'Failed run']
 
 // VariablesPanel is the prompt editor's cheat sheet: every variable by group, with its
 // type, what it holds, and its value for the item being previewed, then the template
 // syntax. Clicking a variable or a snippet inserts it at the editor's caret. A variable
 // always empty for what the prompt is for is dimmed, and its badge says why. A security
-// alert's variables are listed while the Security tab is on, or for a prompt for alerts.
+// alert's variables are listed while the Security tab is on, or for a prompt for alerts. A
+// prompt for repositories that uses a failed run's is one for failed runs, launched from a
+// run's notification, never from Deps.
 export function VariablesPanel({
   variables,
   values,

@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 
+import type { RunRows } from '../../lib/failedRuns'
 import { formatCount } from '../../lib/format'
 import { failedRun, groupWhere, reasonsText, stateWords, threadTone, type ThreadGroup } from '../../lib/githubThreads'
 import { rowSurfaceClass, rowToneBarClass, rowToneClasses } from '../../lib/rowTone'
@@ -19,6 +20,11 @@ import {
 import { RelativeTime } from '../RelativeTime'
 import { Spinner } from '../Spinner'
 import { rowActionClass, rowActionsShownClass, rowDoneClass } from './EntryRow'
+
+// What a failed run's line shows and does beyond any other's loads with the first such line,
+// so the toolbar's panel, which the window draws at its first paint, never carries it.
+const RunMarks = lazy(() => import('./FailedRunParts').then((m) => ({ default: m.RunMarks })))
+const RunAction = lazy(() => import('./FailedRunParts').then((m) => ({ default: m.RunAction })))
 
 type IconComponent = (props: { className?: string }) => ReactNode
 
@@ -70,6 +76,9 @@ export interface ThreadRowProps {
   onDone: () => void
   onRead?: () => void
   onShowInInbox?: (() => void) | undefined
+  // runs is what the list shows and does about failed runs; without it, a failed run's line
+  // only opens and is marked done.
+  runs?: RunRows | undefined
   // compact is the toolbar panel's line, which chips no state; both tell read from unread,
   // since both list every line still in the GitHub inbox.
   compact?: boolean
@@ -81,7 +90,9 @@ export interface ThreadRowProps {
 // marks it read; it stays in the GitHub inbox, and in the list, until Done. Its actions,
 // which take the time's place while the pointer or the focus is on the line, are ✓ Done, a
 // labelled pill, which takes it out of the inbox, and on the page, quieter, Show in inbox and
-// Mark read before it. Done is always last, at the line's edge, however many come before it, so
+// Mark read before it. A failed run's line also names the pull request or issue in the inbox it
+// belongs to, or else the pull request that fixes it, and follows the session fixing it, and
+// offers ✦ Fix… beside Done (RunAction). Done is always last, at the line's edge, however many come before it, so
 // it stays under the pointer as lines are marked done one after another. A line on its way
 // dims, and the action it waits on turns while it goes.
 export function ThreadRow({
@@ -92,8 +103,11 @@ export function ThreadRow({
   onDone,
   onRead,
   onShowInInbox,
+  runs,
   compact = false,
 }: ThreadRowProps) {
+  // failedRuns is runs on a line about a failed run whose workflow its title names.
+  const failedRuns = group.threads[0]?.failedRun.workflow === '' ? undefined : runs
   const where = groupWhere(group)
   const reasons = reasonsText(group.reasons)
   const busy = finishing || reading
@@ -150,6 +164,11 @@ export function ThreadRow({
                 {state}
               </span>
             )}
+            {failedRuns !== undefined && (
+              <Suspense fallback={null}>
+                <RunMarks group={group} runs={failedRuns} />
+              </Suspense>
+            )}
           </span>
           {where !== '' && <span className="block truncate text-xs text-muted">{where}</span>}
         </span>
@@ -180,6 +199,11 @@ export function ThreadRow({
           >
             {reading ? <Spinner className="size-4" /> : <EyeIcon className="size-4" />}
           </button>
+        )}
+        {failedRuns !== undefined && (
+          <Suspense fallback={null}>
+            <RunAction group={group} runs={failedRuns} busy={busy} />
+          </Suspense>
         )}
         <button
           type="button"

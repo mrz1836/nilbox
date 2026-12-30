@@ -304,6 +304,13 @@ func boundaries() []boundary {
 				"sheet hands it in its own tables, and knows no GitHub client, no service, and neither sheet",
 		},
 		{
+			pkg: "internal/failedruns",
+			forbidden: append(slices.Clone(sheets),
+				"internal/store", "internal/ghthreads", "internal/review", "internal/issues", "internal/notify"),
+			why: "failedruns finds a failed workflow run through its own Client interface and remembers it in memory; " +
+				"the launcher reads it through its own RunReader, which core adapts",
+		},
+		{
 			pkg: "internal/assignees",
 			forbidden: append(slices.Clone(noService),
 				"internal/review", "internal/issues", "internal/people", "internal/avatars"),

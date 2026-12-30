@@ -269,16 +269,17 @@ that before changing the package, and put new design detail there, never here
   the one GitHub client, its request and write rules, and the API budget.
 - [`internal/inbox`](docs/architecture/inbox/README.md): the searches, Review requested and
   Yours, triage, the checks and merge followers, and the routines' watched searches.
-- [`internal/reporules`](docs/architecture/reporules.md): pinned and muted repositories and orgs.
-- [`internal/heldruns`](docs/architecture/heldruns.md): which held workflow runs count
-  toward where a pull request stands, and the Ignored workflows setting.
-- [`internal/threadrules`](docs/architecture/threadrules.md): the rules for clearing
+- [`internal/reporules`](docs/architecture/reporules.md): pinned and muted repos and orgs.
+- [`internal/heldruns`](docs/architecture/heldruns.md): which held workflow runs count,
+  and Ignored workflows.
+- [`internal/failedruns`](docs/architecture/failedruns.md): finds a failed run to fix.
+- [`internal/threadrules`](docs/architecture/threadrules.md): rules for clearing
   GitHub notifications.
 - [`internal/ghthreads`](docs/architecture/ghthreads.md): mirrors the user's GitHub
-  notifications, and marks threads done or read, in bulk too.
+  notifications, and marks them done or read.
 - [`internal/statusprefs`](docs/architecture/statusprefs.md): the service status
   catalog and what the user watches.
-- [`internal/svcstatus`](docs/architecture/svcstatus.md): follows the services' status pages.
+- [`internal/svcstatus`](docs/architecture/svcstatus.md): follows the status pages.
 - [`internal/milestones`](docs/architecture/milestones.md): the log of the inbox at
   nil: the streak, achievements, and confetti.
 - [`internal/secalerts`](docs/architecture/secalerts/README.md): the Security tab's alerts (Labs).

@@ -35,6 +35,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/endedtogether"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
+	"github.com/mrz1836/nilbox/internal/failedruns"
 	"github.com/mrz1836/nilbox/internal/fixes"
 	"github.com/mrz1836/nilbox/internal/forkclones"
 	"github.com/mrz1836/nilbox/internal/ghthreads"
@@ -193,6 +194,7 @@ type Core struct {
 	Advisories     *advisories.Service
 	ForkClones     *forkclones.Service
 	Avatars        *avatars.Service
+	FailedRuns     *failedruns.Service
 	Integrations   *integrations.Service
 	ScriptRuns     *scriptrun.Service
 	Release        *release.Service
@@ -505,7 +507,7 @@ func (c *Core) Services() []any {
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
 		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes, c.Pane, c.EndedTogether,
-		c.Advisories, c.ForkClones,
+		c.Advisories, c.ForkClones, c.FailedRuns,
 	}
 }
 
@@ -826,6 +828,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A clone the user makes reaches the Security tab's rows at once; the tab is built
 	// further down too.
 	securityCloned := &securityClones{}
+	// A failed workflow run is looked for only when the user opens its fix, and the launch
+	// that follows reads it from there.
+	failedRuns := failedruns.NewService(failedruns.Config{Client: client, Tokens: tokens})
 	// A launch of a fix prompt on a pull request records its pass with the fix passes'
 	// service, built once the launcher is.
 	passRecorder := &launchPasses{}
@@ -853,6 +858,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		RunFolders: background,
 		TakeOvers:  background,
 		RepoFacts:  repoFacts{store: inboxStore},
+		FailedRuns: launchRuns{runs: failedRuns},
 		Passes:     passRecorder,
 		Logger:     logger,
 	}, alertReader, securityCloned))
@@ -1189,6 +1195,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Advisories:            advisorySvc,
 		ForkClones:            forkClones,
 		Avatars:               pictures,
+		FailedRuns:            failedRuns,
 		Contacts:              people.NewContacts(people.ContactsConfig{Pool: pool, Clock: opts.Clock}),
 		Watcher:               follow.watcher,
 		ShellSessions:         ShellSessions{ledger: follow.ledger, service: follow.service, together: follow.together},

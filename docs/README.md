@@ -192,6 +192,7 @@ before changing it.
 | [A merged fix whose advisory is left to finish](architecture/inbox/finishing.md) | The card a private fork's pull request keeps in Yours after its merge, what says what is left, and what keeps it |
 | [`internal/reporules`](architecture/reporules.md)    | Pinned and muted repositories and orgs                                                        |
 | [`internal/heldruns`](architecture/heldruns.md)      | Which held workflow runs count toward where a pull request stands, and the Ignored workflows setting |
+| [`internal/failedruns`](architecture/failedruns.md)  | Finds the workflow run a notification says failed, and how its fix is launched and followed   |
 | [`internal/threadrules`](architecture/threadrules.md) | The rules for clearing GitHub notifications                                                  |
 | [`internal/ghthreads`](architecture/ghthreads.md)    | Mirrors the user's GitHub notifications, marks threads done or read, and marks them done in bulk |
 | [`internal/statusprefs`](architecture/statusprefs.md) | The service status catalog and what the user watches                                         |

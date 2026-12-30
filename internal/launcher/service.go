@@ -244,6 +244,11 @@ type Config struct {
 	// worktree never takes again. Optional: without it, only the clone says which are taken.
 	FixTasks FixTasks
 
+	// FailedRuns reads the failed workflow run a repository's launch with a prompt for failed
+	// runs fixes. Optional: without it, every such launch is refused, as for a run the app
+	// doesn't remember.
+	FailedRuns RunReader
+
 	// Passes records each fix pass that starts, a launch on a pull request whose prompt asks
 	// for a fix list, so the app follows it. Optional: without it, none is recorded.
 	Passes PassRecorder
@@ -463,6 +468,7 @@ type Service struct {
 	batches   BatchReader
 	fixes     FixRecorder
 	fixTasks  FixTasks
+	runReader RunReader
 	passes    PassRecorder
 	cloned    func(r repo.Name)
 	mayClone  func(ctx context.Context, r repo.Name) error
@@ -515,6 +521,7 @@ func NewService(cfg Config) *Service {
 		batches:   cfg.Batches,
 		fixes:     cfg.Fixes,
 		fixTasks:  cfg.FixTasks,
+		runReader: cfg.FailedRuns,
 		passes:    cfg.Passes,
 		cloned:    cfg.Cloned,
 		mayClone:  cfg.MayClone,
@@ -737,6 +744,12 @@ type planned struct {
 	// launch.
 	batch *PlannedBatch
 
+	// run is the failed workflow run a repository's launch with a prompt for failed runs
+	// fixes, whose values fill the prompt in, and from the branch it starts from in place of
+	// the repository's own; nil and "" for any other launch.
+	run  *FailedRun
+	from string
+
 	// taken are the tasks a fix's worktree may not take, the repository's fixes' recorded
 	// tasks (FixTasks); none for any other launch.
 	taken []string
@@ -813,16 +826,17 @@ func (p planned) worktreeRequest() WorktreeRequest {
 
 // startBranch is the branch the launch's new work starts from and its pull request opens
 // against: the repository's base branch when its launch defaults set one, else GitHub's
-// default branch as the inbox last stored it, "" when neither is known.
+// default branch as the inbox last stored it, "" when neither is known. A fix of a failed
+// run on a branch of its own starts from that one instead.
 func (p planned) startBranch() string {
-	return cmp.Or(p.res.BaseBranch, p.row.DefaultBranch)
+	return cmp.Or(p.from, p.res.BaseBranch, p.row.DefaultBranch)
 }
 
 // fromSettings reports a worktree the launch makes from the base branch the repository's
 // launch defaults set, rather than from GitHub's default branch: an issue's or a task's
 // new one.
 func (p planned) fromSettings() bool {
-	return p.res.BaseBranch != "" && p.worktree != nil && p.worktree.Action == WorktreeCreate &&
+	return p.from == "" && p.res.BaseBranch != "" && p.worktree != nil && p.worktree.Action == WorktreeCreate &&
 		(p.task != "" || p.row.Kind != item.KindPR)
 }
 

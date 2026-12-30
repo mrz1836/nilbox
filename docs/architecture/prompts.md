@@ -137,10 +137,11 @@ settings (`ErrNotStarter` for any other), and its nickname unless another prompt
 
 ## Templates (`data.go`, `template.go`)
 
-A prompt is a Go `text/template` over `Data`, whose 58 fields are its variables. `Variables` lists
+A prompt is a Go `text/template` over `Data`, whose 67 fields are its variables. `Variables` lists
 them in field order (`TestVariablesMatchData`), each with its `Group` (Item, Repository, Pull
-request, Session, Autopilot, or Security alert), `Type`, `PROnly` (empty for an issue), `ItemOnly`
-(empty for a repository's launch: all but the ten `repoVariables` and the alerts'), and, for the
+request, Session, Autopilot, Security alert, or Failed run), `Type`, `PROnly` (empty for an issue), `ItemOnly`
+(empty for a repository's launch: all but the ten `repoVariables`, the alerts', and the failed
+run's), `RunOnly` (a failed run's, `runSheet`), and, for the
 sixteen a fix of a security alert fills in (`alertSheet`), `AlertOnly` and `AlertKinds`, the kinds
 of alert that have it (never nil). `Data` holds an item's address and short
 facts, never its description or comments. `.Routine`, `.Trigger`, `.Attempt`, and `.Unattended`
@@ -241,7 +242,7 @@ and whether the data was a sample.
 
 ## The starters (`starters.go`, `starters_major.go`, `starters_routines.go`, `starters_repo.go`, `starters_alert.go`)
 
-`Starters()` lists the 25 a build ships, in the order `Seed` adds them, each a `Starter` with its
+`Starters()` lists the 26 a build ships, in the order `Seed` adds them, each a `Starter` with its
 key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
 
 - `builtStarters`, the launcher's and the sheets': `review-pr`, `work-on-issue`, `quick-look` (set
@@ -261,10 +262,11 @@ key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
   `resolve-conflicts`, `rerun-failed-jobs` (`haiku` at `low` effort), and `reply-needs-repro`, a
   comment reply for issues;
 - `repoStarters`: `deps-minor` and `deps-major`, out of plan mode in a worktree;
+- `runStarters`: `fix-failed-run`, out of plan mode in a worktree (below);
 - `alertStarters`: `fix-security-alert`, `fix-code-scanning-alert`, and `remove-leaked-secret`, out
   of plan mode in a worktree (below).
 
-That is seventeen agent prompts and eight replies. A starter reply's `Slot` is the default it
+That is eighteen agent prompts and eight replies. A starter reply's `Slot` is the default it
 becomes while that slot has none: LGTM `approve`, Update OK `approve_bots`, Needs changes
 `request_changes`, Question `comment`, Nudge `nudge`, Fix started `fix_started`, and Fixed, LGTM
 `approve_fixed`; Needs repro fills none.
@@ -314,6 +316,25 @@ fails or still runs (`fixPRIntroV2` and `fixPRStepsV2` are V4's steps, without t
 names are in `EarlierNames`.
 `upToDate` gives a copy still holding one this build's text, leaving its title, nickname, and
 settings as the user made them; `Seed` does it to the stored copies, and an import to a file's.
+
+## Prompts for failed workflow runs
+
+A prompt for repositories whose text uses one of the run's variables (`UsesRun`: `.RunID`, `.RunURL`,
+`.Workflow`, `.WorkflowFile`, `.RunRef`, `.RunOnTag`, `.RunCommit`, `.RunEvent`, `.FailedJobs`) is one
+for failed runs, as one for alerts that uses `.FixUnits` is a batch's: `fromRow` sets
+`Prompt.FailedRun`, nothing is stored, and no prompt file holds a field for it. So it takes no
+`applies_to` of its own, which would raise the prompt file's version and shut every older build out of
+a library that holds the starter; such a build reads it as a prompt for repositories with a variable
+it doesn't know, which it refuses to launch. The dialog that fixes a run offers these alone, and Deps
+offers every other prompt for repositories. Its checks and preview use `SampleRun`, on a branch and on
+a tag. The run's names are the repository's, so `sanitizeRun` cleans them like any other text, and
+`.RunCommit` survives only as a commit's ID.
+
+`fix-failed-run` (`starters_run.go`) has its agent find the first real error before it changes
+anything, then do what the cause calls for: run the failed jobs again, once, for a failure that would
+pass; say what a person has to do for one outside the code; stop for one fixed already; or fix the
+code in a pull request. On a tag, whose run may publish a release, it runs nothing again unasked and
+never touches a tag or a release (`TestFixFailedRunNeverRerunsOrTouchesARelease`).
 
 ## Seeding (`seed.go`, `addstarter.go`)
 

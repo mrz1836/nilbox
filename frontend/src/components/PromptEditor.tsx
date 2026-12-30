@@ -34,7 +34,11 @@ const replyAppliesToOptions: readonly SegmentOption<PromptAppliesTo>[] = [
 // repository's, as Upgrade… on the Deps page starts one.
 const agentAppliesToOptions: readonly SegmentOption<PromptAppliesTo>[] = [
   ...replyAppliesToOptions,
-  { value: 'repo', label: appliesToLabels.repo, title: 'A repository’s own launch, such as Upgrade… on the Deps page' },
+  {
+    value: 'repo',
+    label: appliesToLabels.repo,
+    title: 'A repository’s own launch, such as Upgrade… on the Deps page or the fix of a failed run',
+  },
 ]
 
 // alertAppliesToOptions add a fix of a security alert, which launches for the alert's

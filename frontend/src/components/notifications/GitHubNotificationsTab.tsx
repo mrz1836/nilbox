@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { brand } from '../../generated/brand'
+import { runRow, type RunRows } from '../../lib/failedRuns'
 import {
   filterThreads,
   githubTypeOrder,
@@ -118,6 +119,8 @@ export interface GitHubNotificationsTabProps {
   // shows one of them in the inbox.
   listed: ReadonlyMap<string, ListedItem> | null
   onShowItem: (itemId: number) => void
+  // runs is what a failed workflow run's line shows and does.
+  runs?: RunRows | undefined
   // onSettings opens Settings → GitHub notifications, and onSettingsSaved receives the
   // settings as stored after the tab turned reading or clearing on.
   onSettings: () => void
@@ -146,6 +149,7 @@ export function GitHubNotificationsTab({
   onClearQuery,
   listed,
   onShowItem,
+  runs,
   onSettings,
   onSettingsSaved,
 }: GitHubNotificationsTabProps) {
@@ -257,7 +261,8 @@ export function GitHubNotificationsTab({
         items={groups}
         when={(group) => group.updatedAt}
         render={(group) => {
-          const inInbox = listed?.get(group.key)
+          const run = runs === undefined ? null : runRow(group, runs)
+          const inInbox = listed?.get(group.key)?.item ?? run?.owner ?? run?.fix ?? undefined
 
           return (
             <ThreadRow
@@ -278,9 +283,10 @@ export function GitHubNotificationsTab({
                 inInbox === undefined
                   ? undefined
                   : () => {
-                      onShowItem(inInbox.item.id)
+                      onShowItem(inInbox.id)
                     }
               }
+              runs={runs}
             />
           )
         }}

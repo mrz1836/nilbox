@@ -10,10 +10,15 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/ghthreads/internal/queries"
+	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/store"
 	"github.com/mrz1836/nilbox/internal/threadrules"
 )
+
+// checkSuiteSubject is the subject type of a notification about a workflow run, in GitHub's
+// words.
+const checkSuiteSubject = "CheckSuite"
 
 // Snapshot is what the window shows of the user's GitHub notifications. No URL GitHub gave
 // is in it: the window builds a link to an item from its repository and number.
@@ -177,6 +182,28 @@ type Thread struct {
 	// State is its pull request's or issue's state as the last state check read it,
 	// StateUnknown until one did and for any other subject.
 	State threadrules.State `json:"state"`
+
+	// FailedRun is the workflow run it says failed, as its title names it; all "" for a
+	// notification about anything else.
+	FailedRun FailedRun `json:"failedRun"`
+}
+
+// FailedRun is the workflow run a notification says failed. GitHub names no run in one, only
+// the workflow and what it ran on.
+type FailedRun struct {
+	// Workflow is the workflow's name, and Branch the branch it ran on, or the tag, which
+	// GitHub calls a branch too.
+	Workflow string `json:"workflow"`
+	Branch   string `json:"branch"`
+
+	// Title says what failed, as in "CI failed on main", which titles the session of an agent
+	// launched to fix it, so the notification finds it.
+	Title string `json:"title"`
+
+	// Kind and Number are the pull request or issue whose worktree the branch was made in, as
+	// its name says (item.WorktreeBranch), "" and 0 for any other branch.
+	Kind   item.Kind `json:"kind"`
+	Number int       `json:"number"`
 }
 
 // compared is s as a pass compares it with the last one told: the passes' times left out,
@@ -352,10 +379,17 @@ func (st syncState) status(reading bool) Status {
 
 // shownThread is a row as the window shows it.
 func shownThread(r *queries.ListThreadsRow) Thread {
+	var failed FailedRun
+
+	if run, ok := github.ParseFailedRun(r.SubjectTitle); ok && r.SubjectType == checkSuiteSubject {
+		failed = FailedRun{Workflow: run.Workflow, Branch: run.Branch, Title: run.Words()}
+		failed.Kind, failed.Number, _ = item.ParseWorktreeBranch(run.Branch)
+	}
+
 	return Thread{
 		ID: r.ThreadID, Owner: r.RepoOwner, Name: r.RepoName, Kind: item.Kind(r.ItemKind), Number: int(r.Number),
 		SubjectType: r.SubjectType, Title: r.SubjectTitle, Reason: r.Reason, UpdatedAt: stamp(r.UpdatedAt),
-		Unread: r.Unread, State: threadrules.State(r.SubjectState),
+		Unread: r.Unread, State: threadrules.State(r.SubjectState), FailedRun: failed,
 	}
 }
 

@@ -56,11 +56,38 @@ line to open it on GitHub, which marks its unread notifications read there, as G
 stays in Inbox until it's done. Point at it for **✓ Done**, the labelled action, which takes it out
 of your GitHub inbox. It is always at the line's right edge, so you can mark one line after another
 done without moving the pointer; the quieter **Show in inbox** (while the inbox lists its item) and
-**Mark read** come before it. With nothing left, it says *Your GitHub inbox is empty*. A large
-backlog of read notifications counts until it's done: [Mark all done](#mark-all-done) clears it.
-Each mark goes to GitHub at once, one line at a time, through the same paced lane as clearing. While
-Nilbox doesn't read your GitHub notifications, the tab says so and offers **Turn on**, which checks
-GitHub straight after.
+**Mark read** come before it, and a failed workflow run has [**✦ Fix…**](#fixing-a-failed-run). With
+nothing left, it says *Your GitHub inbox is empty*. A large backlog of read notifications counts
+until it's done: [Mark all done](#mark-all-done) clears it. Each mark goes to GitHub at once, one
+line at a time, through the same paced lane as clearing. While Nilbox doesn't read your GitHub
+notifications, the tab says so and offers **Turn on**, which checks GitHub straight after.
+
+## Fixing a failed run
+
+GitHub notifies you when a workflow run you started fails: a release's, on its tag, a scheduled one, or
+one on a branch. Its line says so in red, and shows, from what Nilbox already holds:
+
+- **What it belongs to.** The pull request in your inbox on that branch, or the issue whose worktree
+  the branch came from, as a chip with its number (*#479*). **Show in inbox** goes to its card.
+- **Who is on it.** The session you launched to fix it (*Claude · working*), and then the chip of the
+  pull request it opened.
+
+Point at the line for **✦ Fix…**, beside **✓ Done**, here or in the toolbar's panel. It finds the run
+on GitHub (one REST request and one GraphQL point, only on this click) and shows its commit, the jobs
+that failed with the step that did, and **View run**. It says first when the workflow **has passed on
+the branch since**, so you don't send an agent after something already fixed. Then:
+
+- **A run of a pull request in your inbox** is fixed there: **Fix checks on #479** is the card's own
+  launch, on the pull request's branch and in its worktree.
+- **Any other run** launches here, with a prompt for failed runs (the **Fix failed run**
+  [starter](prompts.md#starter-prompts), or your own), the agent, profile, model, and the rest of the
+  launch options, and a preview. It starts in a new worktree (`run-ci-main-20261230`), from the run's
+  own branch, or from the default branch for a run there, on a tag, or on a branch deleted since, and
+  opens a pull request against it. A repository with no clone is cloned first. A tag stays as it is:
+  the fix ships in the next version, which you release.
+- **A run on a fork's branch** is only shown: fix it from its pull request.
+
+While a session is at it, the line offers **Show**, its terminal, in place of **Fix…**.
 
 ## Mark all done
 

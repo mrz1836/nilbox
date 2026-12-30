@@ -125,7 +125,8 @@ open at a time: a release request or a run it opens closes the Upgrade dialog.
 **Upgrade…** opens `DepsUpgradeSheet.tsx`, a dialog in the launch options' own frame (`LaunchFrame`,
 which `LaunchDialog` holds an item's launch options in too), as tall as what it holds, which reads
 the prompt library, the agents, and the profiles; offers the prompts for repositories
-(`promptApplies` with kind '', which offers nothing else), in its first section, headed as the
+(`promptApplies` with kind '', but none for [failed workflow
+runs](../failedruns.md)), in its first section, headed as the
 launch options' are: the two starters, `deps-minor` as Minor and patch, chosen, and `deps-major` as
 Majors too, while the library keeps them, and the user's others under Another prompt, each with an
 Edit that closes the dialog and opens that prompt on the Prompts tab (App's `openPromptsAt` hands
@@ -141,7 +142,8 @@ shows the launch options' own settings (`LaunchFields`, from `LaunchMenu.tsx`, t
 sentence in place of its choice) and their preview (`LaunchPreviewSection`); starts with
 `LaunchRepo`, a hold opening the launch hold dialog, whose Start another starts beside the session
 (a session with no item named by its repository alone, never `#0`); and closes once the upgrade
-starts, unless its launch worked something around, which it stays open to say.
+starts, unless its launch worked something around, which it stays open to say. The launch itself, from
+the choices to the hold, is the hook `useRepoLaunch`, which a failed run's dialog shares.
 
 The launch options take a `LaunchSubject` rather than an item: an item by its kind, or a repository
 by kind '', its trust, and how its launch is planned (`preview`, and `key`, what else the plan is

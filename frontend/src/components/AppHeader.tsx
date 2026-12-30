@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 
 import { brand } from '../generated/brand'
+import type { RunRows } from '../lib/failedRuns'
 import type { AutopilotBadge, AutopilotLive } from '../lib/autopilot'
 import { counted, formatCount } from '../lib/format'
 import { scriptsBadgeTitle, type ScriptsBadge } from '../lib/scriptsTab'
@@ -96,6 +97,8 @@ export interface AppHeaderProps {
   githubThreads?: GitHubThreadsState
   settings?: Settings | null
   onGitHubThreadsSettings?: () => void
+  // runs is what a failed workflow run's line in the button's panel shows and does.
+  runs?: RunRows | undefined
   onSettingsSaved?: (settings: Settings) => void
   // search is the current page's filter field, or undefined on a page with none, and
   // searchRef reaches its text field, for ⌘F to focus it.
@@ -238,6 +241,7 @@ export function AppHeader(props: AppHeaderProps) {
     githubThreads,
     settings = null,
     onGitHubThreadsSettings = onOpenSettings,
+    runs,
     onServiceStatusSettings = onOpenSettings,
     onSettingsSaved = () => undefined,
     search,
@@ -365,6 +369,7 @@ export function AppHeader(props: AppHeaderProps) {
             threads={githubThreads}
             settings={settings}
             onSettings={onGitHubThreadsSettings}
+            runs={runs}
             onSettingsSaved={onSettingsSaved}
             onViewAll={
               onViewAll === undefined

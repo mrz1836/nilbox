@@ -41,10 +41,11 @@ import (
 //   - its task, the base of its worktree's name, is deps-<YYYYMMDD>, the user's day, or,
 //     for a fix of a security alert, sec-<slug>-<YYYYMMDD>, the slug naming what fixes it
 //     (prompts.AlertTask), or, for a batch of them (batch.go), naming the repository
-//     (prompts.BatchTask);
+//     (prompts.BatchTask), or, for a fix of a failed workflow run (run.go),
+//     run-<slug>-<YYYYMMDD> (prompts.RunTask);
 //   - its files are named repo-<YYYYMMDD>, its session is recorded with no item, its title
-//     the prompt's name and its URL the repository's page, and its worktree has no record
-//     to touch.
+//     the prompt's name and its URL the repository's page (a failed run's fix has the
+//     run's), and its worktree has no record to touch.
 
 const (
 	// taskPrefix starts a repository's launch's task, deps-<YYYYMMDD>, the user's day, the
@@ -64,9 +65,9 @@ const (
 )
 
 // taskPattern is what a repository's launch's task looks like: taskPrefix and the day, or
-// a fix's, sec-, its slug of hyphenated runs of lower-case letters and digits, and the day,
-// at most maxTaskLen long.
-var taskPattern = regexp.MustCompile(`^(?:deps|sec-[a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]{8}$`)
+// a fix's, sec- for a security alert's or run- for a failed workflow run's, its slug of
+// hyphenated runs of lower-case letters and digits, and the day, at most maxTaskLen long.
+var taskPattern = regexp.MustCompile(`^(?:deps|(?:sec|run)-[a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]{8}$`)
 
 // validTask reports a task a repository's launch may name: one taskPattern matches, no
 // longer than maxTaskLen.
@@ -132,6 +133,11 @@ type RepoLaunchRequest struct {
 	// (see batch.go); Alert, when set too, is one more of them. A prompt that fixes one alert
 	// at a time takes one alert, here or in Alert.
 	Alerts []string `json:"alerts,omitempty"`
+
+	// Run is the key of the failed workflow run a prompt for failed runs fixes, as
+	// failedruns.Run names it, which fills in the prompt's run variables: required with such
+	// a prompt, and "" with any other (see run.go).
+	Run string `json:"run,omitempty"`
 }
 
 // RepoResolution is what a repository's launch resolves to: its settings, each with where
@@ -360,12 +366,17 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 // planFix sets on p what l, a repository's launch resolved, fixes, for a prompt for security
 // alerts: the one alert and its task, or the batch and its own (a batch always runs in a
 // worktree of its own, refused in words otherwise: batchWorktree), and the tasks the
-// repository's fixes were recorded under, which its worktree never takes; nothing for a
-// prompt for repositories.
+// repository's fixes were recorded under, which its worktree never takes; the failed run, its
+// task, and where it starts, for one for failed runs (forRun); nothing for any other prompt
+// for repositories.
 func (s *Service) planFix(ctx context.Context, p *planned, l repoLaunch) error {
 	switch {
 	case l.fix.alert != nil:
 		p.alert, p.alertKey, p.task = l.fix.alert, l.fix.key, s.fixTaskNow(*l.fix.alert)
+	case l.fix.run != nil:
+		*p = p.forRun(l.fix.run, s.today())
+
+		return nil
 	case l.fix.batch != nil:
 		if err := batchWorktree(p.res); err != nil {
 			return err
@@ -395,7 +406,7 @@ type repoLaunch struct {
 
 // resolveRepo reads req's repository, resolves the launch's settings against w, the prompt
 // for repositories or for security alerts it names among them, reads the alert or the batch
-// a prompt for alerts fixes (launchFix), then checks the repository by what the inbox last
+// a prompt for alerts fixes, or a failed run (fixOf), then checks the repository by what the inbox last
 // stored of it, and its clone (repoTargetOf).
 func (s *Service) resolveRepo(ctx context.Context, w world, req RepoLaunchRequest) (repoLaunch, error) {
 	name, err := repo.Parse(req.Repo)
@@ -408,7 +419,7 @@ func (s *Service) resolveRepo(ctx context.Context, w world, req RepoLaunchReques
 		return repoLaunch{}, err
 	}
 
-	fix, err := s.launchFix(ctx, req, name, prompt)
+	fix, err := s.fixOf(ctx, req, name, prompt)
 	if err != nil {
 		return repoLaunch{}, err
 	}
@@ -638,8 +649,8 @@ func taskDate(task string) string {
 // fillRepo fills a repository's launch's prompt in for the worktree it starts in, as
 // planned or as made: the repository's names, its default branch, and the clone's remote
 // for it, as read, which the prompt's plainness checks weigh; the profile and the
-// signed-in account; the worktree's name; and, for a fix of a security alert, the alert's
-// values. It sets no item's field, so the prompt ends with no item's notice.
+// signed-in account; the worktree's name; and, for a fix of a security alert or of a failed
+// run, its values. It sets no item's field, so the prompt ends with no item's notice.
 func (s *Service) fillRepo(ctx context.Context, p planned) (string, error) {
 	viewer, err := s.items.ViewerLogin(ctx)
 	if err != nil {
@@ -653,6 +664,8 @@ func (s *Service) fillRepo(ctx context.Context, p planned) (string, error) {
 		data = data.WithAlert(*p.alert)
 	case p.batch != nil:
 		data = data.WithFixUnits(p.batch.units())
+	case p.run != nil:
+		data = data.WithRun(p.run.Run)
 	}
 
 	data.Profile, data.Me = p.res.Profile.Value, viewer

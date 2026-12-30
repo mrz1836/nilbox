@@ -1293,6 +1293,9 @@ More in [Tools the app finds and installs](docs/guide/tools.md) and
 - **A Notifications page** keeps the newest 1,000, by day, with Show, Type, search, and Mark
   unread, beside every GitHub notification Nilbox keeps a copy of, read ones too, and what
   clearing did, with **Undo**.
+- **A failed workflow run**, a release's above all, names the pull request it belongs to, and
+  **✦ Fix…** shows what failed and launches an agent on it, in a worktree of its own when no
+  pull request holds it.
 
 More in [Menu bar and notifications](docs/guide/menu-bar.md) and
 [The Notifications page](docs/guide/notifications-page.md).

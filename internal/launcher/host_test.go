@@ -285,17 +285,18 @@ func TestAClonesLaunchIsNamedByTheRepositoryAlone(t *testing.T) {
 
 	var row launchItemRow
 
-	row.Name, row.Kind, row.Number, row.Title = exampleRepo, item.KindPR, 7, "Upgrade deps"
-	clone := planned{row: row}
+	res := Resolution{Prompt: PromptChoice{Name: "Upgrade deps"}}
+	row.Name, row.Kind, row.Number, row.Title = exampleRepo, item.KindPR, 7, "CI failed on main"
+	clone := planned{row: row, res: res}
 	assert.Equal(t, exampleRepo, clone.paneName(), "an item's launch in the clone")
 
 	row.Kind, row.Number = "", 0
-	clone = planned{row: row}
+	clone = planned{row: row, res: res}
 	assert.Equal(t, exampleRepo, clone.paneName(), "a repository's launch with its worktree off")
 	assert.Equal(t, exampleRepo+" · Upgrade deps", clone.subjectName(), "the guard's words still name the launch")
 
 	clone.worktree = &Worktree{}
-	assert.Equal(t, exampleRepo+" · Upgrade deps", clone.paneName(), "in its own worktree it is named by its prompt")
+	assert.Equal(t, exampleRepo+" · Upgrade deps", clone.paneName(), "in its own worktree it is named by its prompt, never what it fixes")
 
 	row.Kind, row.Number = item.KindPR, 7
 	assert.Equal(t, exampleRepo+" #7", planned{row: row, worktree: &Worktree{}}.paneName())

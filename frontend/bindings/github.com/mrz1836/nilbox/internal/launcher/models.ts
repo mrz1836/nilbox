@@ -552,6 +552,13 @@ export interface RepoLaunchRequest {
      * at a time takes one alert, here or in Alert.
      */
     "alerts"?: string[] | null;
+
+    /**
+     * Run is the key of the failed workflow run a prompt for failed runs fixes, as
+     * failedruns.Run names it, which fills in the prompt's run variables: required with such
+     * a prompt, and "" with any other (see run.go).
+     */
+    "run"?: string;
 }
 
 /**
