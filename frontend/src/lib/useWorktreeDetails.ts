@@ -9,7 +9,8 @@ import {
   type WorktreeFile,
 } from '../platform'
 import { attempt, start } from './call'
-import { copiedOf, unpushedKnown } from './worktreeParts'
+import { copiedOf } from './worktreeParts'
+import { unpushedKnown } from './worktreeState'
 
 // DetailsRead is what the window has of one worktree's details (Worktrees.Details) for the
 // latest listing: a read under way, its answer, or why it failed, in which case the drawer

@@ -1,7 +1,8 @@
 import { useId, useState } from 'react'
 
 import { attempt } from '../../lib/call'
-import { actsOn, placeLabel, placeValue } from '../../lib/routineBuilder'
+import { placeLabel, placeValue } from '../../lib/routineBuilder'
+import { actsOn } from '../../lib/routineKinds'
 import {
   blankProblems,
   blankValues,

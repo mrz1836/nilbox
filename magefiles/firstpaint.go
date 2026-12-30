@@ -32,6 +32,11 @@ const frontendDist = frontendDir + "/dist"
 // (960,478 bytes then, rounded up likewise), and from 970,000 by the cards' Approve, once a
 // fix pass recommends it, which every card's rules decide (970,147 bytes then, rounded up
 // likewise).
+//
+// Before raising one, look for a module the first paint loads whole for one small thing in it,
+// such as a page's words for the badge on its tab: a module is never split between chunks, so
+// that thing belongs in a module of its own (lib/securityTab, lib/routineKinds, lib/setupURL,
+// and lib/worktreeState are four, which took 38 kB out).
 const (
 	firstPaintJSBytes    = 980_000
 	firstPaintJSGzipped  = 325_000

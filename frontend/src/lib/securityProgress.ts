@@ -6,8 +6,7 @@ import { counted, formatCount } from './format'
 // read of the clones (lib/manifests' readStep) and a run's time (formatDuration). The
 // backend names the phases (internal/event.SecurityPhase) and counts the repositories;
 // this file only words them, and decides which read is slow. It is apart from
-// lib/security, which the window's first paint loads, since only the tab and the settings
-// page, each loaded on its first visit, show a sweep's progress.
+// lib/security, since the settings page shows a sweep's progress and none of the tab's words.
 
 // slowAfterMs is how long one repository's reads may take before the progress names it as
 // slow: a list answers in about a second, and the GitHub client gives up on a request after

@@ -2,7 +2,8 @@ import { logFailure } from '../../lib/call'
 import { counted } from '../../lib/format'
 import { showable, tabWords } from '../../lib/sessions'
 import { asReadNow, type DetailsRead } from '../../lib/useWorktreeDetails'
-import { itemRef, leftoverNames, leftovers, uncommitted } from '../../lib/worktreeParts'
+import { itemRef } from '../../lib/worktreeParts'
+import { leftoverNames, leftovers, uncommitted } from '../../lib/worktreeState'
 import { removeWhy } from '../../lib/worktrees'
 import {
   copyText,

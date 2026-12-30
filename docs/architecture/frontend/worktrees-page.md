@@ -5,8 +5,8 @@
 `components/WorktreesView.tsx` is `worktrees/PageHead` over a body that scrolls on its own
 (`overflow-y-auto`, as `ReleasePage`'s does), so the clone headings stick in it, and the head's
 progress, which takes the place of its line of counts, never moves a row. The pure half is
-`lib/worktrees.ts` and `lib/worktreeParts.ts`, which word what the backend decided and decide
-nothing themselves (the `can*` flags say what may be removed). `laneOf` puts a worktree in one lane
+`lib/worktrees.ts`, `lib/worktreeParts.ts`, and `lib/worktreeState.ts` (the few the first paint
+loads), which word what the backend decided and decide nothing themselves (the `can*` flags say what may be removed). `laneOf` puts a worktree in one lane
 from the `Worktree` alone, so the toolbar's filter (`lib/worktreeFilter`, which leaves the main
 checkout out and keeps a row showing an error) counts what the page shows, and `attentionSort`
 orders a clone's rows by lane, then the newest commit. `stateOf`, `workNotes`, and `agentLine` word

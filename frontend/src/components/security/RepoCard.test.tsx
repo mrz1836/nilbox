@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { SecurityTab } from '../../lib/security'
+import type { SecurityTab } from '../../lib/securityTab'
 import { sessionsById } from '../../lib/securitySessions'
 import type { AgentSession, SecurityBatch, SecurityPull, SecurityRepoCard, SecurityUnit } from '../../platform'
 import { renderAt } from '../../test/clock'

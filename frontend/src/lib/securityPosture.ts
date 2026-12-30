@@ -17,7 +17,8 @@ import type {
   SecurityView,
 } from '../platform'
 import { filterValues, isEmpty, parseQuery, type Query } from './query'
-import { asks, sectionsOf, securitySpec } from './security'
+import { asks, sectionsOf } from './security'
+import { securitySpec } from './securityTab'
 import { filterViewBy, unitsOf } from './securityFilter'
 import { severityOrder } from './securityRepo'
 

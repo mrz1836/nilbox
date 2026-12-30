@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { SecurityTab } from '../../lib/security'
+import type { SecurityTab } from '../../lib/securityTab'
 import type { SecurityState } from '../../lib/useSecurity'
 import type {
   AgentInfo,

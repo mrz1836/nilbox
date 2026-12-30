@@ -2,7 +2,6 @@ import { createContext, memo, use, useId, useState, type ReactNode } from 'react
 
 import { counted } from '../../lib/format'
 import {
-  advisoryOf,
   alertWhere,
   bareVersion,
   blastLine,
@@ -20,8 +19,8 @@ import {
   secretSteps,
   severityLabels,
   stateLabelOf,
-  type SecurityTab,
 } from '../../lib/security'
+import { advisoryOf, type SecurityTab } from '../../lib/securityTab'
 import { useRowToggle } from '../../lib/rowToggle'
 import { givenBackReason, rowFollow } from '../../lib/securityFollow'
 import type { RepoFixScope, ShownRepoCard } from '../../lib/securityRepo'

@@ -1,11 +1,10 @@
 // The words of a Security card's own lines (Labs): its title's bump, its byline, its 🛡 chip,
-// and a package's advisories, apart from lib/security.ts, which the first paint loads for
-// the tab's badge, the filter, and a card asked for elsewhere, so the tab's cards alone,
-// which load with the tab, carry them. Go decides everything here; these only word it.
+// and a package's advisories. Go decides everything here; these only word it.
 
 import type { SecurityCard, SecurityRowState } from '../platform'
 import { counted, formatCount, joinList } from './format'
-import { alertWhere, severityLabels, statesLine, type SecurityAdvisory, type SecurityPackage } from './security'
+import { alertWhere, severityLabels, statesLine } from './security'
+import type { SecurityAdvisory, SecurityPackage } from './securityTab'
 
 // ecosystemNames are what people call the ecosystems GitHub's advisories name, by GitHub's
 // word for each.

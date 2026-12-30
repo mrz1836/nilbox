@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { SecurityRow } from '../platform'
 import { blastRow, securityAlert, securityPackage, securityRow } from '../test/fixtures'
-import type { SecurityAdvisory } from './security'
+import type { SecurityAdvisory } from './securityTab'
 import { narrowPackage, patchTo, sameVersion } from './securityPackage'
 
 // advisory is an advisory of a package, ghsa, first fixed in patched, of alerts alerts.

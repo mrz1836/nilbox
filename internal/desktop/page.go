@@ -13,7 +13,7 @@ import (
 const TextSizeParam = "textSize"
 
 // SetupParam is the query parameter of the page's URL that says the first-run setup shows,
-// as SetupValue. The page reads it before it first renders (frontend/src/lib/setup.ts), so
+// as SetupValue. The page reads it before it first renders (frontend/src/lib/setupURL.ts), so
 // its first frame is the setup's, never a flash of the inbox, and drops it once the setup
 // ends; the setup's own state, which the page reads next, is what counts.
 const SetupParam = "setup"

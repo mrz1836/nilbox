@@ -28,15 +28,14 @@ import {
   progressText,
   reachedThrough,
   rootNeedsAttention,
-  setupFromURL,
   stepsOf,
   stepStatus,
   toolsFit,
   toolsReason,
-  urlWithoutSetup,
   welcomeText,
   type FinishFacts,
 } from './setup'
+import { setupFromURL, urlWithoutSetup } from './setupURL'
 
 describe('the setup parameter', () => {
   it.each([

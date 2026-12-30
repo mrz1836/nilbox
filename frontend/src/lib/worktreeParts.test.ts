@@ -25,7 +25,6 @@ import {
   agentLine,
   agoWords,
   atItemHead,
-  byHand,
   checksOf,
   clockOf,
   cloneOf,
@@ -46,14 +45,12 @@ import {
   lockInfo,
   madeBy,
   restoreCommand,
-  running,
   runsIn,
   splitBranch,
   stateTones,
   stateWords,
-  unpushedKnown,
-  unpushedUnknown,
 } from './worktreeParts'
+import { byHand, running, unpushedKnown, unpushedUnknown } from './worktreeState'
 
 const now = FIXED_NOW
 

@@ -1,6 +1,7 @@
 import { useId } from 'react'
 
-import { defaultSchedule, newTrigger, omit, problemsAt, watchKinds } from '../../../lib/routineBuilder'
+import { defaultSchedule, newTrigger, omit, problemsAt } from '../../../lib/routineBuilder'
+import { watchKinds } from '../../../lib/routineKinds'
 import type { AutopilotEvent, AutopilotScheduleStyle, AutopilotSpec, AutopilotTrigger } from '../../../platform'
 import { fieldClass, Select } from '../../controls'
 import { Block, Notes, NumberField, type BuilderKit } from './parts'

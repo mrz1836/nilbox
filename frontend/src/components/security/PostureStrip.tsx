@@ -1,7 +1,8 @@
 import { use, useId, type ReactNode } from 'react'
 
 import { counted, formatCount } from '../../lib/format'
-import { SecurityFilterText, severityLabels } from '../../lib/security'
+import { severityLabels } from '../../lib/security'
+import { SecurityFilterText } from '../../lib/securityTab'
 import { kindOrder, postureIn, stripFilters, type StripPosture } from '../../lib/securityPosture'
 import { severityOrder } from '../../lib/securityRepo'
 import { formatAge } from '../../lib/time'

@@ -16,7 +16,8 @@ import type {
 } from '../platform'
 import { counted, formatCount, joinList } from './format'
 import type { Story } from './nextStep'
-import { contextLine, sortChoices, stateLabels, type SecurityTab } from './security'
+import { contextLine, sortChoices, stateLabels } from './security'
+import type { SecurityTab } from './securityTab'
 import { ecosystemName } from './securityCard'
 
 // severityOrder are the severities, worst first.

@@ -4,7 +4,6 @@ import { modeHelp, modeLabels, modeOrder } from '../../../lib/autopilot'
 import { counted } from '../../../lib/format'
 import { isSaveKey, useKeyDown } from '../../../lib/keys'
 import {
-  actsOn,
   canonical,
   costLine,
   dryRunWhy,
@@ -15,6 +14,7 @@ import {
   testedKeys,
   unshown,
 } from '../../../lib/routineBuilder'
+import { actsOn } from '../../../lib/routineKinds'
 import { anyModalOpen } from '../../../lib/useModalDialog'
 import { useMutation } from '../../../lib/useMutation'
 import { useDebouncedQuery } from '../../../lib/useQuery'
