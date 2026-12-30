@@ -22,23 +22,10 @@ are Nilbox's own, and they win wherever the two differ.
    fails, fix the cause.
 3. **The product name lives only in `internal/brand`.** Reference `brand.Name`, `brand.Slug`, and
    friends. Never hard-code the name elsewhere.
-4. **User data stays local.** Nilbox never sends a user's GitHub data, preferences, triage state,
-   or caches anywhere except GitHub's own API. Installing a tool downloads its public release from
-   GitHub's release download hosts (`github.DefaultDownloadHosts`), which get only the request for
-   that file: no token, and nothing of the user's. Checking the status pages of the services
-   it depends on (`internal/svcstatus`: GitHub's, Claude's, and OpenAI's, unless the user
-   turns the check or a page off) reads each one's summary from its host in
-   `github.DefaultStatusHosts`, which likewise gets only that request. Checking for an update
-   of the app itself (`internal/update`, in a release build alone: a build from source never
-   checks, and a rehearsal reads a local folder) makes two GETs to GitHub's release download
-   hosts, the latest release's manifest and, when it is newer, its zip, with no token and
-   nothing of the user's, and spends no API budget. The one exception is Describe it
-   (`internal/describeit`), when the user uses it: Claude Code reads their words, their
-   Autopilot setup, and their inbox's names, never an item's text or code, and sends them only
-   to Anthropic. With Pane chosen as the terminal (`internal/pane`), Pane, a local app, is told
-   the repository names, item numbers, prompt names, folders, the launch script's path, and pane
-   and tab titles of the launches it hosts, and with **Show the item beside the agent** the
-   item's URL; never an item's text, a prompt, or a token.
+4. **User data stays local.** Nothing of a user's goes anywhere but GitHub's own API: not their
+   data, preferences, triage state, or caches. The few other hosts and apps, and exactly what each
+   one gets, are in [What leaves the Mac](docs/development/what-leaves-the-mac.md). A change that
+   adds one, or gives one more, says so there.
 5. **Optimize for local-first operation.** Nilbox should minimize network requests and rely on local caches and state wherever possible, ensuring responsiveness and reducing dependency on external services. Try and use the least amount of GitHub requests necessary for any operation.
 6. **No shell or Python scripts.** A build, check, or release step is a `magex` target written in
    Go (`magefiles/`, see Layout), never a `.sh`, `.py`, or other script, and a workflow runs the
@@ -85,45 +72,27 @@ sandbox, which refuses the socket.
 
 ## Tests
 
-Tests call `t.Parallel()` wherever it is safe, in top-level tests and subtests alike, and
-`.golangci.json` enforces it with `paralleltest`, `tparallel`, and `usetesting` (`t.Context()`,
-`t.TempDir()`, `t.Setenv()`, and `t.Chdir()` over their `os` and `context` counterparts). The
-exception is a test that changes process-wide state: one that uses `t.Setenv` or `t.Chdir`
-(Go refuses both in a parallel test), swaps `os.Stdout`, or reads what its own subtests left
-behind. `paralleltest` already skips a test that calls `t.Setenv` itself; any other serial
-test carries a `//nolint:paralleltest // <reason>` comment that names the process-wide state.
-This overrides the synced [`testing-standards.md`](.github/tech-conventions/testing-standards.md),
-which says to avoid `t.Parallel()` outside concurrency tests.
+Read [Testing](docs/development/testing.md) before writing a Go test. In short:
 
-A test that runs real git isolates it through the runner, not the process: hand the service
-under test `execpath.Exec{Env: testutil.GitEnv(home)}` (or `testutil.Git(t)` for a fresh home),
-which reads none of the user's git configuration, and run fixture commands with
-`testutil.RunGit`. A suite whose rigs start from the same repositories builds them once per
-test binary with `testutil.GitTemplate` (or `GitTemplates`, one per key) and copies them into
-each test, and `testutil.DB` likewise hands each test a copy of a database migrated once per
-test binary. A test that runs an external tool runs a fake one: `testutil.FakeTool`
-links the tool's name to the test binary, which replays a recorded run or a scripted behavior
-when the package's `TestMain` calls `testutil.FakeToolMain` first, so no test writes a script
-to run.
-Tests of the real magex or go-pre-commit carry the `integration` build tag and `Integration` in
-their names; the gate never runs them (`magex test:integration` does). Timer tests run in a
-`testing/synctest` bubble instead of sleeping or polling, fuzz tests seed their corpus with `f.Add` (`testdata/fuzz/` is ignored), and golden
-files are rewritten with the test's `-update` flag.
+- **Parallel.** `t.Parallel()` in every test and subtest that can take it, as the linters enforce.
+  A serial one names its process-wide state: `//nolint:paralleltest // <reason>`. This overrides
+  the synced [`testing-standards.md`](.github/tech-conventions/testing-standards.md).
+- **Nothing of the user's.** Real git runs under `testutil.GitEnv` or `testutil.Git`, an external
+  tool is a `testutil.FakeTool`, and a database is `testutil.DB(t)`.
+- **No sleeping.** Timers run in a `testing/synctest` bubble. Golden files are rewritten with the
+  test's `-update` flag.
 
 <br>
 
 ## Logging and errors
 
-Log only through the `*slog.Logger` a service is given (`cmd/nilbox` builds the one logger
-with `internal/logging` and passes it down; nil means discard, never `slog.Default`, and
-`internal/repoguard` bans the global loggers), and turn an error into text for the window only
-with `uierr.Message`, attaching a worded sentence with `uierr.New` where the error's own text
-would not help the user. A bound method's error reaches the window, and the log, through
-`desktop.ErrorMarshaler` only because `cmd/nilbox` binds every service with `boundOptions`:
-the runtime encodes a method's error with its service's marshaler alone, never the
-application's `MarshalError` option, so a service bound otherwise sends the window neither
-words nor detail. A repoguard test fails on one; a desktop-tagged test (`magex app:test`,
-in `app:check`) calls a bound method through the runtime.
+Log only through the `*slog.Logger` a service is given (`cmd/nilbox` builds the one logger with
+`internal/logging` and passes it down; nil means discard, never `slog.Default`, and
+`internal/repoguard` bans the global loggers), and turn an error into text for the window only with
+`uierr.Message`, attaching a worded sentence with `uierr.New` where the error's own text would not
+help the user. Bind every service with `boundOptions` (`cmd/nilbox`): bound otherwise, its errors
+reach the window with neither words nor detail ([why](docs/architecture/event-and-desktop.md)). A
+repoguard test fails on one.
 
 <br>
 
@@ -213,164 +182,45 @@ These hold across packages, and most have a guard test in `internal/repoguard`.
   and shadows come from the theme's tokens (`--color-*`, `index.css`'s `@theme`), and text is
   sized in rem, never px, each enforced by a repoguard test; checkboxes and radio buttons take
   the `checkbox` and `radio` classes.
-- **magefiles.** `magefiles/` holds the custom `magex` targets: `brand:*`, `frontend:*`,
-  `app:*`, `db:*`, `measure:*`, `inspect:*`, and `autopilot:*`. Its tests build with the `mage` tag and run in parallel.
-  A target checks the OS and reads its arguments, then hands the work to methods of a `runner`
-  (`magefiles/runner.go`): the checkout, output, environment, and tool lookup they use. A
-  target passes `hostRunner()`, this process's own; a test passes a `rig`'s runner
-  (`magefiles/helpers_test.go`), a temporary checkout and `testutil.FakeTool` fakes answered
-  per call. Keep new targets testable on Linux the same way, as `App.Build` does with `buildApp`.
+- **magefiles.** `magefiles/` holds the custom `magex` targets. A target checks the OS and reads
+  its arguments, then hands the work to methods of a `runner`, so its tests run on Linux with fake
+  tools ([how](docs/development/ci.md)). Keep new targets testable the same way.
 
 <br>
 
 ## Layout
 
-One line per package. Its full design is its file in
-[`docs/architecture/`](docs/README.md#architecture) (the package path minus `internal/`): read
-that before changing the package, and put new design detail there, never here
-(`TestProjectGuideStaysSmall` caps this file at 30,000 bytes).
+A package's design is its file in [`docs/architecture/`](docs/README.md#architecture), at its path
+minus `internal/`: `internal/launcher` is `docs/architecture/launcher.md`, and one with a folder,
+such as `inbox`, its `README.md` (`event` and `desktop` share one, as do `budget` and `github`).
+**Read it before changing the package**, and put new design
+detail there, never here (`TestProjectGuideStaysSmall` caps this file).
+[`docs/README.md`](docs/README.md) lists every doc, and what's in it.
 
-**The app and its shell**
-
-- [`cmd/nilbox`](docs/architecture/cmd/nilbox.md): the entry point; headless by default, the
-  desktop app with the `desktop` tag; `--data-dir`, the update helper, and the fence hook and
-  tool modes.
-- [`internal/brand`](docs/architecture/brand.md): product identity, design tokens, and the
-  logo; `brandgen` generates the theme, `Info.plist`, and the icon artwork in `build/`.
-- [`internal/core`](docs/architecture/core.md): assembles the app and builds every
-  service the window binds.
-- [`internal/event`, `internal/desktop`](docs/architecture/event-and-desktop.md):
-  the app's events; the shell's logic (menu bar, window close, quit guard, workers, shutdown).
-- [`internal/appinfo`](docs/architecture/appinfo.md): app info, Report a bug, and Send feedback.
-- [`internal/devtools`](docs/architecture/devtools.md): the inspector a build from
-  source carries (the `devtools` tag, never a release's), which `magex inspect:*` talks to.
-- [`internal/store`](docs/architecture/store.md): opens the database, self-heals,
-  backs up and restores; what outlives the database.
-
-**Shared building blocks** ([notes](docs/architecture/shared-building-blocks.md))
-
-- `internal/repo`, `internal/item`: names for repositories, pull requests, issues, and worktrees.
-- `internal/agent`: the coding agents' registry (Claude Code, Codex): flags, models, fence,
-  headless and conversation halves, version, and sign-in.
-- `internal/procs`, `internal/execpath`, `internal/shellenv`: running processes; finding and
-  starting programs; the login shell's environment.
-- `internal/clock`, `periodic`, `flight`, `paths`, `progress`, `textutil`, `toolsigns`, `trash`:
-  the clock, the interval runner, one call per key, paths, progress, text and shell quoting,
-  tools' marker files, the Trash.
-- `internal/testutil`, `internal/scriptrun/scriptruntest`,
-  `internal/localrepos/localrepostest`, `internal/assignees/assigneestest`,
-  `internal/secalerts/secalertstest`: the shared test fakes and fixtures; only tests import them.
-- `internal/github/githubtest`: the shared fakes of `internal/github` (a token source, a fake
-  GitHub's request counts, a refused token); only tests import it.
-
-**GitHub, the inbox, and notifications**
-
-- [`internal/budget`, `internal/github`](docs/architecture/budget-and-github/README.md):
-  the one GitHub client, its request and write rules, and the API budget.
-- [`internal/inbox`](docs/architecture/inbox/README.md): the searches, Review requested and
-  Yours, triage, the checks and merge followers, and the routines' watched searches.
-- [`internal/reporules`](docs/architecture/reporules.md): pinned and muted repos and orgs.
-- [`internal/heldruns`](docs/architecture/heldruns.md): which held workflow runs count,
-  and Ignored workflows.
-- [`internal/failedruns`](docs/architecture/failedruns.md): finds a failed run to fix.
-- [`internal/threadrules`](docs/architecture/threadrules.md): rules for clearing
-  GitHub notifications.
-- [`internal/ghthreads`](docs/architecture/ghthreads.md): mirrors the user's GitHub
-  notifications, and marks them done or read.
-- [`internal/statusprefs`](docs/architecture/statusprefs.md): the service status
-  catalog and what the user watches.
-- [`internal/svcstatus`](docs/architecture/svcstatus.md): follows the status pages.
-- [`internal/milestones`](docs/architecture/milestones.md): the log of the inbox at
-  nil: the streak, achievements, and confetti.
-- [`internal/secalerts`](docs/architecture/secalerts/README.md): the Security tab's alerts (Labs).
-
-**The sheets**
-
-- [`internal/review`](docs/architecture/review.md): the review sheet's service and diff cache.
-- [`internal/issues`](docs/architecture/issues.md): the issue sheet's service and cache.
-- [`internal/advisories`](docs/architecture/advisories.md): the advisory a private fork fixes.
-- [`internal/timeline`](docs/architecture/timeline.md): the conversation both sheets show.
-- [`internal/avatars`](docs/architecture/avatars.md): the window's profile pictures.
-- [`internal/people`](docs/architecture/people.md): the local directory of who works on
-  each repository or can be assigned, and contacts.
-- [`internal/assignees`](docs/architecture/assignees.md): whom both sheets' assignee
-  pickers offer.
-- [`internal/bump`](docs/architecture/bump.md): reads a bot's dependency update.
-
-**Agents and launches**
-
-- [`internal/launcher`](docs/architecture/launcher.md): resolves, plans, and opens a launch; holds, trust, and `workspacetrust`.
-- [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions launches start.
-- [`internal/endedtogether`](docs/architecture/endedtogether.md): resumes sessions that ended together.
-- [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist (`internal/fixlist`), and tells the author.
-- [`internal/pane`](docs/architecture/pane.md): drives Pane through its CLI.
-
-**Clones and worktrees**
-
-- [`internal/localrepos`](docs/architecture/localrepos.md): finds the user's clones in
-  the repository locations.
-- [`internal/pushwatch`](docs/architecture/pushwatch.md): notices this Mac's pushes to
-  inbox pull requests.
-- [`internal/catchup`](docs/architecture/catchup.md): brings clones up to date
-  after a merge, and for Deps.
-- [`internal/forkclones`](docs/architecture/forkclones.md): moves private forks' clones to the Trash.
-- [`internal/worktrees`](docs/architecture/worktrees/README.md): makes (one per
-  item per clone), records (`worklog`), and safely removes worktrees and their branches.
-- [`internal/gitread`](docs/architecture/gitread.md): the allowlisted read-only git, and
-  the guarded setups for what changes a clone.
-
-**Integrations and runs**
-
-- [`internal/integrations`](docs/architecture/integrations.md): finds, installs, and
-  updates magex and go-pre-commit (`toolinstall` downloads and checks a release).
-- [`internal/scriptrun`](docs/architecture/scriptrun.md): runs and follows the
-  integrations' commands and a routine's background agent.
-- [`internal/release`](docs/architecture/release.md): the Release page.
-- [`internal/hooks`](docs/architecture/hooks.md): the Hooks page.
-- [`internal/scripts`](docs/architecture/scripts.md): Repo scripts, and Pull.
-- [`internal/manifests`](docs/architecture/manifests.md): the Deps page: each clone's
-  go.mod and package.json files and their ages.
-
-**Updates**
-
-- [`internal/update`](docs/architecture/update.md): how the app updates itself.
-- [`internal/updateprefs`](docs/architecture/updateprefs.md): the `update.mode` setting.
-- [`internal/semver`](docs/architecture/semver.md): semantic versions.
-
-**Autopilot**
-
-- [`internal/autopilot`](docs/architecture/autopilot/README.md): runs the user's routines; its
-  settings are `internal/autopilotprefs`.
-- [`internal/autopilot/draft`](docs/architecture/autopilot/draft.md): the one check of a
-  routine's draft, for the builder, Save, and kit.
-- [`internal/agentrun`](docs/architecture/autopilot/agents-in-the-background.md): runs a routine's agent
-  step in the background.
-- [`internal/agentrun/stream`](docs/architecture/agentrun/stream.md): reads an agent's
-  stream, for background runs and Describe it's turns.
-- [`internal/fence`](docs/architecture/fence.md): keeps an unattended agent run inside
-  its tools preset.
-
-**Describe it**
-
-- [`internal/autopilot/kit`](docs/architecture/autopilot/kit.md): what Claude Code reads
-  and proposes: the snapshot, a proposal, its checks and risks, and the words.
-- [`internal/describeit`](docs/architecture/describeit.md): the conversation, its cards,
-  and the plugin for the user's own Claude Code.
-- [`internal/mcpserver`](docs/architecture/mcpserver.md): the tool mode, the app's
-  binary serving Describe it's tools; it writes only proposals.
-
-**Backup and setup**
-
-- [`internal/backup`](docs/architecture/backup.md): exports and imports the user's setup.
-- [`internal/setup`](docs/architecture/setup.md): the first-run setup, and a reset.
-
-**The window and the tools**
-
-- [`frontend/`](docs/architecture/frontend/README.md): the React + TypeScript + Vite + Tailwind window.
-- `magefiles/`: the custom `magex` targets (above); `internal/measure` and
-  `magefiles/measure.go` take the numbers in [`docs/performance/`](docs/performance/).
-
-Every doc, and what's in it: [`docs/README.md`](docs/README.md).
+- **The app and its shell:** `cmd/nilbox`, `brand`, `core` (builds every service), `event`,
+  `desktop`, `menubar`, `appinfo`, `devtools` (the inspector), `store`.
+- **Shared building blocks**, in [one file](docs/architecture/shared-building-blocks.md): `repo`,
+  `item`, `agent`, `procs`, `execpath`, `shellenv`, `clock`, `periodic`, `flight`, `paths`,
+  `progress`, `textutil`, `toolsigns`, `trash`, and the test fakes (`testutil`, `*test`).
+- **GitHub, the inbox, and notifications:** `budget` and `github` (the one client), `inbox`,
+  `reporules`, `heldruns`, `failedruns`, `threadrules` and `ghthreads` (the user's GitHub
+  notifications), `notify` and `notifyprefs` (the app's own), `statusprefs`, `svcstatus`,
+  `milestones`, `secalerts` (the Security tab).
+- **The sheets:** `review`, `issues`, `advisories`, `timeline`, `avatars`, `people`, `assignees`,
+  `bump` (reads a bot's dependency update).
+- **Agents and launches:** `launcher`, `sessions`, `endedtogether`, `fixes`, `pane`, `prompts`,
+  `launchdefaults`, `profiles`, `trust`, `sensitive`.
+- **Clones and worktrees:** `localrepos`, `pushwatch`, `catchup`, `forkclones`, `worktrees`,
+  `gitread`, `clonelock`.
+- **Integrations and runs:** `integrations`, `scriptrun`, `release`, `hooks`, `scripts`,
+  `manifests` (the Deps page).
+- **Updates:** `update`, `updateprefs`, `semver`.
+- **Autopilot and Describe it:** `autopilot`, `autopilot/draft`, `autopilot/kit`, `agentrun`,
+  `agentrun/stream`, `fence`, `describeit`, `mcpserver`.
+- **Backup and setup:** `backup`, `setup`.
+- **The window and the tools:** [`frontend/`](docs/architecture/frontend/README.md); `magefiles/`,
+  the custom `magex` targets (above); `measure`, whose numbers are in
+  [`docs/performance/`](docs/performance/).
 
 Conventions for commits, branches, pull requests, testing, and security live in
 [`.github/tech-conventions/`](.github/tech-conventions/README.md).
@@ -379,74 +229,17 @@ Conventions for commits, branches, pull requests, testing, and security live in
 
 ## Data layer
 
-The app keeps its data in one local SQLite database. `internal/store` opens it with
-`database/sql` over the pure-Go `modernc.org/sqlite` driver, so it builds without CGO. No other
-package imports the driver, and nothing imports an ORM (`internal/repoguard` enforces both).
+One local SQLite database, which only `internal/store` opens (pure-Go `modernc.org/sqlite`, no
+ORM). Read [The data layer](docs/development/data-layer.md) before touching a table, a query, a
+migration, or a preference. What must never slip:
 
-- **Migrations.** The schema lives in `internal/store/migrate/migrations/`: forward-only,
-  checksummed SQL files, starting from the base the last squash wrote (`0100_settings.sql` to
-  `0103_autopilot.sql`). Never edit an applied migration; change the schema with a new
-  `NNNN_<name>.sql`. Nothing else creates, alters, or drops a table. Never edit, renumber, or
-  delete a migration a build has shipped: every database that ran it then reads as a history
-  this build disagrees with and is set aside, and only the prompt library, the launch defaults,
-  the routines, and the user's own scripts come back on their own. Combine shipped migrations
-  only by a squash, which carries every database over untouched: freeze each history
-  (`-freeze`), write the base at the next hundred, and prove it builds the frozen schema; the
-  steps are in [`internal/store`](docs/architecture/store.md).
-- **Ownership.** Every table has one owner package (`tableOwners` in
-  `internal/repoguard/datalayer_test.go`): profiles owns `agent_profiles`, keyed by `(agent,
-  name)`, and worklog owns `worktree_records` and `worktree_cleanups`, for instance. The owner
-  keeps its SQL in `internal/<owner>/internal/queries/*.sql`, and sqlc generates package
-  `queries` beside it, so Go's `internal/` rule lets only the owner import it. Other packages call the owner's API,
-  usually through a small interface the consumer declares and `internal/core` wires. SQL
-  appears nowhere else but `internal/store`, and a query file never names another owner's table.
-- **Adding a query.** Write it in the owner's query file under a `-- name: <Name> :one`
-  (`:many`, `:exec`, `:execrows`) comment, run `magex db:generate`, and commit the generated code
-  with it. A new owner also adds an entry to `sqlc.yaml`. Never edit a `queries` package by hand.
-  `magex db:check` fails on stale generated code or a query that doesn't prepare against the
-  schema. sqlc on SQLite has sharp edges:
-  - Put scalar parameters before a `sqlc.slice(...)`: one after it is numbered into the
-    expanded list. Return early on an empty slice in Go.
-  - Never mix `sqlc.arg` / `sqlc.narg` with `?` in one query; use all named or all `?`.
-  - Never name a parameter after a Go builtin (`max`, `min`, `len`); use `row_limit`.
-  - In `sqlc.yaml`, write merge keys in the formatter's `!!merge <<:` form.
-  - sqlc mistypes `COALESCE`, so a LEFT JOIN selects the raw nullable columns and the owner maps
-    the defaults in Go.
-- **Transactions.** `store.InTx(ctx, db, fn)` commits when `fn` returns nil and rolls back on an
-  error or a panic. Every transaction begins IMMEDIATE, so one that reads and then writes waits
-  for the write lock instead of failing. Inside, run the owner's queries with `q.WithTx(tx)`, and
-  join another owner's store with its `WithTx(tx)` (`prefs.WithTx` most often). Never call a
-  pool-backed store from inside an open transaction: it waits on the lock the transaction holds.
-- **Prefs.** `internal/prefs` owns the `prefs` table. Any package reads any key, but each key has
-  exactly one writer: settings writes the user's settings, including the rule keys that the trust,
-  snooze, sensitive, notifyprefs, branchrules, reporules, integrationprefs, threadrules,
-  statusprefs, updateprefs, autopilotprefs, securityprefs, and heldruns packages declare
-  (`update.mode`, the `autopilot.*` settings, `security.enabled`, and `checks.ignoredWorkflows`
-  among them); inbox writes `inbox.*`; prompts writes `prompts.*`; secalerts writes
-  `security.view.*`; setup writes `setup.*`; milestones writes `milestones.*`; update writes its state,
-  the other `update.*` keys (the package doc has the full list); Autopilot's engine writes its
-  own state, `autopilot.engine`, never a setting. Settings and
-  those leaves write a switch and a list of strings one way, through the leaf
-  `internal/prefs/prefval` (`Bool` and `EncodeBool`, `List` and `EncodeList`, which stores a nil
-  list as `[]`).
-- **Values.** Owners stamp `created_at`, `updated_at`, and every other time from their injected
-  `clock.Clock`; nothing fills them in. The one exception is a release's follow, whose times in
-  its run's result come from the real clock its waits run on (see `internal/release/`). The
-  driver stores every `time.Time` as UTC text (`2006-01-02 15:04:05.999999999+00:00`), so
-  stamps compare and sort as text in time order.
-  JSON columns are TEXT, written with `store.EncodeJSON` and read with `store.DecodeJSON[T]`.
-  An owner converts its query rows with `store.ConvertRows`, whose list is never nil, and reads
-  a nullable or LEFT JOIN column with `store.Deref`.
-- **Self-heal.** `store.Open` backs the database up before applying pending migrations, sets a
-  damaged database, a schema the migrations did not create, or a history this build disagrees
-  with aside as `<path>.broken-<UTC stamp>` for a fresh one, and refuses a database from a newer
-  build (`store.ErrNewerSchema`), leaving it untouched. A reset the user asked for, `store.Backup`,
-  and `store.RestoreBackup` are in [`internal/store`](docs/architecture/store.md).
-- **Prompts, launch defaults, the Autopilot routines, and the user's scripts outlive the
-  database.** They keep copies beside it (`prompts.json`, `launch-defaults.json`,
-  `autopilot.json`) or come back from a database set aside, and their file formats
-  ([`docs/prompt-files.md`](docs/prompt-files.md), [`docs/backup-files.md`](docs/backup-files.md))
-  stay in step.
-- **Tests** open a fresh, migrated database with `testutil.DB(t)`, a given file with
-  `testutil.DBAt(t, path)`, and a closed one with `testutil.ClosedDB(t)`. To make a write fail,
-  add a trigger that calls `RAISE(ABORT, ...)`, or drop the table.
+- **Migrations.** Never edit, renumber, or delete one a build has shipped: every database that ran
+  it is then set aside for a fresh one, with most of what the user had in it. Change the schema
+  only with a new `NNNN_<name>.sql`.
+- **Ownership.** Every table has one owner (`tableOwners`), whose SQL lives in
+  `internal/<owner>/internal/queries/*.sql`; every other package calls the owner's API. Run
+  `magex db:generate` after a change, and never edit a generated `queries` package.
+- **Transactions.** Inside `store.InTx`, join another owner's store with its `WithTx(tx)`. A
+  pool-backed store called there waits on the lock the transaction holds, for good.
+- **Prefs.** Any package reads any key, and exactly one writes it.
+- **Times** come from the injected `clock.Clock`, and nothing fills them in.

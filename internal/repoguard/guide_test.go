@@ -11,9 +11,10 @@ import (
 )
 
 // guideMaxBytes caps the project guide, CLAUDE.md, which coding agents load whole into every
-// session. A package's design belongs in its file under docs/architecture/, which the
-// guide's Layout links to in one line.
-const guideMaxBytes = 30_000
+// session. A package's design belongs in its file under docs/architecture/, and what only some
+// changes need, as the data layer's rules, in a page under docs/development/ the guide points
+// to. The cap leaves room for new rules, so raise it only for one every change has to keep.
+const guideMaxBytes = 20_000
 
 // markdownHeading matches an ATX heading line.
 var markdownHeading = regexp.MustCompile(`^#{1,6}\s+(.+?)\s*#*\s*$`)
@@ -29,7 +30,7 @@ func TestProjectGuideStaysSmall(t *testing.T) {
 
 	assert.LessOrEqual(t, len(text), guideMaxBytes,
 		"CLAUDE.md is %d bytes, over %d: put package detail in its file under docs/architecture/ "+
-			"and keep one line in Layout", len(text), guideMaxBytes)
+			"and what only some changes need in one under docs/development/", len(text), guideMaxBytes)
 }
 
 // markdownFence follows a markdown text's fenced code blocks, line by line: a fence of three

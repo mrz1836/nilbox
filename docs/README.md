@@ -158,12 +158,15 @@ change passes.
 | [Packaging a release](development/packaging-a-release.md) | What `magex app:package` builds, and how it signs                                        |
 | [Publishing a release](development/publishing-a-release.md) | Tagging a version, and what the release workflow does                                  |
 | [How the desktop shell is kept out of CI](development/ci.md) | What CI builds and tests on Linux, and what only a Mac checks                         |
+| [Testing](development/testing.md)                    | How a Go test is written: what runs in parallel, and the fakes that keep it off the user's own data |
+| [The data layer](development/data-layer.md)          | Who owns a table, how a query and a migration are added, transactions, and preferences        |
+| [What leaves the Mac](development/what-leaves-the-mac.md) | Every host and app Nilbox sends anything to, and what each one gets                      |
 
 <br>
 
 ## Architecture
 
-The design notes of every package, grouped as `CLAUDE.md`'s Layout is. Read a package's notes
+The design notes of every package, in the groups `CLAUDE.md`'s Layout names. Read a package's notes
 before changing it.
 
 ### The app and its shell
@@ -343,7 +346,7 @@ before changing it.
 | `internal/sessions/observe/...`                      | [`internal/sessions`](architecture/sessions.md)                                               |
 | `internal/store/migrate`                             | [`internal/store`](architecture/store.md)                                                     |
 | `internal/measure`                                   | [Performance](performance/README.md)                                                          |
-| `internal/prefs`, `internal/prefs/prefval`, `internal/settings` | `CLAUDE.md`'s [Data layer](../CLAUDE.md#data-layer), and the package docs          |
+| `internal/prefs`, `internal/prefs/prefval`, `internal/settings` | [The data layer](development/data-layer.md), and the package docs                  |
 | `internal/uierr`                                     | `CLAUDE.md`'s [Logging and errors](../CLAUDE.md#logging-and-errors), and the package doc      |
 | `internal/repoguard`                                 | `CLAUDE.md`'s [Rules every change keeps](../CLAUDE.md#rules-every-change-keeps), and the package doc |
 | `internal/securityprefs`                             | [`internal/secalerts`](architecture/secalerts/README.md)                                             |
