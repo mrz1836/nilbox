@@ -23,10 +23,11 @@ func TestVariablesMatchData(t *testing.T) {
 	require.Len(t, vars, typ.NumField())
 
 	wantType := map[reflect.Kind]string{
-		reflect.String: typeText, reflect.Int: typeNumber, reflect.Bool: typeYesNo, reflect.Slice: typeList,
+		reflect.String: typeText, reflect.Int: typeNumber, reflect.Int64: typeNumber, reflect.Bool: typeYesNo, reflect.Slice: typeList,
 	}
 	groups := map[string]bool{
 		groupItem: true, groupRepo: true, groupPR: true, groupSession: true, groupAutopilot: true, groupAlert: true,
+		groupRun: true,
 	}
 
 	for i, v := range vars {
@@ -213,7 +214,7 @@ func TestOnlyTheRepositorysVariablesAreFilledForARepository(t *testing.T) {
 
 	for _, v := range vars {
 		names = append(names, v.Name)
-		assert.Equal(t, !slices.Contains(repoVariables(), v.Name) && !v.AlertOnly, v.ItemOnly, v.Name)
+		assert.Equal(t, !slices.Contains(repoVariables(), v.Name) && !v.AlertOnly && !v.RunOnly, v.ItemOnly, v.Name)
 
 		if v.PROnly {
 			assert.True(t, v.ItemOnly, "%s is only a pull request's, so only an item's", v.Name)
@@ -227,7 +228,7 @@ func TestOnlyTheRepositorysVariablesAreFilledForARepository(t *testing.T) {
 	sample, empty := SampleRepo().WithWorktree(sampleRepoWorktree).Values(), Data{}.Values()
 
 	for _, v := range vars {
-		if v.ItemOnly {
+		if v.ItemOnly || v.RunOnly {
 			assert.Equal(t, empty[v.Name], sample[v.Name], "the sample repository has no %s", v.Name)
 		}
 	}

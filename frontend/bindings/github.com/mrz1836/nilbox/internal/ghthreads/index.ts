@@ -17,6 +17,7 @@ export {
 export type {
     BulkDoneRequest,
     BulkDoneStatus,
+    FailedRun,
     QueuedClear,
     SettledClear,
     Snapshot,

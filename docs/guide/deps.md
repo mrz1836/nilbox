@@ -160,7 +160,8 @@ can't tell of the repository (below); then, in the launch options' sections:
   pass after a reasonable fix. Each is a starter in [Prompts](prompts.md), for repositories,
   offered while your library keeps it, and its **Edit** closes the dialog and opens that prompt
   on the Prompts tab, scrolled into sight in the library. **Another prompt** offers any other
-  prompt for repositories you wrote. With no prompt for repositories at all, the dialog says so,
+  prompt for repositories you wrote, but one for [failed workflow
+  runs](notifications-page.md#fixing-a-failed-run). With no prompt for repositories at all, the dialog says so,
   with **Open the Prompts page**.
 - **The agent, profile, model, and effort,** plan mode, and Codex's Fast mode, exactly as the
   launch menu offers them, starting from the repository's [launch defaults](launch-defaults.md) and

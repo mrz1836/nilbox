@@ -1,6 +1,7 @@
 import { useId } from 'react'
 
 import { brand } from '../../generated/brand'
+import type { RunRows } from '../../lib/failedRuns'
 import { formatCount } from '../../lib/format'
 import type { NotificationLists } from '../../lib/notifications'
 import { itemsByRef } from '../../lib/triage'
@@ -33,6 +34,8 @@ export interface NotificationsViewProps {
   // it lists, to show there (onShowItem).
   snapshot: InboxSnapshot | null
   onShowItem: (itemId: number) => void
+  // runs is what a failed workflow run's line on the GitHub tab shows and does.
+  runs?: RunRows | undefined
   // onOpen opens one of the app's own entries and marks it read.
   onOpen: (entry: AppNotification) => void
   // onNotificationSettings and onGitHubSettings open each tab's settings.
@@ -64,6 +67,7 @@ export default function NotificationsView({
   onSettingsSaved,
   snapshot,
   onShowItem,
+  runs,
   onOpen,
   onNotificationSettings,
   onGitHubSettings,
@@ -131,6 +135,7 @@ export default function NotificationsView({
             onClearQuery={onClearQuery}
             listed={snapshot === null ? null : itemsByRef(snapshot)}
             onShowItem={onShowItem}
+            runs={runs}
             onSettings={onGitHubSettings}
             onSettingsSaved={onSettingsSaved}
           />

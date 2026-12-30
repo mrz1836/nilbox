@@ -44,6 +44,7 @@ import type {
   AgentID,
   AgentSession,
   FixItem,
+  FailedRun,
   FixPass,
   FinishStep,
   FixVerdict,
@@ -183,6 +184,7 @@ import type {
   ToolCopy,
   ToolUpdateHidden,
   UserScript,
+  WorkflowRun,
   Worktree,
   WorktreeBranch,
   WorktreeCleanup,
@@ -1881,6 +1883,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
     starterKey: 'review-pr',
     fixPass: false,
     batch: false,
+    failedRun: false,
     modified: false,
     usage: {
       defaults: ['pr'],
@@ -3671,9 +3674,16 @@ export function prompts(): Prompt[] {
 // it empty, and alertOnly, with the kinds of alert that have it, when only a fix of a
 // security alert fills it in.
 export function variables(): PromptVariable[] {
-  const none = { alertOnly: false, alertKinds: [] }
+  const none = { alertOnly: false, alertKinds: [], runOnly: false }
   const item = { ...none, group: 'Item', prOnly: false, itemOnly: true }
-  const alert = { group: 'Security alert', type: 'text', prOnly: false, itemOnly: false, alertOnly: true }
+  const alert = {
+    group: 'Security alert',
+    type: 'text',
+    prOnly: false,
+    itemOnly: false,
+    alertOnly: true,
+    runOnly: false,
+  }
 
   return [
     { ...item, name: 'Kind', type: 'text', description: '"pull request" or "issue"' },
@@ -4326,6 +4336,56 @@ export function githubThread(overrides: Partial<GitHubThread> = {}): GitHubThrea
     updatedAt: '2026-06-15T11:55:00Z',
     unread: true,
     state: 'OPEN',
+    failedRun: noFailedRun,
+    ...overrides,
+  }
+}
+
+// noFailedRun is a notification's failed run when it is about anything else.
+export const noFailedRun: FailedRun = { workflow: '', branch: '', title: '', kind: '', number: 0 }
+
+// failedRunThread is the notification of CI failing on a branch of example-repo, main by
+// default, as GitHub titles one, eleven minutes ago.
+export function failedRunThread(branch = 'main', overrides: Partial<GitHubThread> = {}): GitHubThread {
+  return githubThread({
+    id: 2001,
+    kind: '',
+    number: 0,
+    subjectType: 'CheckSuite',
+    reason: 'ci_activity',
+    title: `CI workflow run failed for ${branch} branch`,
+    updatedAt: '2026-06-15T11:49:00Z',
+    state: '',
+    failedRun: { ...noFailedRun, workflow: 'CI', branch, title: `CI failed on ${branch}` },
+    ...overrides,
+  })
+}
+
+// workflowRun is the run failedRunThread is about, as GitHub holds it: a push to main whose
+// lint failed, with nothing newer since.
+export function workflowRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
+  const url = 'https://github.com/acme-org/example-repo/actions/runs/4'
+
+  return {
+    key: 'acme-org/example-repo/4',
+    id: 4,
+    repo: 'acme-org/example-repo',
+    url,
+    workflow: 'CI',
+    file: '.github/workflows/ci.yml',
+    title: 'Close the pool on shutdown',
+    event: 'push',
+    ref: 'main',
+    refKind: 'branch',
+    commit: '4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39',
+    fork: '',
+    startsFrom: '',
+    endedAt: '2026-06-15T11:48:40Z',
+    pulls: [],
+    jobs: [{ name: 'Lint', url: `${url}/job/71`, step: 'Run the linter' }],
+    jobCount: 1,
+    since: '',
+    sinceUrl: '',
     ...overrides,
   }
 }

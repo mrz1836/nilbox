@@ -821,6 +821,7 @@ func fromRow(row queries.Prompt) (Prompt, error) {
 
 	p.FixPass = p.Purpose == PurposeAgent && p.AppliesTo.Covers(item.KindPR) && fixlist.InPrompt(p.Body)
 	p.Batch = p.IsAlert() && UsesFixUnits(p.Body)
+	p.FailedRun = p.IsRepo() && UsesRun(p.Body)
 
 	if st, ok := starterFor(row.StarterKey); ok {
 		p.Modified = !matchesStarter(p, st)

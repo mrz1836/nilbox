@@ -53,6 +53,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/endedtogether"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
+	"github.com/mrz1836/nilbox/internal/failedruns"
 	"github.com/mrz1836/nilbox/internal/fence"
 	"github.com/mrz1836/nilbox/internal/fixes"
 	"github.com/mrz1836/nilbox/internal/forkclones"
@@ -565,7 +566,7 @@ func binders() []func(svc any, logger *slog.Logger) (application.Service, bool) 
 		binder[scripts.Service], binder[ghthreads.Service], binder[backup.Service], binder[svcstatus.Service],
 		binder[setup.Service], binder[update.Service], binder[autopilot.Service], binder[milestones.Service],
 		binder[describeit.Service], binder[manifests.Service], binder[secalerts.Service], binder[people.Contacts],
-		binder[fixes.Service], binder[pane.Service], binder[endedtogether.Service],
+		binder[fixes.Service], binder[pane.Service], binder[endedtogether.Service], binder[failedruns.Service],
 	}
 }
 

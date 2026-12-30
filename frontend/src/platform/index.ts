@@ -26,6 +26,7 @@ import * as budget from '../../bindings/github.com/mrz1836/nilbox/internal/budge
 import * as describeit from '../../bindings/github.com/mrz1836/nilbox/internal/describeit'
 import type * as event from '../../bindings/github.com/mrz1836/nilbox/internal/event'
 import * as advisories from '../../bindings/github.com/mrz1836/nilbox/internal/advisories'
+import * as failedruns from '../../bindings/github.com/mrz1836/nilbox/internal/failedruns'
 import * as fixes from '../../bindings/github.com/mrz1836/nilbox/internal/fixes'
 import type * as fixlist from '../../bindings/github.com/mrz1836/nilbox/internal/fixlist'
 import * as forkclones from '../../bindings/github.com/mrz1836/nilbox/internal/forkclones'
@@ -133,7 +134,16 @@ export type BudgetWrites = NonNullLists<budget.Writes>
 export type GitHubThreadsSnapshot = Omit<NonNullLists<ghthreads.Snapshot>, 'newest'> & { newest: GitHubThread[] }
 export type GitHubThreadsStatus = NonNullLists<ghthreads.Status>
 export type GitHubThreadsAccess = ghthreads.Access
-export type GitHubThread = Omit<NonNullLists<ghthreads.Thread>, 'kind'> & { kind: item.Kind | '' }
+export type GitHubThread = Omit<NonNullLists<ghthreads.Thread>, 'kind' | 'failedRun'> & {
+  kind: item.Kind | ''
+  failedRun: FailedRun
+}
+// FailedRun is the workflow run a notification says failed, as its title names it, every
+// field '' for a notification about anything else; and WorkflowRun that run as GitHub holds
+// it, with what failed in it, which findFailedRun looks up for a WorkflowRunRequest.
+export type FailedRun = Omit<ghthreads.FailedRun, 'kind'> & { kind: item.Kind | '' }
+export type WorkflowRun = NonNullLists<failedruns.Run>
+export type WorkflowRunRequest = failedruns.Request
 // GitHubThreadList is every thread the mirror holds, read and unread, for the Notifications
 // page. A thread's state is its item's as the last state check read it, '' until one did
 // and for a thread about no item.
@@ -1119,6 +1129,12 @@ export const resolveRepoLaunch: (req: RepoLaunchRequest) => CancellablePromise<R
 export const previewRepoLaunch: (req: RepoLaunchRequest) => CancellablePromise<RepoLaunchPreview> =
   launcherService.PreviewRepo
 export const { LaunchRepo: launchRepo } = launcherService
+
+// findFailedRun asks GitHub for the workflow run a notification says failed, and what failed
+// in it: two requests, sent only as the dialog that fixes one opens. The launch that follows
+// names it by its key.
+export const { Find: findFailedRun } = narrow(failedruns.Service)
+
 // resolveRepoLaunches resolves several repositories' launches at once, each on its own
 // launch defaults with the request's prompt and agent, and says where each one's clone is,
 // or would be cloned: the Security tab's Fix dialog, before it clones or launches anything.

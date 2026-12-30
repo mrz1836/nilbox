@@ -31,6 +31,28 @@ describe('VariablesPanel', () => {
     expect(screen.getByText(/Values are for #7/)).toBeInTheDocument()
   })
 
+  it('lists a failed run’s variables last, dimmed in a prompt no failed run launches', () => {
+    const runURL = {
+      name: 'RunURL',
+      group: 'Failed run',
+      type: 'text',
+      description: 'The run’s page on GitHub',
+      prOnly: false,
+      itemOnly: false,
+      alertOnly: false,
+      runOnly: true,
+      alertKinds: [],
+    }
+    const { rerender } = render(<VariablesPanel {...props({ variables: [...variables(), runURL] })} />)
+    const shown = () => within(screen.getByRole('region', { name: 'Failed run' })).getByRole('button')
+
+    expect(shown()).toHaveTextContent('Failed runs')
+    expect(shown()).toHaveClass('opacity-60')
+
+    rerender(<VariablesPanel {...props({ variables: [...variables(), runURL], appliesTo: 'repo' })} />)
+    expect(shown()).not.toHaveClass('opacity-60')
+  })
+
   it('lists Autopilot’s variables in a group of their own, after the session’s', () => {
     render(
       <VariablesPanel
@@ -45,6 +67,7 @@ describe('VariablesPanel', () => {
               prOnly: false,
               itemOnly: true,
               alertOnly: false,
+              runOnly: false,
               alertKinds: [],
             },
             {
@@ -55,6 +78,7 @@ describe('VariablesPanel', () => {
               prOnly: false,
               itemOnly: true,
               alertOnly: false,
+              runOnly: false,
               alertKinds: [],
             },
           ],

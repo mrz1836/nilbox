@@ -124,19 +124,21 @@ type StartedFix struct {
 const unrecordedFix = "The fix started, but the Security tab couldn't record it, so its row won't follow the " +
 	"session or its pull request. Check the Security tab once the pull request is open."
 
-// repoFix is what a repository's launch with a prompt for security alerts fixes: one alert,
-// by its key, or a batch's fix units; neither for a prompt for repositories.
+// repoFix is what a repository's launch fixes: with a prompt for security alerts, one alert,
+// by its key, or a batch's fix units; with one for failed workflow runs, a run; and none of
+// them with any other prompt for repositories.
 type repoFix struct {
 	alert *prompts.Alert
 	key   string
 	batch *PlannedBatch
+	run   *FailedRun
 }
 
 // launchFix returns what req's launch on the repository name with prompt fixes: nothing
 // for a prompt for repositories; a batch for a batch prompt (launchBatch); else the one open
 // alert req names (launchAlert). It refuses, in words the window shows, a prompt for
 // security alerts with no alert, an alert with a prompt for repositories, and many alerts
-// with a prompt that fixes one at a time.
+// with a prompt that fixes one at a time. A failed run's fix is fixOf's.
 func (s *Service) launchFix(ctx context.Context, req RepoLaunchRequest, name repo.Name, prompt prompts.Prompt,
 ) (repoFix, error) {
 	keys := req.alertKeys()

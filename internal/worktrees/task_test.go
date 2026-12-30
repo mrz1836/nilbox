@@ -215,6 +215,12 @@ func TestAFixsTaskTakesTheNextNameItsSlugLeavesFree(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "sec-net-20261121", third.Task, "another alert's fix has a name of its own")
 	assert.LessOrEqual(t, len(taskName(fixTask, maxTaskNames)), maxTaskBase+3)
+
+	other.Task = "run-ci-main-20261121"
+
+	fourth, err := m.Plan(t.Context(), other)
+	require.NoError(t, err)
+	assert.Equal(t, "run-ci-main-20261121", fourth.Task, "a failed run's fix has one too")
 }
 
 func TestATaskPassesOverTheNamesItsCallerSaysAreTaken(t *testing.T) {
@@ -365,6 +371,7 @@ func TestEnsureChecksATasksRequest(t *testing.T) {
 			r.Task = "sec-" + strings.Repeat("a", 25) + "-20261121"
 		},
 		"a fix with no day":    func(r *EnsureRequest) { r.Task = "sec-net" },
+		"a run with no slug":   func(r *EnsureRequest) { r.Task = "run-20261121" },
 		"a name already taken": func(r *EnsureRequest) { r.Task = depsTask + "-2" },
 		"an item's name":       func(r *EnsureRequest) { r.Task = "pr-20261121" },
 		"a path":               func(r *EnsureRequest) { r.Task = "../" + depsTask },

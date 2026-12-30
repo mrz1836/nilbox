@@ -112,6 +112,7 @@ const (
 	groupSession   = "Session"
 	groupAutopilot = "Autopilot"
 	groupAlert     = "Security alert"
+	groupRun       = "Failed run"
 )
 
 // Data is what a prompt's variables are filled from: {{.Title}} reads Title. It holds
@@ -119,8 +120,9 @@ const (
 // reads those itself with gh, so their text stays information rather than instructions.
 // A repository's launch has no item, so it fills in the repository's fields and the
 // session's alone (see RepoData and Variable.ItemOnly), and, for a security alert, the
-// alert's too (see AlertData and Variable.AlertOnly). Every text field is sanitized before
-// it is used (see Data.sanitized).
+// alert's too (see AlertData and Variable.AlertOnly), or, for a failed workflow run, the
+// run's (see WithRun and Variable.RunOnly). Every text field is sanitized before it is used
+// (see Data.sanitized).
 type Data struct {
 	// Kind is "pull request" or "issue".
 	Kind string
@@ -348,6 +350,29 @@ type Data struct {
 	// repository, takes on, worst first, which print as its checklist (FixUnits.String);
 	// none for any other launch. A batch sets no other alert's value.
 	FixUnits FixUnits
+
+	// RunID is GitHub's ID of the failed workflow run a launch fixes, and RunURL its page; 0
+	// and "" for any other launch.
+	RunID  int64
+	RunURL string
+
+	// Workflow is the failed run's workflow, by its name, such as "CI", and WorkflowFile its
+	// file in the repository, such as ".github/workflows/ci.yml".
+	Workflow     string
+	WorkflowFile string
+
+	// RunRef is the branch or the tag the failed run was on, RunOnTag reports a tag, and
+	// RunCommit is its commit, only ever a commit's ID (see CommitID).
+	RunRef    string
+	RunOnTag  bool
+	RunCommit string
+
+	// RunEvent is what started the failed run, in GitHub's words, such as a push.
+	RunEvent string
+
+	// FailedJobs lists the failed run's failed jobs, each with the step that failed, as in
+	// "Lint (at Run the linter)", separated by commas, cut to 600 characters.
+	FailedJobs string
 }
 
 // Variable describes one of Data's fields for the cheat sheet.
@@ -355,7 +380,8 @@ type Variable struct {
 	// Name is the field, written {{.Name}} in a prompt.
 	Name string `json:"name"`
 
-	// Group is the cheat sheet section: Item, Repository, Pull request, Session, or Autopilot.
+	// Group is the cheat sheet section: Item, Repository, Pull request, Session, Autopilot,
+	// Security alert, or Failed run.
 	Group string `json:"group"`
 
 	// Type is "text", "number", or "yes/no".
@@ -369,7 +395,7 @@ type Variable struct {
 
 	// ItemOnly reports that the value describes an item, or a routine's run on one, so it is
 	// empty (or zero, or false) for a repository's launch, which has neither, a security
-	// alert's fix among them. Every PROnly variable is one.
+	// alert's fix and a failed run's among them. Every PROnly variable is one.
 	ItemOnly bool `json:"itemOnly"`
 
 	// AlertOnly reports that the value describes a security alert, so it is empty for every
@@ -377,6 +403,11 @@ type Variable struct {
 	// for every other variable.
 	AlertOnly  bool        `json:"alertOnly"`
 	AlertKinds []AlertKind `json:"alertKinds"`
+
+	// RunOnly reports that the value describes a failed workflow run, so it is empty for
+	// every launch but a fix of one. A prompt for repositories that uses one is for failed
+	// runs alone (UsesRun).
+	RunOnly bool `json:"runOnly"`
 }
 
 // repoVariables names the variables a repository's launch fills in: the repository's, and
@@ -389,14 +420,15 @@ func repoVariables() []string {
 
 // Variables returns every variable a prompt can use, in cheat sheet order, each marked
 // ItemOnly unless a repository's launch fills it in (repoVariables) or it is a security
-// alert's (AlertOnly).
+// alert's (AlertOnly) or a failed run's (RunOnly).
 func Variables() []Variable {
-	vars := slices.Concat(cheatSheet(), alertSheet())
+	vars := slices.Concat(cheatSheet(), alertSheet(), runSheet())
 
 	for i := range vars {
 		vars[i].AlertKinds = textutil.NonNil(vars[i].AlertKinds)
 		vars[i].AlertOnly = len(vars[i].AlertKinds) > 0
-		vars[i].ItemOnly = !vars[i].AlertOnly && !slices.Contains(repoVariables(), vars[i].Name)
+		vars[i].RunOnly = vars[i].Group == groupRun
+		vars[i].ItemOnly = !vars[i].AlertOnly && !vars[i].RunOnly && !slices.Contains(repoVariables(), vars[i].Name)
 	}
 
 	return vars
@@ -712,6 +744,7 @@ func (d Data) sanitized() Data {
 
 	sanitizeAlert(&d)
 	d.FixUnits = d.FixUnits.sanitized()
+	sanitizeRun(&d)
 
 	d.BranchIsPlain = plainName(branch) && d.Branch == branch
 	d.RemoteIsPlain = plainName(remote) && d.Remote == remote

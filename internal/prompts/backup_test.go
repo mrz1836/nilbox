@@ -109,7 +109,7 @@ func TestReplaceMatchesByNicknameAndDeletesTheRest(t *testing.T) {
 	assert.Equal(t, []string{
 		"update Review", "same LGTM", "add Fresh", "add Fix checks",
 		"remove Address review", "remove Audit major update", "remove Fix checks", "remove Fix dep security",
-		"remove Fix started", "remove Fixed, LGTM", "remove Heal Dependabot PR", "remove Needs changes",
+		"remove Fix failed run", "remove Fix started", "remove Fixed, LGTM", "remove Heal Dependabot PR", "remove Needs changes",
 		"remove Needs repro", "remove Nudge", "remove Question",
 		"remove Re-review", "remove Re-run failed jobs", "remove Resolve conflicts", "remove Review & fix",
 		"remove Update OK", "remove Upgrade deps", "remove Upgrade majors too", "remove Work on it",
@@ -121,7 +121,7 @@ func TestReplaceMatchesByNicknameAndDeletesTheRest(t *testing.T) {
 		"update Default approval reply for fixed pull requests",
 	}, items(plan.Plan))
 	assert.Equal(t, []string{"“Quick look” is kept: the launch defaults for acme-org use it."}, plan.Notes)
-	assert.Equal(t, backup.Count{Add: 2, Update: 1 + 12, Same: 1, Remove: 19}, count,
+	assert.Equal(t, backup.Count{Add: 2, Update: 1 + 12, Same: 1, Remove: 20}, count,
 		"the prompts, and the twelve defaults the file changes or leaves with none")
 
 	assert.Equal(t, []string{"Fix checks", "Fresh", lgtmNick, "Quick look", reviewNick}, nicknames(t, s),

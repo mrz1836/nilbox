@@ -43,7 +43,7 @@ func (p planned) forHost() planned {
 // "<repository> #<number>", or a repository's launch as "<repository> · <prompt name>".
 func (p planned) subjectName() string {
 	if p.row.Kind == "" {
-		return fmt.Sprintf("%s · %s", p.row.Name, p.row.Title)
+		return fmt.Sprintf("%s · %s", p.row.Name, p.res.Prompt.Name)
 	}
 
 	return fmt.Sprintf("%s #%d", p.row.Name, p.row.Number)

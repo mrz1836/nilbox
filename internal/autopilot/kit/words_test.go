@@ -71,9 +71,9 @@ func routineStarters() []prompts.Starter {
 }
 
 // itemVariables are the variables a prompt for an item can name, as the app hands kit
-// them: every variable but a security alert's.
+// them: every variable but a security alert's and a failed workflow run's.
 func itemVariables() []prompts.Variable {
-	return slices.DeleteFunc(prompts.Variables(), func(v prompts.Variable) bool { return v.AlertOnly })
+	return slices.DeleteFunc(prompts.Variables(), func(v prompts.Variable) bool { return v.AlertOnly || v.RunOnly })
 }
 
 // wordsVocabulary is the vocabulary this build ships, converted as the app converts it:

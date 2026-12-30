@@ -229,6 +229,32 @@ export const ClearState = {
 } as const;
 
 /**
+ * FailedRun is the workflow run a notification says failed. GitHub names no run in one, only
+ * the workflow and what it ran on.
+ */
+export interface FailedRun {
+    /**
+     * Workflow is the workflow's name, and Branch the branch it ran on, or the tag, which
+     * GitHub calls a branch too.
+     */
+    "workflow": string;
+    "branch": string;
+
+    /**
+     * Title says what failed, as in "CI failed on main", which titles the session of an agent
+     * launched to fix it, so the notification finds it.
+     */
+    "title": string;
+
+    /**
+     * Kind and Number are the pull request or issue whose worktree the branch was made in, as
+     * its name says (item.WorktreeBranch), "" and 0 for any other branch.
+     */
+    "kind": item$0.Kind;
+    "number": number;
+}
+
+/**
  * QueuedClear is a clear waiting to be sent.
  */
 export interface QueuedClear {
@@ -522,6 +548,12 @@ export interface Thread {
      * StateUnknown until one did and for any other subject.
      */
     "state": threadrules$0.State;
+
+    /**
+     * FailedRun is the workflow run it says failed, as its title names it; all "" for a
+     * notification about anything else.
+     */
+    "failedRun": FailedRun;
 }
 
 /**

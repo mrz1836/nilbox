@@ -171,9 +171,13 @@ func (s *Service) previewData(ctx context.Context, req CheckRequest, appliesTo A
 
 // repoPreviewData returns the sample repository a prompt for repositories previews with,
 // in the worktree a repository's launch names when the preview session starts in one, and
-// why an item that was asked for isn't used: no item is a repository.
+// why an item that was asked for isn't used: no item is a repository. One that uses a failed
+// run's variables previews with the sample run.
 func repoPreviewData(req CheckRequest) (Data, string) {
 	data := SampleRepo().WithWorktree(previewWorktree(req, sampleRepoWorktree))
+	if UsesRun(req.Input.Body) {
+		data = SampleRun().WithWorktree(previewWorktree(req, sampleRunWorktree()))
+	}
 
 	if req.ItemID != 0 {
 		return data, "This prompt is for repositories, so the preview uses a sample."

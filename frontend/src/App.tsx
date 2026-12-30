@@ -33,6 +33,7 @@ import type { SettingsSection } from './components/SettingsView'
 import { defaultToastSeconds, Toast, ToastQueue, type ToastMessage } from './components/Toast'
 import { activityTarget, autopilotBadge, type AutopilotRequest } from './lib/autopilot'
 import { attempt, logFailure, serial } from './lib/call'
+import type { RunRow, RunRows } from './lib/failedRuns'
 import { filterInbox, inboxItems, inboxSpec, inboxSuggestions } from './lib/inboxFilter'
 import { isFindKey, isTyping, useKeyDown } from './lib/keys'
 import { bulkToastText, filterThreads } from './lib/githubThreads'
@@ -102,6 +103,7 @@ import { filterWorktrees, worktreeSpec, worktreeSuggestions } from './lib/worktr
 import type { Summary } from './lib/worktreeSummary'
 import {
   ackUpdated,
+  focusSession,
   getAppInfo,
   getScriptRun,
   getSettings,
@@ -145,6 +147,8 @@ import {
 // before its first paint is the inbox's alone. The inbox itself is never behind a lazy
 // boundary: main.tsx reports the first paint once it has rendered.
 const NotificationsView = lazy(() => import('./components/notifications/NotificationsView'))
+// The dialog that fixes a failed workflow run loads on the first Fix.
+const FailedRunDialog = lazy(() => import('./components/notifications/FailedRunDialog'))
 const AutopilotView = lazy(() => import('./components/autopilot/AutopilotView'))
 const PromptsView = lazy(() => import('./components/PromptsView').then((m) => ({ default: m.PromptsView })))
 const ScriptsView = lazy(() => import('./components/scripts/ScriptsView'))
@@ -1532,10 +1536,12 @@ export function App() {
     )
   }
 
-  // fixChecksFor is the Security tab's Fix checks on a Dependabot pull request whose checks
-  // fail, while the inbox holds it: the inbox's own launch for its failing checks, its
-  // situation's prompt and launch path, as a card's Fix checks starts it.
-  const fixChecksFor = (pull: SecurityPull) => {
+  // fixChecksFor is Fix checks on a pull request whose checks fail, while the inbox holds it,
+  // outside its card: the Security tab's, on a Dependabot pull request, and a failed run's
+  // dialog's, on the one it belongs to. It is the inbox's own launch for its failing checks,
+  // its situation's prompt and launch path, as a card's Fix checks starts it, its button drawn
+  // as verbClass says, a row's own by default.
+  const fixChecksFor = (pull: Pick<SecurityPull, 'itemId' | 'number'>, verbClass?: string) => {
     const found = config.items.find((i) => i.id === pull.itemId)
 
     if (launch === null || found === undefined) {
@@ -1551,10 +1557,29 @@ export function App() {
         variant="row"
         situation="checks_failing"
         verb={`Fix checks on #${String(pull.number)}`}
+        verbClass={verbClass}
         boxClass="shrink-0"
         outcomeClass="mt-1 max-w-72 text-right"
       />
     )
+  }
+
+  // fixingRun is the failed workflow run whose fix the dialog launches, or null. runs is what
+  // the toolbar's panel and the Notifications page know and do about failed runs, from the
+  // inbox and the sessions the window holds.
+  const [fixingRun, setFixingRun] = useState<RunRow | null>(null)
+  const runs: RunRows = {
+    snapshot: inbox.snapshot,
+    sessions: agentSessions.byItem,
+    agents: config.agents,
+    onFix: setFixingRun,
+    onShowSession: (sessionId) => {
+      void attempt(focusSession(sessionId)).then((shown) => {
+        if (!shown.ok) {
+          sayOfRun(shown.error)
+        }
+      })
+    },
   }
 
   const account = inbox.snapshot?.account ?? null
@@ -1700,6 +1725,7 @@ export function App() {
                 githubThreads={githubThreads}
                 settings={config.settings}
                 onGitHubThreadsSettings={openGitHubThreadsSettings}
+                runs={runs}
                 onSettingsSaved={saveSettings}
                 search={searches(view) ? searchFor(view) : undefined}
                 searchRef={searchRef}
@@ -1804,6 +1830,7 @@ export function App() {
                                     onShowItem={(itemId) => {
                                       showItem(itemId, '')
                                     }}
+                                    runs={runs}
                                     onOpen={openNotification}
                                     onNotificationSettings={openNotificationSettings}
                                     onGitHubSettings={openGitHubThreadsSettings}
@@ -2010,6 +2037,27 @@ export function App() {
                         </SecurityChipsContext>
                       </AutopilotRowsContext>
                     </AutopilotMenuContext>
+                    {fixingRun !== null && (
+                      <Suspense fallback={null}>
+                        <FailedRunDialog
+                          thread={fixingRun.thread}
+                          owner={fixingRun.owner}
+                          fixChecks={(pull, buttonClass) =>
+                            fixChecksFor({ itemId: pull.id, number: pull.number }, buttonClass)
+                          }
+                          onShowItem={(itemId) => {
+                            showItem(itemId, '')
+                          }}
+                          onOpenPrompts={() => {
+                            setFixingRun(null)
+                            openPrompts()
+                          }}
+                          onClose={() => {
+                            setFixingRun(null)
+                          }}
+                        />
+                      </Suspense>
+                    )}
                     {cardGuide && (
                       <Suspense fallback={null}>
                         <CardGuideDialog

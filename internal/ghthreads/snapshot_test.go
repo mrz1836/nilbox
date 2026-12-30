@@ -185,6 +185,35 @@ func TestListShowsEveryThreadReadAndUnread(t *testing.T) {
 	assert.Zero(t, off.Status.Count)
 }
 
+func TestListNamesTheWorkflowRunThatFailed(t *testing.T) {
+	t.Parallel()
+
+	run := func(id int64, title, typ string) fakeThread {
+		return fakeThread{
+			id: id, unread: true, reason: "ci_activity", updated: start.Add(-time.Duration(id-firstID) * time.Minute),
+			title: title, repo: owner + "/" + exampleRepo, typ: typ,
+		}
+	}
+
+	r := newRig(t)
+	r.gh.set([]fakeThread{
+		run(firstID, "CI workflow run failed for main branch", "CheckSuite"),
+		run(firstID+1, "CI workflow run succeeded for main branch", "CheckSuite"),
+		run(firstID+2, "CI workflow run failed for main branch", "Discussion"),
+		run(firstID+3, "CI workflow run failed for worktree-issue-12 branch", "CheckSuite"),
+	})
+	r.mustPass()
+
+	got := r.list().Threads
+	require.Len(t, got, 4)
+	assert.Equal(t, FailedRun{Workflow: "CI", Branch: "main", Title: "CI failed on main"}, got[0].FailedRun)
+	assert.Empty(t, got[1].FailedRun, "a run that passed")
+	assert.Empty(t, got[2].FailedRun, "a discussion that only reads like one")
+	assert.Equal(t, FailedRun{
+		Workflow: "CI", Branch: "worktree-issue-12", Title: "CI failed on worktree-issue-12", Kind: item.KindIssue, Number: 12,
+	}, got[3].FailedRun, "the issue whose worktree the branch was made in")
+}
+
 func TestListFailsWhenTheMirrorCantBeRead(t *testing.T) {
 	t.Parallel()
 

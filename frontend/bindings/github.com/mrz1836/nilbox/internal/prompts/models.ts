@@ -744,6 +744,13 @@ export interface Prompt {
     "batch": boolean;
 
     /**
+     * FailedRun reports a prompt for repositories whose text uses a failed workflow run's
+     * variables (UsesRun), as the Fix failed run starter does: a launch with it fixes one
+     * failed run, so the dialog that fixes one offers it, and the Deps page doesn't.
+     */
+    "failedRun": boolean;
+
+    /**
      * Modified reports whether a starter's text or settings were changed since it was
      * added, so Reset would change it.
      */
@@ -1002,7 +1009,8 @@ export interface Variable {
     "name": string;
 
     /**
-     * Group is the cheat sheet section: Item, Repository, Pull request, Session, or Autopilot.
+     * Group is the cheat sheet section: Item, Repository, Pull request, Session, Autopilot,
+     * Security alert, or Failed run.
      */
     "group": string;
 
@@ -1024,7 +1032,7 @@ export interface Variable {
     /**
      * ItemOnly reports that the value describes an item, or a routine's run on one, so it is
      * empty (or zero, or false) for a repository's launch, which has neither, a security
-     * alert's fix among them. Every PROnly variable is one.
+     * alert's fix and a failed run's among them. Every PROnly variable is one.
      */
     "itemOnly": boolean;
 
@@ -1035,4 +1043,11 @@ export interface Variable {
      */
     "alertOnly": boolean;
     "alertKinds": AlertKind[] | null;
+
+    /**
+     * RunOnly reports that the value describes a failed workflow run, so it is empty for
+     * every launch but a fix of one. A prompt for repositories that uses one is for failed
+     * runs alone (UsesRun).
+     */
+    "runOnly": boolean;
 }

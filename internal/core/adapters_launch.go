@@ -12,6 +12,8 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/execpath"
+	"github.com/mrz1836/nilbox/internal/failedruns"
+	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/inbox"
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/prompts"
@@ -154,6 +156,39 @@ func launcherWorktree(e worktrees.Ensured) launcher.Worktree {
 		Path: e.Path, Branch: e.Branch, Action: launcher.WorktreeAction(e.Action), Base: e.Base, Head: e.Head,
 		Dirty: e.Dirty, Notice: e.Notice, Task: e.Task, DefaultBranch: e.DefaultBranch,
 	}
+}
+
+// launchRuns hands the launcher the failed workflow run a fix of one names, as the failed
+// runs' service last found it. It implements launcher.RunReader.
+type launchRuns struct {
+	runs *failedruns.Service
+}
+
+// FailedRun returns the failed run with key, and false for one the service doesn't remember.
+func (l launchRuns) FailedRun(_ context.Context, key string) (launcher.FailedRun, bool, error) {
+	run, ok := failedruns.Found(l.runs, key)
+	if !ok {
+		return launcher.FailedRun{}, false, nil
+	}
+
+	name, err := repo.Parse(run.Repo)
+	if err != nil {
+		return launcher.FailedRun{}, false, fmt.Errorf("the failed run %s: %w", key, err)
+	}
+
+	jobs := make([]prompts.RunJob, 0, len(run.Jobs))
+	for _, j := range run.Jobs {
+		jobs = append(jobs, prompts.RunJob{Name: j.Name, Step: j.Step})
+	}
+
+	return launcher.FailedRun{
+		Repo: name, Fork: run.Fork, From: run.StartsFrom,
+		Title: github.RunSubject{Workflow: run.Workflow, Branch: run.Ref}.Words(),
+		Run: prompts.Run{
+			ID: run.ID, URL: run.URL, Workflow: run.Workflow, File: run.File, Ref: run.Ref,
+			OnTag: run.RefKind == failedruns.RefTag, Commit: run.Commit, Event: run.Event, Jobs: jobs,
+		},
+	}, true, nil
 }
 
 // repoFacts hands the launcher what the inbox last stored about a repository, which a

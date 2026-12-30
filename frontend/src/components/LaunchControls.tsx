@@ -101,6 +101,9 @@ export interface LaunchControlsProps extends LaunchOptions {
   // verb names the row variant's button in place of "Open in Claude" while nothing runs,
   // as a Security row's "Fix checks on #12" names its situation's launch.
   verb?: string | undefined
+  // verbClass draws the row variant's button in place of a row's own (rowVerbClass), as the
+  // primary of a dialog that offers this launch does.
+  verbClass?: string | undefined
 }
 
 // rowVerbClass is the row variant's one button, the row's verb, which a Security row's own
@@ -205,6 +208,7 @@ export function LaunchControls({
   column,
   peek,
   verb,
+  verbClass = rowVerbClass,
 }: LaunchControlsProps) {
   // start is the choices a launch starts from, and goes back to after it.
   const start: Choices = { ...noChoices, ...initial }
@@ -878,7 +882,7 @@ export function LaunchControls({
             aria-expanded={open}
             aria-controls={open ? id : undefined}
             title={firstTitle}
-            className={rowVerbClass}
+            className={verbClass}
           >
             {changed && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />}
             {problem !== '' && <AlertIcon className="size-3 shrink-0 text-warning" />}

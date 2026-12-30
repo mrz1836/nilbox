@@ -15,7 +15,7 @@ settings**.
 
 ## Starter prompts
 
-The app adds fourteen starter prompts, each once, besides eight [starter replies](#starter-replies):
+The app adds fifteen starter prompts, each once, besides eight [starter replies](#starter-replies):
 **Review** (review a pull request), **Work on it** (work on an issue), **Quick look** (a fast read
 of a pull request's diff for blockers only, set to Sonnet at low effort without a worktree), **Fix
 checks** (find and fix a pull request's failing checks, then push the fix), and **Fix dep security**
@@ -57,6 +57,12 @@ the newer majors it left alone) and **Upgrade majors too** (the same, major vers
 keeping only those whose checks pass after a reasonable fix). Both start in a worktree, out of plan
 mode; each names the clone's remote in its push only when that name is plain, and otherwise commits
 and stops, and names the default branch in `gh pr create --base` only when it is one plain word.
+One more is for a failed workflow run, launched from [its
+notification](notifications-page.md#fixing-a-failed-run): **Fix failed run** (find the first real
+error in the run's logs, then do what it calls for: run the failed jobs again once, say what a person
+has to do, or fix the cause and open a pull request; on a tag it runs nothing again without asking,
+and never touches the tag or its release). Any prompt of yours for repositories that uses a failed
+run's variable, such as `{{.RunURL}}` or `{{.FailedJobs}}`, is offered there too.
 Four are for security alerts, added once you turn the Security tab on. Three fix one alert, each
 the first default for its kind of alert in **Settings → Launching**: **Fix security alert** (move a Dependabot alert's
 package to the first patched version or later in every manifest that requires it, run the checks

@@ -227,7 +227,7 @@ func TestServicesListsBoundServices(t *testing.T) {
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
 		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes, c.Pane, c.EndedTogether,
-		c.Advisories, c.ForkClones,
+		c.Advisories, c.ForkClones, c.FailedRuns,
 	}, services)
 
 	for _, s := range services {

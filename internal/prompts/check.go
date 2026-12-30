@@ -51,6 +51,10 @@ type checker struct {
 	// batch reports a text that uses .FixUnits (UsesFixUnits), a batch prompt's, whose
 	// launch sets no one alert's values.
 	batch bool
+
+	// run reports a prompt for repositories whose text uses a failed run's variables
+	// (UsesRun), which launches on failed workflow runs alone.
+	run bool
 }
 
 // newChecker returns a checker for body, a prompt that applies to appliesTo, covering the
@@ -87,6 +91,7 @@ func (c *checker) check() *Template {
 	}
 
 	c.batch = c.appliesTo == AppliesToAlert && usesField(tmpl.Root, fixUnitsVar)
+	c.run = c.appliesTo == AppliesToRepo && usesRun(tmpl.Root)
 	c.walkList(tmpl.Root, true)
 	c.checkDefinitions(tmpl)
 
@@ -313,7 +318,12 @@ func (c *checker) execError(err error, hint string) {
 // every session it can start in, and once more with the yes/no values flipped and the
 // optional text empty, so errors in conditional text show up too.
 func (c *checker) trySamples(t *Template) {
-	for _, set := range samplesFor(c.appliesTo, c.alerts) {
+	sets := samplesFor(c.appliesTo, c.alerts)
+	if c.run {
+		sets = []sampleSet{{plural: "failed workflow runs", variants: sampleRunVariants()}}
+	}
+
+	for _, set := range sets {
 		for _, data := range set.variants {
 			if _, err := t.Execute(data); err != nil {
 				c.execError(err, "for "+set.plural)

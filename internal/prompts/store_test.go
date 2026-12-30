@@ -49,7 +49,8 @@ func TestSeedRecordsWhatItAddedAndTheDefaults(t *testing.T) {
 		"prompts.seeded": `["review-pr","work-on-issue","quick-look","fix-checks","reply-lgtm","reply-update-ok",` +
 			`"reply-needs-changes","reply-question","fix-dependency-security","re-review","reply-nudge",` +
 			`"audit-major-update","fix-pr","reply-fix-started","reply-approve-fixed","heal-dependabot-pr",` +
-			`"address-review","resolve-conflicts","rerun-failed-jobs","reply-needs-repro","deps-minor","deps-major"]`,
+			`"address-review","resolve-conflicts","rerun-failed-jobs","reply-needs-repro","deps-minor","deps-major",` +
+			`"fix-failed-run"]`,
 		"prompts.seededSlots": `["checks_failing","conflicts","changes_requested","review_requested",` +
 			`"rereview"]`,
 		"prompts.default.pr":                    strconv.FormatInt(review.ID, 10),

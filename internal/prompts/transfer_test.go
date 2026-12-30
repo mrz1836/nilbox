@@ -205,8 +205,8 @@ func TestExportWritesTheWholeLibrary(t *testing.T) {
 
 	n, err := s.Export(t.Context(), path, nil)
 	require.NoError(t, err)
-	assert.Equal(t, ExportResult{Prompts: 14, Replies: 8}, n,
-		"the starters are fourteen agent prompts, two of them for repositories, and eight replies")
+	assert.Equal(t, ExportResult{Prompts: 15, Replies: 8}, n,
+		"the starters are fifteen agent prompts, three of them for repositories, and eight replies")
 
 	got, err := readBundleFile(path)
 	require.NoError(t, err)
@@ -233,7 +233,7 @@ func TestExportWritesTheWholeLibrary(t *testing.T) {
 		StarterReplyLGTM, StarterReplyUpdateOK, StarterReplyNeedsChanges, StarterReplyQuestion,
 		StarterFixDependencySecurity, StarterRereview, StarterHealDependabot, StarterAddressReview, StarterResolveConflicts,
 		StarterRerunFailedJobs, StarterReplyNeedsRepro, StarterReplyNudge, StarterDepsMinor, StarterDepsMajor,
-		StarterAuditMajorUpdate, StarterFixPR, StarterReplyFixStarted, StarterReplyApproveFixed,
+		StarterAuditMajorUpdate, StarterFixPR, StarterReplyFixStarted, StarterReplyApproveFixed, StarterFixFailedRun,
 	}, got.StartersAdded)
 	assert.Equal(t, []string{"checks_failing", "conflicts", "changes_requested", "review_requested", "rereview"},
 		got.SlotsSeeded, "the situations' slots the library filled travel with it")
@@ -752,7 +752,7 @@ func TestRestoreBringsBackTheLibraryFromTheDatabaseSetAside(t *testing.T) {
 
 	require.NoError(t, Seed(t.Context(), s.store))
 	assert.ElementsMatch(t, []string{
-		"Address review", "Audit major update", "Fix dep security", "Fix started", "Fixed, LGTM",
+		"Address review", "Audit major update", "Fix dep security", "Fix failed run", "Fix started", "Fixed, LGTM",
 		"Heal Dependabot PR", "LGTM", "Needs changes", "Needs repro", "Nudge", "Question", "Quick look", "Re-review",
 		"Re-run failed jobs", "Resolve conflicts", "Review", "Review & fix", "Security", "Update OK", "Upgrade deps",
 		"Upgrade majors too", "Work on it",

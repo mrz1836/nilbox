@@ -554,10 +554,10 @@ func itemStarters() []prompts.Starter {
 }
 
 // itemVariables returns the variables a prompt for an item can name, in order: every one
-// but a security alert's, which only a fix of an alert fills in, so Describe it, whose
-// prompts are for items, never offers one.
+// but a security alert's and a failed workflow run's, which only a fix of one fills in, so
+// Describe it, whose prompts are for items, never offers one.
 func itemVariables() []prompts.Variable {
-	return slices.DeleteFunc(prompts.Variables(), func(v prompts.Variable) bool { return v.AlertOnly })
+	return slices.DeleteFunc(prompts.Variables(), func(v prompts.Variable) bool { return v.AlertOnly || v.RunOnly })
 }
 
 // converted returns each of list as convert makes it, in order; never nil.

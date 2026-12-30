@@ -1,5 +1,6 @@
 import { useId } from 'react'
 
+import type { RunRows } from '../lib/failedRuns'
 import {
   bulkDoneText,
   buttonLabel,
@@ -35,6 +36,8 @@ export interface GitHubThreadsMenuProps {
   // onViewAll opens the Notifications page on its GitHub tab; without it there is no View
   // all.
   onViewAll?: (() => void) | undefined
+  // runs is what a failed workflow run's line shows and does; its Fix closes the panel.
+  runs?: RunRows | undefined
 }
 
 // GitHubThreadsMenu is the toolbar's GitHub notifications button, beside the bell: the
@@ -55,6 +58,7 @@ export function GitHubThreadsMenu({
   onSettings,
   onSettingsSaved,
   onViewAll,
+  runs,
 }: GitHubThreadsMenuProps) {
   const id = useId()
   const popover = usePopover<HTMLButtonElement, HTMLDivElement>({ focus: 'panel' })
@@ -105,6 +109,14 @@ export function GitHubThreadsMenu({
   }
 
   const holds = (set: ReadonlySet<number>, group: ThreadGroup) => group.ids.some((threadID) => set.has(threadID))
+  // panelRuns is runs with a Fix that closes the panel as the dialog opens over the window.
+  const panelRuns: RunRows | undefined = runs && {
+    ...runs,
+    onFix: (row) => {
+      close()
+      runs.onFix(row)
+    },
+  }
 
   return (
     <div className="relative">
@@ -192,6 +204,7 @@ export function GitHubThreadsMenu({
                 onDone={() => {
                   void markDone(group.ids)
                 }}
+                runs={panelRuns}
               />
             ))}
           </ul>
