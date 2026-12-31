@@ -3,7 +3,8 @@ import { useEffect, useEffectEvent } from 'react'
 import { counted, formatCount } from '../../lib/format'
 import { asReadNow, changesOf, notOnGitHub, type WorktreeDetailsState } from '../../lib/useWorktreeDetails'
 import type { Choice, Confirmation, Target } from '../../lib/useWorktrees'
-import { copiedOf, linkWords, onlyMissing, uncommitted, unpushedKnown, unpushedUnknown } from '../../lib/worktreeParts'
+import { copiedOf, linkWords } from '../../lib/worktreeParts'
+import { onlyMissing, uncommitted, unpushedKnown, unpushedUnknown } from '../../lib/worktreeState'
 import { safety, type Safety } from '../../lib/worktrees'
 import type {
   AgentID,

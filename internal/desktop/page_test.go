@@ -52,7 +52,7 @@ func TestThePageReadsTheTextSizeParameter(t *testing.T) {
 func TestThePageReadsTheSetupParameter(t *testing.T) {
 	t.Parallel()
 
-	source, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", "setup.ts"))
+	source, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", "setupURL.ts"))
 	require.NoError(t, err)
 	assert.Contains(t, string(source), "'"+desktop.SetupParam+"'",
 		"the page must read whether the setup shows from the parameter the shell sets")

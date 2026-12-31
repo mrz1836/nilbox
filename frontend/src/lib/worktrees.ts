@@ -14,21 +14,15 @@ import { sentence } from './update'
 import {
   agentLine,
   agoWords,
-  byHand,
   clockOf,
   copiedOf,
   itemRef,
-  leftovers,
-  onlyMissing,
   prOfCopies,
-  running,
   runsIn,
-  uncommitted,
-  unpushedKnown,
-  unpushedUnknown,
   type Copied,
   type Tone,
 } from './worktreeParts'
+import { byHand, leftovers, onlyMissing, running, uncommitted, unpushedKnown, unpushedUnknown } from './worktreeState'
 
 // Lane is the one place a row stands: something runs in it, it needs a look (done on
 // GitHub, but it holds work that isn't), it holds work, it's open, it's ready to clean up,

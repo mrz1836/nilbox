@@ -47,7 +47,8 @@ import {
   type Suggestions,
   type Term,
 } from './query'
-import { asks, countStates, listOf, repoName, sectionsOf, securitySpec, type SecurityTab } from './security'
+import { asks, countStates, listOf, repoName, sectionsOf } from './security'
+import { securitySpec, type SecurityTab } from './securityTab'
 import { repoCardsOf, severityOrder, worstOf, type ShownRepoCard, type ShownUnit } from './securityRepo'
 
 // securityHint says what words match among cards by fix, at the foot of the field's

@@ -12,17 +12,14 @@ import {
   clockOf,
   detachedWords,
   itemRef,
-  leftoverNames,
-  leftovers,
   lockInfo,
   madeBy,
-  onlyMissing,
   stateTones,
   stateWords,
-  uncommitted,
   type AgentLine,
   type ItemFacts,
 } from '../../lib/worktreeParts'
+import { leftoverNames, leftovers, onlyMissing, uncommitted } from '../../lib/worktreeState'
 import { removeWhy, safety, verbOf } from '../../lib/worktrees'
 import {
   openExternal,

@@ -16,14 +16,12 @@ import {
   adminOnlyRepos,
   alertsOnRepo,
   capabilityLine,
-  findCard,
   listLabels,
   sectionsOf,
-  securityTabs,
   unreadableLine,
   warningsLine,
-  type SecurityTab,
 } from '../../lib/security'
+import { findCard, securityTabs, type SecurityTab } from '../../lib/securityTab'
 import { filterView } from '../../lib/securityFilter'
 import { fixCard, fixName } from '../../lib/securityFix'
 import { batchesByTask, batchOf } from '../../lib/securityFollow'

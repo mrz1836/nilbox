@@ -15,7 +15,8 @@ import {
   type CardDraft,
   type RoutinePart,
 } from '../../../lib/describeit'
-import { actsOn, canonical, pastTicks, type PastTicks } from '../../../lib/routineBuilder'
+import { canonical, pastTicks, type PastTicks } from '../../../lib/routineBuilder'
+import { actsOn } from '../../../lib/routineKinds'
 import { useQuery } from '../../../lib/useQuery'
 import { routineMatchStored, type AutopilotMode, type AutopilotRoutine } from '../../../platform'
 import { buttonClass } from '../../controls'

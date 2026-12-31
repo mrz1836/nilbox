@@ -13,7 +13,7 @@ import {
   securityView,
 } from '../test/fixtures'
 import { addFilterValue, parseQuery } from './query'
-import { securitySpec } from './security'
+import { securitySpec } from './securityTab'
 import { countPosture, postureIn, stripFilters, type StripPosture } from './securityPosture'
 import { severityOrder } from './securityRepo'
 

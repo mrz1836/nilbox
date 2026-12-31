@@ -6,7 +6,7 @@
 // bump Go wouldn't.
 
 import type { SecurityRow } from '../platform'
-import type { SecurityPackage } from './security'
+import type { SecurityPackage } from './securityTab'
 
 // Semver is a version semantic versioning reads: its three numbers, as written with no
 // leading zero, and its pre-release identifiers, none for a release.

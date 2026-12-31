@@ -4,15 +4,8 @@ import { formatCount } from '../../lib/format'
 import { shortCommit } from '../../lib/git'
 import { formatAge, formatAgo, formatFull, unixISO } from '../../lib/time'
 import { asReadNow, changesOf, notOnGitHub, readable, type DetailsRead } from '../../lib/useWorktreeDetails'
-import {
-  copiedOf,
-  fileStatus,
-  itemRef,
-  prOfCopies,
-  unpushedKnown,
-  unpushedUnknown,
-  type Copied,
-} from '../../lib/worktreeParts'
+import { copiedOf, fileStatus, itemRef, prOfCopies, type Copied } from '../../lib/worktreeParts'
+import { unpushedKnown, unpushedUnknown } from '../../lib/worktreeState'
 import type { Worktree, WorktreeCommit, WorktreeFile } from '../../platform'
 import { quietButtonClass } from '../controls'
 import { AlertIcon, CheckIcon, RingIcon } from '../icons'

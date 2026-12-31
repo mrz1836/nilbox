@@ -4,7 +4,8 @@ import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
 import { agentName } from '../../lib/launch'
 import type { Edge } from '../../lib/nextStep'
-import { asks, severityLabels, type SecurityTab } from '../../lib/security'
+import { asks, severityLabels } from '../../lib/security'
+import type { SecurityTab } from '../../lib/securityTab'
 import { followOf, nextWords, ticksOf, ticksWords, type Follow, type Tick } from '../../lib/securityFollow'
 import {
   groupCount,

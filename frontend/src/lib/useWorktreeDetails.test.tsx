@@ -19,7 +19,8 @@ import {
 } from '../test/fixtures'
 import { platform } from '../test/platform'
 import { asReadNow, changesOf, notOnGitHub, readable, useWorktreeDetails, type DetailsRead } from './useWorktreeDetails'
-import { copiedOf, unpushedKnown } from './worktreeParts'
+import { copiedOf } from './worktreeParts'
+import { unpushedKnown } from './worktreeState'
 
 vi.mock('../platform', () => import('../test/platform').then((fake) => fake.platform))
 

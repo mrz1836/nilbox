@@ -17,7 +17,6 @@ import {
   alertsOnRepo,
   alertWhere,
   asks,
-  badgeTitle,
   blastLine,
   blastSentence,
   blastWhere,
@@ -30,8 +29,6 @@ import {
   checksWordsOf,
   contextLine,
   dependabotInboxWords,
-  findCard,
-  findCardByURL,
   pullLine,
   pullWords,
   repoTriageName,
@@ -47,6 +44,7 @@ import {
   warningsLine,
   whatFixes,
 } from './security'
+import { badgeTitle, findCard, findCardByURL } from './securityTab'
 import { cardLine, shieldWords } from './securityCard'
 
 // context is a row's context in state, with overrides.

@@ -17,8 +17,8 @@ import {
   setAsideOf as setAsideTag,
   validityWords,
   whatFixes,
-  type SecurityTab,
 } from '../../lib/security'
+import type { SecurityTab } from '../../lib/securityTab'
 import { advisoryLine, bumpWords, cardLine, shieldWords } from '../../lib/securityCard'
 import { fixable } from '../../lib/securityFix'
 import { rowFollow } from '../../lib/securityFollow'

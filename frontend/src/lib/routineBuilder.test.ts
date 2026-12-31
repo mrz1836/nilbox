@@ -4,7 +4,6 @@ import { brand } from '../generated/brand'
 import type { AutopilotProblem, AutopilotSpec, AutopilotStep } from '../platform'
 import { autopilotCatalog, pastRulesSpec, routine, routineTest } from '../test/fixtures'
 import {
-  actsOn,
   addable,
   agentless,
   authorLabel,
@@ -42,11 +41,11 @@ import {
   toolsOf,
   unshown,
   watchChanged,
-  watchKinds,
   withKind,
   involvingFor,
   newTrigger,
 } from './routineBuilder'
+import { actsOn, watchKinds } from './routineKinds'
 
 const catalog = autopilotCatalog()
 

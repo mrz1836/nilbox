@@ -1449,10 +1449,10 @@ View the full documentation for Nilbox:
 | **[Docs index](docs/README.md)**                           | Every doc, one line on what's in it, and how to find things: start here             |
 | **[User guide](docs/README.md#user-guide)**                | How every feature behaves, and what the app does on your Mac                        |
 | **[Development](docs/README.md#development)**              | Prerequisites, build targets, the inspector, and packaging and publishing a release |
-| **[Architecture](docs/README.md#architecture)**            | The design notes of every package, one file each, which CLAUDE.md indexes           |
+| **[Architecture](docs/README.md#architecture)**            | The design notes of every package, one file each, and the index of them             |
 | **[Performance](docs/performance/README.md)**              | Measured startup, refresh, launch, size, and API budget, and how to reproduce them  |
 | **[Prompt files](docs/prompt-files.md)** and **[Backup files](docs/backup-files.md)** | The formats of an exported prompt file and of a backup  |
-| **[CLAUDE.md](CLAUDE.md)**                                 | Nilbox's own rules, the gate every change passes, and the package index             |
+| **[CLAUDE.md](CLAUDE.md)**                                 | Nilbox's own rules, the gate every change passes, and a map of the packages         |
 | **[AGENTS.md](.github/AGENTS.md)**                         | The shared engineering rulebook for contributors and AI agents                      |
 | **[Tech Conventions](.github/tech-conventions/README.md)** | Commits, branches, pull requests, testing, releases, and security practices         |
 | **[Support](.github/SUPPORT.md)**                          | Questions, bug reports, and private contact                                         |

@@ -28,7 +28,7 @@ import { sentence } from './update'
 import { useMutation } from './useMutation'
 import { useOn } from './useOn'
 import { useQuery } from './useQuery'
-import { leftoverNames, leftovers } from './worktreeParts'
+import { leftoverNames, leftovers } from './worktreeState'
 import { branchSummary, bulkSummary, failedSummary, shortName, singleSummary, type Summary } from './worktreeSummary'
 
 export interface WorktreesOptions {

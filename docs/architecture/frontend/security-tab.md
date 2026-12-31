@@ -59,9 +59,8 @@ once slow, and the reads that failed with why. A read Go counts as failed includ
 an admins-only secret scanning list's too (`noted` in `internal/secalerts`), which the tab's
 notices word quietly. Only the
 step is a status a screen reader reads; the time and the lists aren't, so nothing is heard every
-second. The words live apart from `lib/security`, which the first paint loads, since only the
-tab and the settings page, each loaded on its first visit, show them; so do a card's own
-(`lib/securityCard`: its byline, chip, and bump).
+second. The words live apart from `lib/security`, since the settings page shows them and none of the
+tab's own; so do a card's (`lib/securityCard`: its byline, chip, and bump).
 
 ## The page
 
@@ -123,7 +122,7 @@ until the window reloads.
 [The posture strip](security-posture-strip.md) sits over the list while something is open.
 
 The toolbar's filter (`lib/securityFilter.ts`, which App loads once the window has painted, as
-the settings' index, `useLoaded`; `securitySpec` stays in `lib/security`) narrows the sections as
+the settings' index, `useLoaded`; `securitySpec` is in `lib/securityTab`, with what else the window needs before the tab opens) narrows the sections as
 Go ordered them and never reorders them. Every key, and every GHSA or CVE ID, keeps the same
 alerts in either lens, each answered by what it is about: `kind:` and `package:` (the package,
 the rule, or the secret's type) by the card, `repo:` by the row, `state:`, `scope:`, and `is:`

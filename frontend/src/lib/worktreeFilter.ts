@@ -19,7 +19,7 @@ import {
   type Suggestions,
 } from './query'
 import type { WorktreeErrors } from './useWorktrees'
-import { onlyMissing, uncommitted, unpushedKnown } from './worktreeParts'
+import { onlyMissing, uncommitted, unpushedKnown } from './worktreeState'
 
 // worktreeSpec is what the Worktrees view's filter understands: the clone, the branch,
 // the agent that worked there, and the states below. A worktree can be in several states

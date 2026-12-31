@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { finishSetup, getSetup, restartSetup, setSetupStep, type SetupStep } from '../platform'
 import { attempt, logFailure, type Result } from './call'
-import { setupFromURL, urlWithoutSetup } from './setup'
+import { setupFromURL, urlWithoutSetup } from './setupURL'
 import { useQuery } from './useQuery'
 
 // SetupControl is the first-run setup as the window shows it.

@@ -59,7 +59,7 @@ import {
   type NotificationLists,
 } from './lib/notifications'
 import type { ReleaseRequest } from './lib/release'
-import { findCard, findCardByURL, SecurityFilterText, securitySpec, type SecurityTab } from './lib/security'
+import { findCard, findCardByURL, SecurityFilterText, securitySpec, type SecurityTab } from './lib/securityTab'
 import { useSecurity, useSecurityChips } from './lib/useSecurity'
 import { useFixes } from './lib/useFixes'
 import type { RunRequest } from './lib/scriptRuns'
